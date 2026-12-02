@@ -1,0 +1,184 @@
+/* curves.js — análise da geometria de uma rota:
+   - encontra as curvas e classifica-as (leve … em cotovelo);
+   - encontra os troços "ida e volta" (a rota sobe uma rua e volta para trás pelo mesmo sítio) e corta-os. */
+"use strict";
+(function (RC) {
+
+  // bandas de gravidade — usadas na cor e na voz, para ficarem sempre coerentes
+  var BANDS = [
+    { max: 20, label: "leve", color: "#2563EB" },             // azul
+    { max: 50, label: "moderada", color: "#16A34A" },         // verde
+    { max: 90, label: "acentuada", color: "#FACC15" },        // amarelo
+    { max: 160, label: "muito acentuada", color: "#F97316" }, // laranja
+    { max: Infinity, label: "em cotovelo", color: "#DC2626" } // vermelho, com contorno preto
+  ];
+  RC.CURVE_BANDS = BANDS;
+  RC.curveBand = function (angle) {
+    for (var i = 0; i < BANDS.length; i++) if (angle < BANDS[i].max) return BANDS[i];
+    return BANDS[BANDS.length - 1];
+  };
+  RC.curvePhrase = function (ev) {
+    var l = RC.curveBand(ev.angle).label;
+    return l.charAt(0).toUpperCase() + l.slice(1) + " à " + (ev.sign > 0 ? "direita" : "esquerda") + ".";
+  };
+
+  /* ---------- Curvas ----------
+     Duas janelas de medição (15 m e 45 m) servem para ENCONTRAR onde começa e acaba cada curva.
+     A gravidade é o ângulo TOTAL que a estrada vira do início ao fim (como na bússola).
+     As rotundas (que a OSRM identifica) não contam como curvas. */
+  RC.analyseCurves = function (coords, rawRoute) {
+    var n = coords.length, cum = RC.cumDist(coords), total = cum[n - 1];
+    var bearingOf = RC.bearingOf, haversine = RC.fastDist;
+
+    var roundaboutDists = [];
+    if (rawRoute && rawRoute.legs) {
+      var grid = RC.SpatialGrid(coords, 60);
+      rawRoute.legs.forEach(function (leg) {
+        (leg.steps || []).forEach(function (step) {
+          var t = step.maneuver && step.maneuver.type;
+          if (t === "roundabout" || t === "rotary" || t === "roundabout turn" || t === "exit roundabout" || t === "exit rotary") {
+            var hit = grid.near([step.maneuver.location[1], step.maneuver.location[0]], 60);
+            if (hit) roundaboutDists.push(cum[hit.i]);
+          }
+        });
+      });
+    }
+    function nearRoundabout(d) { return roundaboutDists.some(function (rd) { return Math.abs(rd - d) < 40; }); }
+
+    function makeWindow(W) {
+      var bIdx = 0, fIdx = 0;
+      function interp(k, target) {
+        var segLen = cum[k + 1] - cum[k], t = segLen > 0 ? (target - cum[k]) / segLen : 0;
+        return [coords[k][0] + (coords[k + 1][0] - coords[k][0]) * t, coords[k][1] + (coords[k + 1][1] - coords[k][1]) * t];
+      }
+      return {
+        back: function (i) {
+          var target = cum[i] - W;
+          if (target <= 0) return coords[0];
+          while (bIdx < n - 1 && cum[bIdx + 1] < target) bIdx++;
+          return interp(bIdx, target);
+        },
+        fwd: function (i) {
+          var target = cum[i] + W;
+          if (target >= total) return coords[n - 1];
+          while (fIdx < n - 1 && cum[fIdx + 1] < target) fIdx++;
+          return interp(fIdx, target);
+        }
+      };
+    }
+    var wS = makeWindow(15), wL = makeWindow(45);
+    var vAngle = new Float32Array(n), vSigned = new Float32Array(n), turn = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var isRb = nearRoundabout(cum[i]);
+      var dS = RC.angleDiff(bearingOf(wS.back(i), coords[i]), bearingOf(coords[i], wS.fwd(i)));
+      var dL = RC.angleDiff(bearingOf(wL.back(i), coords[i]), bearingOf(coords[i], wL.fwd(i)));
+      if (isRb) continue;
+      var d = Math.abs(dL) > Math.abs(dS) ? dL : dS;
+      vSigned[i] = d; vAngle[i] = Math.abs(d);
+      if (i > 0 && i < n - 1 && cum[i] - cum[i - 1] >= 0.5 && cum[i + 1] - cum[i] >= 0.5)
+        turn[i] = RC.angleDiff(bearingOf(coords[i - 1], coords[i]), bearingOf(coords[i], coords[i + 1]));
+    }
+
+    var ON = 15, GAP = 15, runs = [], score = 0, counts = [0, 0, 0, 0, 0];
+    i = 0;
+    while (i < n) {
+      if (vAngle[i] < ON) { i++; continue; }
+      var pos = vSigned[i] >= 0, start = i, end = i, j = i + 1;
+      while (j < n) {
+        if (vAngle[j] >= ON * 0.5 && (vSigned[j] >= 0) === pos) { end = j; j++; }
+        else if (cum[j] - cum[end] < GAP && j + 1 < n && vAngle[j + 1] >= ON * 0.5 && (vSigned[j + 1] >= 0) === pos) j++;
+        else break;
+      }
+      var tot = 0, first = -1, last = -1;
+      for (var q = start; q <= end; q++) { tot += turn[q]; if (Math.abs(turn[q]) > 2) { if (first < 0) first = q; last = q; } }
+      var absTot = Math.abs(tot);
+      var coreLen = (first >= 0 && last > first) ? cum[last] - cum[first] : 0;
+      var radius = absTot > 0 ? coreLen / RC.toRad(absTot) : Infinity;
+      var sev = radius > 250 ? Math.min(absTot, 45) : absTot; // curva muito aberta: no máximo "moderada"
+      if (absTot >= 12) {
+        runs.push({ startIdx: start, endIdx: end, distAlong: cum[first >= 0 ? first : start], angle: sev, sign: tot >= 0 ? 1 : -1 });
+        var bi = BANDS.indexOf(RC.curveBand(sev));
+        counts[bi]++;
+        if (bi > 0) score += sev; // as leves não contam para "sinuosa"
+      }
+      i = j;
+    }
+    return { cum: cum, total: total, events: runs, curveScore: score, counts: counts };
+  };
+
+  // texto curto com o número de curvas, para as opções de rota
+  RC.curveSummary = function (meta) {
+    var c = meta.counts, real = c[1] + c[2] + c[3] + c[4], sharp = c[3] + c[4];
+    if (!real) return "quase sem curvas";
+    var per10 = real / Math.max(1, meta.total / 10000);
+    return real + (real === 1 ? " curva" : " curvas") + (sharp ? " (" + sharp + (sharp === 1 ? " forte)" : " fortes)") : "") + " · " + per10.toFixed(0) + " por 10 km";
+  };
+
+  /* ---------- Troços "ida e volta" ----------
+     Procura sítios onde a rota sai de um ponto, anda entre 60 m e 4 km, e volta a menos de 25 m desse
+     ponto PELO MESMO CAMINHO (pelo menos metade do troço de ida coincide com o de volta, a menos de 20 m).
+     Ganchos de serra não contam: as duas pernas ficam afastadas. Um percurso circular também não. */
+  var STEP = 15;
+  RC.findSpikes = function (coords) {
+    var cum = RC.cumDist(coords), total = cum[cum.length - 1];
+    if (total < 300) return [];
+    var P = RC.resample(coords, STEP), m = P.length, maxPts = Math.min(4000, total * 0.35) / STEP;
+    var cell = 30 / 111320, map = {};
+    function key(p) { return Math.floor(p[0] / cell) + ":" + Math.floor(p[1] / cell); }
+    P.forEach(function (p, idx) { var k = key(p); (map[k] || (map[k] = [])).push(idx); });
+    function within(q, r, lo, hi) {
+      var cy = Math.floor(q[0] / cell), cx = Math.floor(q[1] / cell), out = [];
+      for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
+        var list = map[(cy + dy) + ":" + (cx + dx)];
+        if (list) for (var t = 0; t < list.length; t++) {
+          var k = list[t];
+          if (k >= lo && k <= hi && RC.fastDist(q, P[k]) <= r) out.push(k);
+        }
+      }
+      return out;
+    }
+    var spikes = [];
+    for (var i = 0; i < m; i++) {
+      var cands = within(P[i], 25, i + 4, i + maxPts);
+      if (!cands.length) continue;
+      var j = Math.max.apply(null, cands);
+      // confirma que é mesmo ida e volta pelo mesmo caminho
+      var mid = Math.floor((i + j) / 2), checked = 0, hit = 0;
+      for (var k = i + 1; k < mid; k += 2) {
+        checked++;
+        if (within(P[k], 20, mid, j).length) hit++;
+      }
+      if (checked && hit / checked >= 0.5) {
+        spikes.push({ from: i * STEP, to: Math.min(total, j * STEP), len: (j - i) * STEP });
+        i = j;
+      }
+    }
+    return spikes;
+  };
+
+  /* Corta os "ida e volta" que ficam no meio da rota (a rota passa a seguir em frente).
+     Os do início ou do fim não se cortam (podes mesmo precisar de inverter a marcha) — ficam para aviso.
+     Devolve { coords, removedM, fixed, remaining }. */
+  RC.trimSpikes = function (coords) {
+    var spikes = RC.findSpikes(coords);
+    if (!spikes.length) return { coords: coords, removedM: 0, fixed: 0, remaining: [] };
+    var cum = RC.cumDist(coords), total = cum[cum.length - 1];
+    var out = [], removed = 0, fixed = 0, remaining = [], idx = 0;
+    spikes.forEach(function (s) {
+      if (s.from < 150 || s.to > total - 150) { remaining.push(s); return; }
+      var a = idx; while (a < cum.length - 1 && cum[a + 1] <= s.from) a++;
+      var b = a; while (b < cum.length - 1 && cum[b] < s.to) b++;
+      for (var k = idx; k <= a; k++) out.push(coords[k]);
+      idx = b;
+      removed += cum[b] - cum[a];
+      fixed++;
+    });
+    for (var k2 = idx; k2 < coords.length; k2++) out.push(coords[k2]);
+    // posições dos avisos que ficaram, já na rota cortada
+    if (fixed && remaining.length) {
+      var newCum = RC.cumDist(out), newTotal = newCum[newCum.length - 1];
+      remaining = remaining.map(function (s) { return s.from < 150 ? s : { from: newTotal - (total - s.from), to: newTotal - (total - s.to), len: s.len }; });
+    }
+    return { coords: out, removedM: removed, fixed: fixed, remaining: remaining };
+  };
+})(window.RC);

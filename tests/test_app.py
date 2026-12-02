@@ -1,0 +1,308 @@
+"""
+Testes da app com o navegador Chromium (Playwright), sem internet: todos os servidores são simulados.
+
+Correr:  python tests/test_app.py
+Precisa de: pip install playwright pillow  e cópias locais do Leaflet 1.9.4 e leaflet-rotate 0.6.2
+em $RC_LIBS (por omissão tests/libs/):  leaflet.js, leaflet.css, leaflet-rotate.js
+(ex.: npm pack leaflet@1.9.4 leaflet-rotate@0.6.2 e copiar os ficheiros de dist/).
+"""
+import json, math, os, sys
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LIBS = os.environ.get("RC_LIBS", os.path.join(ROOT, "tests", "libs"))
+OUT = os.environ.get("RC_OUT", os.path.join(ROOT, "tests", "out"))
+os.makedirs(OUT, exist_ok=True)
+
+LAT0, LON0 = 38.75, -9.25
+COS0 = math.cos(math.radians(LAT0))
+def ll(x, y):  # metros (x = este, y = norte) -> [lat, lon]
+    return [LAT0 + y / 111320.0, LON0 + x / (111320.0 * COS0)]
+
+class Path:
+    def __init__(self, x=0.0, y=0.0, h=0.0):
+        self.x, self.y, self.h, self.pts = x, y, h, [(x, y)]
+    def straight(self, L, step=10):
+        for _ in range(int(L / step)):
+            self.x += step * math.sin(math.radians(self.h)); self.y += step * math.cos(math.radians(self.h)); self.pts.append((self.x, self.y))
+        return self
+    def arc(self, turn, radius, step=4):
+        n = max(2, int(abs(math.radians(turn)) * radius / step)); L = abs(math.radians(turn)) * radius / n
+        for _ in range(n):
+            self.h += turn / n
+            self.x += L * math.sin(math.radians(self.h)); self.y += L * math.cos(math.radians(self.h)); self.pts.append((self.x, self.y))
+        return self
+    def wiggle(self, L, amp, wave, step=10):  # estrada aos "S" (muitas curvas moderadas)
+        x0, y0, h = self.x, self.y, math.radians(self.h)
+        for i in range(1, int(L / step) + 1):
+            s = i * step; off = amp * math.sin(2 * math.pi * s / wave)
+            self.x = x0 + s * math.sin(h) + off * math.cos(h); self.y = y0 + s * math.cos(h) - off * math.sin(h)
+            self.pts.append((self.x, self.y))
+        return self
+    def length(self):
+        return sum(math.hypot(self.pts[i][0] - self.pts[i-1][0], self.pts[i][1] - self.pts[i-1][1]) for i in range(1, len(self.pts)))
+
+def route(path, shift_x=0.0, speed=14.0, toll_km=0.0):
+    geom = [[ll(px + shift_x, py)[1], ll(px + shift_x, py)[0]] for px, py in path.pts]
+    dist = path.length()
+    steps = [{"distance": dist - toll_km * 1000, "maneuver": {"type": "depart", "location": geom[0]}, "intersections": [{"classes": []}]}]
+    if toll_km:
+        steps.append({"distance": toll_km * 1000, "maneuver": {"type": "turn", "location": geom[len(geom)//2]}, "intersections": [{"classes": ["toll"]}]})
+    return {"distance": dist, "duration": dist / speed, "geometry": {"type": "LineString", "coordinates": geom}, "legs": [{"steps": steps}]}
+
+# rota base: reta N, curva 90° à direita, reta E, gancho de 175° (não é "ida e volta"!), reta W, curva leve, reta
+BASE = Path().straight(600).arc(90, 20).straight(500).arc(-175, 15).straight(500).arc(15, 800, 20).straight(600)
+R1 = route(BASE)
+R2 = route(BASE, shift_x=400, speed=13.0)   # alternativa paralela, mais lenta
+R3 = route(BASE, shift_x=-400, speed=12.5)
+R_SAME = route(BASE, shift_x=5)             # igual à primeira: tem de ser ignorada
+# caminho "sinuoso" para o modo sem desvios: reta aos S, poucos % mais comprido
+STRAIGHT = Path().straight(3000)
+R_STRAIGHT = route(STRAIGHT)
+R_WIGGLY = route(Path().wiggle(3000, 14, 300), shift_x=150)   # estrada paralela aos S
+R_TOO_LONG = route(Path().wiggle(3000, 40, 300), shift_x=-150)  # muitas curvas mas >5% mais longo
+# percurso com um "ida e volta" no meio (sobe 200 m por uma rua e volta)
+SPIKY = Path().straight(1000); SPIKY.h = 90; SPIKY.straight(200); SPIKY.h = 270; SPIKY.straight(200); SPIKY.h = 0; SPIKY.straight(1000)
+R_SPIKY = route(SPIKY)
+
+state = {"mode": "base", "osrm": [], "overpass": 0}
+def osrm_body(url):
+    n_pts = url.split("/driving/")[1].split("?")[0].count(";") + 1
+    if state["mode"] == "base":
+        if "alternatives=3" in url: return [R1, R_SAME, R2, R3]
+        return [R1]
+    if state["mode"] == "single":
+        return [R1]
+    if state["mode"] == "tight":
+        if n_pts == 2: return [R_STRAIGHT]
+        return [R_WIGGLY] if len(state["osrm"]) % 2 else [R_TOO_LONG]
+    if state["mode"] == "loop":
+        return [[R1, R2, R3][len(state["osrm"]) % 3]]
+    if state["mode"] == "spiky":
+        return [R_SPIKY]
+    return [R1]
+
+# base de dados simulada (uma zona com bombas, farmácia, supermercado)
+TILE_KEY = "%d_%d" % (math.floor(LAT0 / 0.25), math.floor(LON0 / 0.25))
+def row(x, y, t, name, brand=None):
+    p = ll(x, y); r = [round(p[0] * 1e5), round(p[1] * 1e5), t, name]
+    if brand: r.append(brand)
+    return r
+TILE = {"t": ["amenity=fuel", "amenity=pharmacy", "shop=supermarket"],
+        "p": [row(2000, 2000, 0, "Repsol Longe"), row(80, 60, 0, "Galp Perto", "Galp"), row(0, 300, 1, "Farmácia Central"),
+              row(300, 0, 2, "Lidl Vila", "Lidl"), row(500, 500, 0, "", )]}
+INDEX = {"tile": 0.25, "built": "2026-12-01", "total": 5, "radars": 2, "tiles": {TILE_KEY: 5}}
+RADAR_ON = ll(0, 450); RADAR_OFF = ll(3000, 3000)
+RADARS = {"r": [[round(RADAR_ON[0] * 1e5), round(RADAR_ON[1] * 1e5), 50], [round(RADAR_OFF[0] * 1e5), round(RADAR_OFF[1] * 1e5), 0]]}
+
+def handle(rt):
+    url = rt.request.url
+    def js(o): return rt.fulfill(status=200, content_type="application/json", body=json.dumps(o))
+    if "router.project-osrm.org" in url:
+        state["osrm"].append(url)
+        return js({"code": "Ok", "routes": osrm_body(url)})
+    if "overpass" in url:
+        state["overpass"] += 1
+        return js({"elements": []})
+    if "photon.komoot.io" in url:
+        e = ll(-100, 2000)
+        return js({"features": [{"geometry": {"coordinates": [e[1], e[0]]}, "properties": {"name": "Estádio Nacional", "city": "Oeiras", "countrycode": "PT"}},
+                                {"geometry": {"coordinates": [2.35, 48.85]}, "properties": {"name": "Paris", "countrycode": "FR"}}]})
+    if "nominatim" in url:
+        if "/reverse" in url: return js({"name": "Sítio tocado", "display_name": "Sítio tocado, Sintra"})
+        return js([])
+    if url.endswith("leaflet.min.css"): return rt.fulfill(path=os.path.join(LIBS, "leaflet.css"), content_type="text/css")
+    if url.endswith("leaflet.min.js"): return rt.fulfill(path=os.path.join(LIBS, "leaflet.js"), content_type="application/javascript")
+    if "leaflet-rotate" in url: return rt.fulfill(path=os.path.join(LIBS, "leaflet-rotate.js"), content_type="application/javascript")
+    if "arcgisonline" in url or "openstreetmap.fr" in url: return rt.fulfill(status=200, content_type="image/png", body=TILE_PNG)
+    if "app.test/" in url:
+        name = url.split("app.test/")[1].split("?")[0] or "index.html"
+        if name == "data/index.json": return js(INDEX)
+        if name == "data/radars.json": return js(RADARS)
+        if name == "data/poi/%s.json" % TILE_KEY: return js(TILE)
+        path = os.path.join(ROOT, name)
+        if os.path.isfile(path):
+            ct = {"html": "text/html", "js": "application/javascript", "css": "text/css", "json": "application/json", "png": "image/png"}[name.rsplit(".", 1)[1]]
+            return rt.fulfill(path=path, content_type=ct)
+        return rt.fulfill(status=404, body="")
+    return rt.abort()
+
+import base64, io
+from PIL import Image
+_b = io.BytesIO(); Image.new("RGB", (256, 256), (236, 232, 224)).save(_b, "PNG"); TILE_PNG = _b.getvalue()
+
+INIT = """
+window.__spoken = [];
+Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u) => window.__spoken.push(u.text), getVoices: () => [], cancel: () => {}, onvoiceschanged: null }, configurable: true });
+"""
+
+results = []
+def check(name, ok, info=""):
+    results.append(ok)
+    print(("PASS " if ok else "FAIL ") + name + ((" — " + str(info)) if info and not ok else ""))
+
+def drive(page, path, every=3, speed=14):
+    """simula andar pela rota: chama a função do GPS com posições ao longo do caminho"""
+    pts = path.pts[::every]
+    for i in range(1, len(pts)):
+        (x0, y0), (x1, y1) = pts[i-1], pts[i]
+        h = (math.degrees(math.atan2(x1 - x0, y1 - y0)) + 360) % 360
+        p = ll(x1, y1)
+        page.evaluate("([lat, lon, h, s]) => RC.onPosition({coords: {latitude: lat, longitude: lon, accuracy: 5, speed: s, heading: h}})", [p[0], p[1], h, speed])
+
+def visible_open(page, sel):
+    return page.evaluate("(s) => document.querySelector(s).classList.contains('open')", sel)
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch()
+    ctx = browser.new_context(viewport={"width": 412, "height": 860}, geolocation={"latitude": LAT0, "longitude": LON0, "accuracy": 8},
+                              permissions=["geolocation", "accelerometer", "gyroscope"], service_workers="block")
+    ctx.add_init_script(INIT)
+    ctx.route("**/*", handle)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
+    page.goto("https://app.test/index.html")
+    page.wait_for_timeout(2000)
+
+    # ---------- arranque ----------
+    check("abre sem erros", not page.locator("#err-banner").is_visible() and not errors, errors)
+    check("todos os módulos carregados", page.evaluate("['nav','radars','poi','favorites','lean','ui'].every(k => RC[k])"))
+    check("marcador da mota", page.locator(".leaflet-marker-icon svg").count() >= 1)
+
+    # ---------- radares: escondidos sem rota ----------
+    n_circles = lambda: page.evaluate("RC.radars.shown()")
+    check("radares carregados da base de dados", page.evaluate("RC.radars.count()") == 2)
+    check("sem rota, radares não aparecem no mapa (por omissão)", n_circles() == 0, n_circles())
+
+    # ---------- análise de geometria (unitários) ----------
+    spikes_base = page.evaluate("(c) => RC.findSpikes(c).length", [[p[1], p[0]] for p in R1["geometry"]["coordinates"]])
+    check("gancho de serra NÃO é tratado como ida e volta", spikes_base == 0, spikes_base)
+    t = page.evaluate("(c) => { const r = RC.trimSpikes(c); return {fixed: r.fixed, removed: r.removedM, n: r.coords.length} }", [[p[1], p[0]] for p in R_SPIKY["geometry"]["coordinates"]])
+    check("ida e volta no meio é cortada (~400 m)", t["fixed"] == 1 and 330 < t["removed"] < 470, t)
+    loop = Path().straight(800); loop.h = 90; loop.straight(800); loop.h = 180; loop.straight(800); loop.h = 270; loop.straight(800)
+    check("percurso circular não é cortado", page.evaluate("(c) => RC.findSpikes(c).length", [ll(x, y) for x, y in loop.pts]) == 0)
+    lean = page.evaluate("RC.leanFromRate(20, 20)")
+    check("fórmula da inclinação (72 km/h, 20°/s ≈ 45°)", 44 < lean < 47, lean)
+    check("inclinação parado = 0", page.evaluate("RC.leanFromRate(1, 50)") == 0)
+
+    # ---------- várias opções de rota ----------
+    page.mouse.click(206, 500); page.wait_for_timeout(500)
+    check("toque no mapa abre o painel do destino", visible_open(page, "#route-sheet"))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]')
+    page.click("#btn-confirm-route"); page.wait_for_timeout(1500)
+    opts = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
+    check("mostra 3 opções distintas (a repetida é ignorada)", len(opts) == 3, opts)
+    check("primeira é a mais rápida", opts and opts[0] == "Mais rápida", opts)
+    sub = page.locator("#route-choices-list .sheet-opt span").first.inner_text()
+    check("opções mostram número de curvas", "curvas" in sub, sub)
+    page.screenshot(path=os.path.join(OUT, "opcoes.png"))
+
+    # ---------- botão voltar: fecha a escolha ----------
+    page.go_back(); page.wait_for_timeout(300)
+    check("voltar fecha a escolha de rotas sem sair", not visible_open(page, "#route-choices-sheet") and "app.test" in page.url)
+    check("voltar apagou as linhas de pré-visualização", page.evaluate("RC.previewCount()") == 0)
+
+    # escolher de novo e confirmar a primeira
+    page.mouse.click(206, 500); page.wait_for_timeout(300)
+    page.click("#btn-confirm-route"); page.wait_for_timeout(1500)
+    page.locator("#route-choices-list .sheet-opt").first.click(); page.wait_for_timeout(500)
+    check("rota ativa depois de escolher", page.evaluate("RC.nav.active()"))
+    page.evaluate("RC.radars.render()")
+    check("com rota, só aparece o radar que está na rota", n_circles() == 1, n_circles())
+
+    # ---------- andar pela rota: curvas e radar por voz ----------
+    page.evaluate("window.__spoken = []")
+    drive(page, BASE)
+    spoken = page.evaluate("window.__spoken")
+    check("anuncia curva à direita", any("direita" in s for s in spoken), spoken)
+    check("anuncia o gancho (em cotovelo à esquerda)", any("cotovelo à esquerda" in s for s in spoken), spoken)
+    check("avisa o radar da rota", any("radar" in s for s in spoken), spoken)
+    check("anuncia a chegada", any("Chegaste" in s for s in spoken), spoken)
+
+    # ---------- voltar com rota ativa: pede confirmação ----------
+    page.go_back(); page.wait_for_timeout(300)
+    check("1.º voltar com rota não cancela", page.evaluate("RC.nav.active()"))
+    page.go_back(); page.wait_for_timeout(300)
+    check("2.º voltar cancela a rota", not page.evaluate("RC.nav.active()"))
+    page.go_back(); page.wait_for_timeout(300)
+    check("sem nada aberto, 1.º voltar não sai da app", "app.test" in page.url)
+    page.wait_for_timeout(2800)
+
+    # ---------- definições: mostrar todos os radares ----------
+    page.click("#btn-settings"); page.wait_for_timeout(300)
+    page.click('#radar-seg button[data-v="all"]')
+    check("opção 'Todos' mostra todos os radares", n_circles() == 2, n_circles())
+    page.click('#radar-seg button[data-v="route"]')
+    check("estado da base de dados nas definições", "5 locais" in page.locator("#data-status").inner_text(), page.locator("#data-status").inner_text())
+    page.go_back(); page.wait_for_timeout(300)
+    check("voltar fecha as definições", not visible_open(page, "#drawer"))
+
+    # ---------- pesquisa local ----------
+    page.click("#search-chip"); page.wait_for_timeout(200)
+    page.click('#poi-chips button[data-k="fuel"]'); page.wait_for_timeout(600)
+    titles = page.locator(".result-title").all_inner_texts()
+    check("categoria Combustível: base local, mais perto primeiro", titles[:1] == ["Galp Perto"] and len(titles) == 3, titles)
+    check("categorias não usam o Overpass", state["overpass"] == 0, state["overpass"])
+    page.fill("#search-input", "bombas"); page.wait_for_timeout(800)
+    check("escrever 'bombas' abre a categoria", page.locator(".result-title").first.inner_text() == "Galp Perto")
+    page.fill("#search-input", "farmacia"); page.wait_for_timeout(800)
+    check("'farmacia' sem acento encontra a farmácia", "Farmácia Central" in page.locator(".result-title").all_inner_texts())
+    page.fill("#search-input", "lidl"); page.wait_for_timeout(800)
+    check("pesquisa por marca/nome na base local", page.locator(".result-title").first.inner_text() == "Lidl Vila")
+    page.fill("#search-input", "estadio"); page.wait_for_timeout(1000)
+    res = page.locator(".result-title").all_inner_texts()
+    check("moradas/sítios vêm da internet (só Portugal)", "Estádio Nacional" in res and "Paris" not in res, res)
+    page.screenshot(path=os.path.join(OUT, "pesquisa.png"))
+    page.go_back(); page.wait_for_timeout(300)
+    check("voltar fecha a pesquisa", not visible_open(page, "#search-overlay"))
+
+    # ---------- sinuosa sem desvios ----------
+    state["mode"] = "tight"; state["osrm"] = []
+    page.evaluate("RC.state.lastLatLng = [%f, %f]" % tuple(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Teste')" % json.dumps(ll(0, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="curvy_tight"]')
+    page.click("#btn-confirm-route"); page.wait_for_timeout(3000)
+    opts = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
+    check("sinuosa sem desvios: a com mais curvas primeiro", bool(opts) and opts[0].startswith("Mais curvas"), opts)
+    check("sinuosa sem desvios: rejeita caminhos >5% mais longos", len(opts) == 2, opts)
+    page.go_back(); page.wait_for_timeout(300)
+
+    # ---------- rota com ida e volta: corrige e avisa ----------
+    state["mode"] = "spiky"
+    page.evaluate("window.__spoken = []")
+    page.evaluate("RC.ui.chooseDest(%s, 'Teste')" % json.dumps(ll(0, 2000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]')
+    page.click("#btn-confirm-route"); page.wait_for_timeout(1500)
+    spoken = page.evaluate("window.__spoken")
+    check("corrige o troço de ida e volta e diz por voz", any("Corrigi um troço" in s for s in spoken), spoken)
+    n = page.evaluate("RC.nav.coords().length")
+    check("rota corrigida já não tem o desvio", n < len(R_SPIKY["geometry"]["coordinates"]) - 30, n)
+    page.evaluate("RC.nav.clear()")
+
+    # ---------- percurso circular: 3 direções ----------
+    state["mode"] = "loop"
+    page.click("#btn-plan-trip"); page.wait_for_timeout(200)
+    page.click("#btn-confirm-loop"); page.wait_for_timeout(2500)
+    opts = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
+    check("percurso circular oferece direções", len(opts) >= 1 and all(o.startswith("Para ") for o in opts), opts)
+    page.go_back(); page.wait_for_timeout(300)
+
+    # ---------- inclinómetro com giroscópio simulado ----------
+    page.click("#btn-settings"); page.click('#lean-seg button[data-v="on"]'); page.go_back(); page.wait_for_timeout(200)
+    page.evaluate("RC.state.lastSpeedKmh = 72")
+    page.evaluate("""() => new Promise(res => { let i = 0; const t = setInterval(() => {
+        RC.state.lastSpeedKmh = 72; const e = new Event('devicemotion');
+        e.accelerationIncludingGravity = {x: 0, y: 6.94, z: 6.94};   // telemóvel inclinado no suporte (45°)
+        e.rotationRate = {alpha: 14.14, beta: 0, gamma: 14.14};       // 20°/s à volta do eixo "para cima"
+        window.dispatchEvent(e); if (++i > 120) { clearInterval(t); res(); } }, 16); })""")
+    deg = int(page.locator("#lean-deg").inner_text().rstrip("°"))
+    check("inclinómetro: telemóvel em qualquer posição, 72 km/h a 20°/s ≈ 45°", 40 <= deg <= 48, deg)
+    page.screenshot(path=os.path.join(OUT, "inclinacao.png"))
+
+    check("nenhum erro no fim", not errors, errors)
+    browser.close()
+
+print("\n%d/%d testes passaram" % (sum(results), len(results)))
+sys.exit(0 if all(results) else 1)

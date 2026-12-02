@@ -1,0 +1,86 @@
+/* main.js — arranque da app e GPS. Carregado por último (ver ordem em index.html). */
+"use strict";
+(function (RC) {
+  var S = RC.settings, st = RC.state, prevFix = null, deniedWarned = false;
+
+  function onPosition(pos) {
+    var c = pos.coords, latlng = [c.latitude, c.longitude];
+    st.lastLatLng = latlng; st.lastFixAt = Date.now(); st.lastAccuracy = c.accuracy || 0;
+    RC.placeMarker(latlng, c.accuracy);
+
+    var kmh = typeof c.speed === "number" && !isNaN(c.speed) && c.speed >= 0 ? Math.round(c.speed * 3.6) : null;
+    RC.$("speed-val").textContent = kmh === null ? "--" : kmh;
+    st.lastSpeedKmh = kmh || 0;
+
+    // o rumo do GPS só é fiável em andamento: parado salta ao acaso, por isso guarda-se o último bom
+    var raw = typeof c.heading === "number" && !isNaN(c.heading) ? c.heading : null;
+    if (raw === null && prevFix && RC.fastDist(prevFix, latlng) > 8) raw = RC.bearingOf(prevFix, latlng);
+    var moving = kmh === null || kmh >= 6;
+    if (raw !== null && moving) st.lastGoodHeading = raw;
+    if (!prevFix || RC.fastDist(prevFix, latlng) > 8) prevFix = latlng;
+    RC.lean.onGps(moving ? raw : null, st.lastSpeedKmh);
+
+    var rotate = st.lastGoodHeading !== null && S.headingUp && RC.mapCanRotate;
+    if (st.lastGoodHeading !== null) RC.rotateMarker(rotate ? 0 : st.lastGoodHeading);
+
+    var dot = RC.$("gps-dot"); if (dot) dot.classList.add("ok");
+    if (RC.nav.active()) RC.nav.onPosition(latlng);
+    else { var t = RC.$("status-text"); if (t) t.innerHTML = "<b>GPS ativo</b> · precisão ±" + Math.round(c.accuracy) + " m"; }
+    RC.radars.check(latlng);
+
+    if (RC.follow.on) {
+      var zoom = Math.max(RC.map.getZoom(), RC.nav.active() ? 17 : 16);
+      if (rotate) {
+        RC.setMapBearing(st.lastGoodHeading);
+        RC.followLatLng(RC.nav.active() ? RC.lookAheadCenter(latlng, st.lastGoodHeading, zoom) : latlng, zoom);
+      } else RC.followLatLng(latlng, zoom);
+    }
+  }
+
+  function onPositionError(err) {
+    var dot = RC.$("gps-dot"); if (dot) dot.classList.remove("ok");
+    var t = RC.$("status-text");
+    if (t) t.textContent = { 1: "Permissão de localização negada", 2: "Sinal de GPS indisponível", 3: "A obter localização demorou demasiado" }[err.code] || "Erro de localização";
+    if (err.code === 1 && !deniedWarned) {
+      deniedWarned = true;
+      RC.toast("Localização bloqueada. Abre as definições do site no navegador (cadeado junto ao endereço) e permite a Localização.", 8000);
+    }
+  }
+
+  function wakeLock() {
+    if (!("wakeLock" in navigator)) return;
+    navigator.wakeLock.request("screen").catch(function () {});
+  }
+
+  try {
+    RC.initVoice();
+    RC.setMapStyle(RC.settings.mapStyle in { osmfr: 1, esri: 1, topo: 1, sat: 1 } ? RC.settings.mapStyle : "osmfr");
+    RC.ui.init();
+    RC.favorites.init();
+    RC.radars.init();
+    RC.lean.init();
+
+    if (!window.isSecureContext) RC.showErr("Esta página não está em HTTPS — a localização e os sensores não vão funcionar.");
+    if ("geolocation" in navigator) navigator.geolocation.watchPosition(onPosition, onPositionError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+    else RC.$("status-text").textContent = "GPS não suportado neste navegador";
+
+    setInterval(function () {
+      if (!st.lastFixAt || RC.nav.active()) return;
+      var t = RC.$("status-text"), secs = Math.round((Date.now() - st.lastFixAt) / 1000);
+      if (t && secs > 8) t.innerHTML = "<b>Sem atualização</b> há " + secs + " s — última posição conhecida";
+    }, 2000);
+
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") wakeLock(); });
+    wakeLock();
+    RC.onPosition = onPosition; // usado pelos testes
+  } catch (e) { RC.showErr(e && e.message ? e.message : String(e)); }
+
+  // service worker: procura versão nova e, quando existe, recarrega uma vez
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (reg) { reg.update(); }).catch(function () {});
+      var reloaded = false;
+      navigator.serviceWorker.addEventListener("controllerchange", function () { if (!reloaded) { reloaded = true; location.reload(); } });
+    });
+  }
+})(window.RC);

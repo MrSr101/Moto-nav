@@ -1,0 +1,162 @@
+/* core.js — base partilhada por todos os módulos.
+   Tudo o que a app expõe fica em window.RC (um só "espaço de nomes"), para os ficheiros
+   conseguirem chamar-se uns aos outros sem bibliotecas nem passo de compilação. */
+"use strict";
+window.RC = window.RC || {};
+(function (RC) {
+
+  /* ---------- Erros visíveis no ecrã (no telemóvel não há consola) ---------- */
+  RC.showErr = function (msg) {
+    var b = document.getElementById("err-banner");
+    if (b) { b.textContent = "⚠ Erro: " + msg; b.style.display = "block"; }
+  };
+  window.addEventListener("error", function (e) {
+    RC.showErr((e.message || "erro desconhecido") + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : ""));
+  });
+  window.addEventListener("unhandledrejection", function (e) {
+    RC.showErr(e.reason && e.reason.message ? e.reason.message : String(e.reason));
+  });
+
+  RC.$ = function (id) { return document.getElementById(id); };
+
+  /* ---------- Definições guardadas no telemóvel ---------- */
+  var STORE_KEY = "motonav_settings_v1";
+  RC.settings = Object.assign({
+    theme: "dark", pinColor: "#47D9C4", pinSize: 40, voiceOn: true, tollPref: "without",
+    voiceURI: "auto", leanOn: false, headingUp: true, mapStyle: "osmfr", radarShow: "route"
+  }, RC_load(STORE_KEY, {}));
+  RC.saveSettings = function () { RC_save(STORE_KEY, RC.settings); };
+
+  function RC_load(key, def) { try { var v = JSON.parse(localStorage.getItem(key)); return v == null ? def : v; } catch (e) { return def; } }
+  function RC_save(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+  RC.load = RC_load;
+  RC.save = RC_save;
+
+  /* ---------- Estado partilhado (GPS) ---------- */
+  RC.state = {
+    lastLatLng: null,       // [lat, lon] da última posição
+    lastSpeedKmh: 0,
+    lastAccuracy: 0,
+    lastGoodHeading: null,  // rumo em graus, só atualizado em andamento
+    lastFixAt: 0
+  };
+
+  /* ---------- Geometria ---------- */
+  var R = 6371000;
+  function toRad(d) { return d * Math.PI / 180; }
+  function toDeg(r) { return r * 180 / Math.PI; }
+  RC.toRad = toRad;
+  RC.toDeg = toDeg;
+  RC.haversine = function (a, b) {
+    var dLat = toRad(b[0] - a[0]), dLon = toRad(b[1] - a[1]);
+    var s = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return R * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+  };
+  // Distância aproximada (plana) — muito mais rápida, ótima para distâncias até alguns km.
+  RC.fastDist = function (a, b) {
+    var x = (b[1] - a[1]) * Math.cos(toRad((a[0] + b[0]) / 2)), y = b[0] - a[0];
+    return Math.sqrt(x * x + y * y) * 111320;
+  };
+  RC.bearingOf = function (a, b) {
+    var lat1 = toRad(a[0]), lat2 = toRad(b[0]), dLon = toRad(b[1] - a[1]);
+    var y = Math.sin(dLon) * Math.cos(lat2), x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+    return (toDeg(Math.atan2(y, x)) + 360) % 360;
+  };
+  RC.angleDiff = function (a, b) { return ((b - a) + 540) % 360 - 180; }; // -180..180
+  RC.destPoint = function (origin, distKm, bearingDeg) {
+    var brg = toRad(bearingDeg), lat1 = toRad(origin[0]), lon1 = toRad(origin[1]), d = distKm * 1000 / R;
+    var lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(brg));
+    var lon2 = lon1 + Math.atan2(Math.sin(brg) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
+    return [toDeg(lat2), toDeg(lon2)];
+  };
+  // distância acumulada ao longo de uma linha
+  RC.cumDist = function (coords) {
+    var cum = new Array(coords.length); cum[0] = 0;
+    for (var k = 1; k < coords.length; k++) cum[k] = cum[k - 1] + RC.fastDist(coords[k - 1], coords[k]);
+    return cum;
+  };
+  // pontos a cada `step` metros ao longo da linha
+  RC.resample = function (coords, step) {
+    var out = [coords[0]], carry = 0;
+    for (var i = 1; i < coords.length; i++) {
+      var a = coords[i - 1], b = coords[i], d = RC.fastDist(a, b), pos = step - carry;
+      while (pos <= d) {
+        var t = pos / d;
+        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        pos += step;
+      }
+      carry = d - (pos - step);
+    }
+    var last = coords[coords.length - 1];
+    if (out[out.length - 1] !== last) out.push(last);
+    return out;
+  };
+  /* Grelha espacial: responde depressa a "há algum ponto desta linha a menos de X metros?".
+     cellM = tamanho da célula em metros (deve ser >= ao raio que vais perguntar). */
+  RC.SpatialGrid = function (points, cellM) {
+    var cell = cellM / 111320, map = {};
+    points.forEach(function (p, i) {
+      var k = Math.floor(p[0] / cell) + ":" + Math.floor(p[1] / cell);
+      (map[k] || (map[k] = [])).push(i);
+    });
+    return {
+      near: function (q, radiusM) {
+        var cy = Math.floor(q[0] / cell), cx = Math.floor(q[1] / cell), best = Infinity, bestI = -1;
+        for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
+          var list = map[(cy + dy) + ":" + (cx + dx)];
+          if (!list) continue;
+          for (var j = 0; j < list.length; j++) {
+            var d = RC.fastDist(q, points[list[j]]);
+            if (d < best) { best = d; bestI = list[j]; }
+          }
+        }
+        return best <= radiusM ? { d: best, i: bestI } : null;
+      }
+    };
+  };
+  // fração da linha A que coincide (a menos de 40 m) com a linha B — para saber se duas rotas são "a mesma"
+  RC.overlap = function (coordsA, coordsB) {
+    var a = RC.resample(coordsA, 40), grid = RC.SpatialGrid(RC.resample(coordsB, 20), 45), hit = 0;
+    a.forEach(function (p) { if (grid.near(p, 40)) hit++; });
+    return hit / a.length;
+  };
+
+  /* ---------- Formatação ---------- */
+  RC.fmtDist = function (m) { return m >= 1000 ? (m / 1000).toFixed(m >= 100000 ? 0 : 1).replace(".", ",") + " km" : Math.round(m) + " m"; };
+  RC.fmtDur = function (s) { var h = Math.floor(s / 3600), mnt = Math.round((s % 3600) / 60); return h > 0 ? (h + "h " + mnt + "min") : (mnt + " min"); };
+  RC.escHtml = function (t) {
+    return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
+  };
+  // minúsculas e sem acentos, para comparar textos ("Farmácia" == "farmacia")
+  RC.norm = function (s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); };
+
+  /* ---------- Avisos rápidos ---------- */
+  var toastTimer = null;
+  RC.toast = function (msg, ms) {
+    var t = RC.$("toast");
+    t.textContent = msg; t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove("show"); }, ms || 3200);
+  };
+
+  /* ---------- Pedidos à internet com limite de tempo ---------- */
+  RC.fetchJson = function (url, opts, timeoutMs) {
+    opts = opts || {};
+    var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    if (ctrl) opts.signal = ctrl.signal;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, timeoutMs || 12000) : null;
+    return fetch(url, opts).then(function (r) {
+      clearTimeout(timer);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }, function (e) { clearTimeout(timer); throw e; });
+  };
+
+  // ponto de referência para pesquisas: a tua posição, ou o centro do mapa se ainda não houver GPS
+  RC.refPoint = function () {
+    if (RC.state.lastLatLng) return RC.state.lastLatLng;
+    var c = RC.map.getCenter();
+    return [c.lat, c.lng];
+  };
+
+})(window.RC);

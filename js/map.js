@@ -1,0 +1,120 @@
+/* map.js — mapa, estilos, rotação "sempre à frente" e o marcador da mota. */
+"use strict";
+(function (RC) {
+  var S = RC.settings;
+
+  var map = L.map("map", {
+    zoomControl: false, attributionControl: false, preferCanvas: true,
+    rotate: true, rotateControl: false, touchRotate: false, shiftKeyRotate: false, compassBearing: false
+  }).setView([38.7223, -9.1393], 15);
+  RC.map = map;
+  RC.mapCanRotate = !window.__rotateFailed && typeof map.setBearing === "function";
+
+  /* Estilos sem chave de API. NUNCA usar tile.openstreetmap.org (bloqueou a app antes). */
+  var MAP_STYLES = {
+    osmfr: { url: "https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png", sub: "abc", max: 20, invert: true,
+             attrib: 'Mapa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · OSM France' },
+    esri:  { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: true,
+             attrib: "Mapa © Esri, HERE, Garmin, OpenStreetMap" },
+    topo:  { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: true,
+             attrib: "Mapa © Esri, HERE, Garmin, OpenStreetMap" },
+    sat:   { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: false,
+             attrib: "Imagem © Esri, Maxar, Earthstar Geographics" }
+  };
+  var FALLBACK_ORDER = ["osmfr", "esri", "topo"];
+  var currentStyle = MAP_STYLES[S.mapStyle] ? S.mapStyle : "osmfr";
+  var st0 = MAP_STYLES[currentStyle];
+  var tileLayer = L.tileLayer(st0.url, { subdomains: st0.sub || "abc", maxZoom: 20, maxNativeZoom: st0.max, updateWhenZooming: false, keepBuffer: 4 }).addTo(map);
+  var tileErrorCount = 0, tileLoadCount = 0, triedStyles = {};
+
+  RC.setMapStyle = function (key, isFallback) {
+    var s = MAP_STYLES[key]; if (!s) return;
+    if (!isFallback) triedStyles = {};
+    currentStyle = key; triedStyles[key] = true; tileErrorCount = 0; tileLoadCount = 0;
+    tileLayer.options.subdomains = s.sub || "abc";
+    tileLayer.options.maxNativeZoom = s.max;
+    tileLayer.setUrl(s.url);
+    RC.$("map-attrib").innerHTML = s.attrib;
+    var pane = map.getPane("tilePane"); if (pane) pane.classList.toggle("invertible", !!s.invert);
+    document.querySelectorAll("#mapstyle-seg button").forEach(function (b) { b.classList.toggle("active", b.dataset.v === key); });
+    if (isFallback) RC.toast("Mapa: o estilo anterior não carregou, troquei para outro.", 4000);
+  };
+  // se o estilo atual não carregar (mapa em branco), troca sozinho para o próximo
+  tileLayer.on("tileload", function () { tileLoadCount++; });
+  tileLayer.on("tileerror", function () {
+    tileErrorCount++;
+    if (tileErrorCount > 6 && tileLoadCount < 2) {
+      var next = FALLBACK_ORDER.find(function (k) { return !triedStyles[k]; });
+      if (next) RC.setMapStyle(next, true);
+    }
+  });
+
+  /* ---------- Seguir a posição ----------
+     Gestos do utilizador (arrastar, zoom) desligam o "seguir-me"; movimentos feitos pela app não. */
+  RC.follow = { on: true, resumeTimer: null };
+  var suppress = 0, suppressTimer = null;
+  function programmatic(fn) {
+    suppress++;
+    fn();
+    clearTimeout(suppressTimer);
+    suppressTimer = setTimeout(function () { suppress = 0; }, 700);
+  }
+  RC.programmatic = programmatic;
+  map.on("dragstart zoomstart", function () { if (suppress <= 0) RC.follow.on = false; });
+  RC.followLatLng = function (latlng, zoom) { programmatic(function () { map.setView(latlng, zoom, { animate: true }); }); };
+  // o plugin roda o mapa no sentido contrário ao rumo: para pôr o rumo H para cima, bearing = 360 - H
+  RC.setMapBearing = function (headingDeg) {
+    if (!RC.mapCanRotate) return;
+    programmatic(function () { map.setBearing((360 - headingDeg) % 360); });
+  };
+  // centro um pouco à frente da mota, para ela ficar no terço de baixo e veres mais estrada
+  RC.lookAheadCenter = function (latlng, headingDeg, zoom) {
+    var h = map.getSize().y;
+    var metersPerPx = 156543.03392 * Math.cos(RC.toRad(latlng[0])) / Math.pow(2, zoom);
+    return RC.destPoint(latlng, h * 0.22 * metersPerPx / 1000, headingDeg);
+  };
+  RC.fitTemporarily = function (bounds, opts) {
+    RC.follow.on = false;
+    programmatic(function () { map.fitBounds(bounds, opts || { padding: [60, 60] }); });
+  };
+  RC.resumeFollowSoon = function (ms) {
+    clearTimeout(RC.follow.resumeTimer);
+    RC.follow.resumeTimer = setTimeout(function () { RC.follow.on = true; }, ms || 3000);
+  };
+  RC.recenter = function () {
+    RC.follow.on = true;
+    if (marker) RC.followLatLng(marker.getLatLng(), Math.max(map.getZoom(), 16));
+  };
+
+  /* ---------- Marcador da mota ---------- */
+  RC.bikeSvg = function (color, size) {
+    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" style="display:block;filter:drop-shadow(0 3px 6px rgba(0,0,0,.5))">' +
+      '<circle cx="24" cy="24" r="21" fill="' + color + '" opacity="0.16"/>' +
+      '<g transform="translate(24,24)"><path d="M0,-16 L9,10 L0,5 L-9,10 Z" fill="' + color + '" stroke="#0B0E10" stroke-width="1.5" stroke-linejoin="round"/></g></svg>';
+  };
+  var marker = null, accuracyCircle = null, currentHeading = 0;
+  function buildIcon() {
+    return L.divIcon({ className: "", html: RC.bikeSvg(S.pinColor, S.pinSize), iconSize: [S.pinSize, S.pinSize], iconAnchor: [S.pinSize / 2, S.pinSize / 2] });
+  }
+  RC.placeMarker = function (latlng, accuracy) {
+    if (!marker) {
+      marker = L.marker(latlng, { icon: buildIcon(), interactive: false }).addTo(map);
+      accuracyCircle = L.circle(latlng, { radius: 15, color: S.pinColor, weight: 1, fillOpacity: 0.08, opacity: 0.35, interactive: false }).addTo(map);
+    } else { marker.setLatLng(latlng); accuracyCircle.setLatLng(latlng); }
+    accuracyCircle.setRadius(Math.min(300, Math.max(8, accuracy || 15)));
+  };
+  RC.rotateMarker = function (deg) {
+    currentHeading = deg;
+    var el = marker && marker.getElement();
+    var g = el && el.querySelector("svg > g");
+    if (g) g.setAttribute("transform", "translate(24,24) rotate(" + deg + ")");
+  };
+  RC.refreshMarkerStyle = function () {
+    RC.$("pin-size-preview").innerHTML = RC.bikeSvg(S.pinColor, 48);
+    if (!marker) return;
+    marker.setIcon(buildIcon()); RC.rotateMarker(currentHeading); accuracyCircle.setStyle({ color: S.pinColor });
+  };
+
+  window.addEventListener("resize", function () { map.invalidateSize(); });
+  window.addEventListener("orientationchange", function () { setTimeout(function () { map.invalidateSize(); }, 300); });
+})(window.RC);

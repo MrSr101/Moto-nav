@@ -1,0 +1,251 @@
+/* ui.js — painéis, pesquisa, definições e o botão "voltar" do Android. */
+"use strict";
+(function (RC) {
+  var S = RC.settings, $ = RC.$;
+
+  /* ---------- Painéis ----------
+     Cada painel tem (opcionalmente) um fundo escuro por trás que o fecha ao tocar. */
+  var PANELS = {
+    "drawer": "scrim",
+    "search-overlay": null,
+    "route-sheet": "route-sheet-scrim",
+    "loop-sheet": "loop-sheet-scrim",
+    "route-choices-sheet": "route-choices-scrim"
+  };
+  function isOpen(id) { return $(id).classList.contains("open"); }
+  function openPanel(id) {
+    Object.keys(PANELS).forEach(function (p) { if (p !== id && isOpen(p)) closePanel(p); });
+    $(id).classList.add("open");
+    if (PANELS[id]) $(PANELS[id]).classList.add("open");
+    armBackGuard();
+  }
+  function closePanel(id) {
+    var was = isOpen(id);
+    $(id).classList.remove("open");
+    if (PANELS[id]) $(PANELS[id]).classList.remove("open");
+    // fechar a escolha de rotas sem escolher = cancelar (apaga as linhas de pré-visualização)
+    if (was && id === "route-choices-sheet") {
+      RC.clearPreview();
+      if (!RC.nav.active()) $("search-label").textContent = "Para onde vamos?";
+    }
+    if (was && id === "search-overlay") $("search-input").blur();
+  }
+  function openPanels() { return Object.keys(PANELS).filter(isOpen); }
+  function closeAll() { openPanels().forEach(closePanel); }
+
+  /* ---------- Botão "voltar" do Android ----------
+     Há sempre uma entrada extra no histórico do navegador. Quando carregas em "voltar":
+     1) fecha o painel aberto; 2) com rota ativa, pede segundo toque para cancelar a rota;
+     3) sem nada aberto, pede segundo toque para sair. */
+  var exitArmed = false, cancelArmed = false, rearmTimer = null;
+  function armBackGuard() {
+    if (!history.state || history.state.rc !== 1) history.pushState({ rc: 1 }, "");
+  }
+  function onBack() {
+    var open = openPanels();
+    if (open.length) { open.forEach(closePanel); armBackGuard(); return; }
+    if (RC.nav.active()) {
+      if (cancelArmed) { cancelArmed = false; RC.nav.clear(); RC.toast("Rota cancelada."); }
+      else {
+        cancelArmed = true; RC.toast("Carrega outra vez em voltar para cancelar a rota.", 3000);
+        setTimeout(function () { cancelArmed = false; }, 3000);
+      }
+      armBackGuard(); return;
+    }
+    if (!exitArmed) {
+      // não volta a pôr a entrada extra: o próximo "voltar" sai da app
+      exitArmed = true;
+      RC.toast("Carrega outra vez em voltar para sair.", 2500);
+      clearTimeout(rearmTimer);
+      rearmTimer = setTimeout(function () { exitArmed = false; armBackGuard(); }, 2500);
+      return;
+    }
+    history.back();
+  }
+
+  /* ---------- Destino escolhido (pesquisa, mapa, favorito) ---------- */
+  var pending = null, chosenMode = S.lastMode || "fast";
+  function chooseDest(latlng, label) {
+    pending = { latlng: latlng, label: label };
+    $("route-sheet-dest").textContent = label;
+    openPanel("route-sheet");
+    RC.favorites.updateToggle();
+  }
+  function applyModeButtons() {
+    document.querySelectorAll("#route-sheet .sheet-opt").forEach(function (b) { b.classList.toggle("active", b.dataset.mode === chosenMode); });
+  }
+
+  /* ---------- Pesquisa ---------- */
+  var resultsEl, searchSeq = 0, debounce = null;
+  var PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 6-9 12-9 12s-9-6-9-12a9 9 0 0 1 18 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
+  function hint(msg) { resultsEl.innerHTML = '<div class="search-hint">' + RC.escHtml(msg) + "</div>"; }
+  function renderResults(items, emptyMsg) {
+    if (!items.length) return hint(emptyMsg);
+    resultsEl.innerHTML = "";
+    items.forEach(function (it) {
+      var div = document.createElement("div");
+      div.className = "result-item";
+      div.innerHTML = PIN + '<div class="result-body"><div class="result-title">' + RC.escHtml(it.name) + '</div><div class="result-sub">' + RC.escHtml(it.sub || "") + "</div></div>" +
+        '<div class="result-sub result-dist hud-num">' + RC.fmtDist(it.d) + "</div>";
+      div.addEventListener("click", function () { chooseDest([it.lat, it.lon], it.name); });
+      resultsEl.appendChild(div);
+    });
+  }
+  function setChip(key) { document.querySelectorAll("#poi-chips button").forEach(function (b) { b.classList.toggle("active", b.dataset.k === key); }); }
+  function runCategory(key) {
+    var my = ++searchSeq;
+    setChip(key);
+    hint("A procurar perto de ti…");
+    RC.poi.searchCategory(key).then(function (items) {
+      if (my === searchSeq) renderResults(items, "Nada encontrado perto de ti.");
+    }).catch(function () { if (my === searchSeq) hint("Sem rede ou servidor ocupado — tenta de novo daqui a pouco."); });
+  }
+  function runText(q) {
+    var my = ++searchSeq;
+    var cat = RC.poi.categoryFor(q);
+    if (cat) { searchSeq--; return runCategory(cat); }
+    RC.poi.searchText(q, function (partial) { if (my === searchSeq) renderResults(partial, ""); })
+      .then(function (items) { if (my === searchSeq) renderResults(items, "Sem resultados. Tenta outro nome, ou toca no sítio diretamente no mapa."); })
+      .catch(function () { if (my === searchSeq) hint("Erro na pesquisa — verifica a ligação à internet."); });
+  }
+
+  /* ---------- Segmentos das definições ---------- */
+  function seg(id, isActive, onPick) {
+    var el = $(id);
+    function paint() { el.querySelectorAll("button").forEach(function (b) { b.classList.toggle("active", isActive(b.dataset.v)); }); }
+    el.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      onPick(b.dataset.v); RC.saveSettings(); paint();
+    });
+    paint();
+    return paint;
+  }
+  function applyTheme() {
+    var mode = S.theme === "auto" ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : S.theme;
+    document.documentElement.setAttribute("data-theme", mode);
+  }
+  function highlightSwatch() {
+    document.querySelectorAll("#pin-colors .swatch").forEach(function (s) { s.classList.toggle("active", !!s.dataset.c && s.dataset.c.toLowerCase() === S.pinColor.toLowerCase()); });
+  }
+
+  function init() {
+    resultsEl = $("search-results");
+
+    // fundos escuros fecham o respetivo painel
+    Object.keys(PANELS).forEach(function (id) { if (PANELS[id]) $(PANELS[id]).addEventListener("click", function () { closePanel(id); }); });
+
+    // pesquisa
+    $("search-chip").addEventListener("click", function () { openPanel("search-overlay"); $("search-input").focus(); RC.poi.preload(); });
+    $("chip-x").addEventListener("click", function (e) { e.stopPropagation(); RC.nav.clear(); });
+    $("btn-close-search").addEventListener("click", function () { closePanel("search-overlay"); });
+    $("search-input").addEventListener("input", function (e) {
+      var q = e.target.value.trim();
+      clearTimeout(debounce);
+      setChip(null);
+      if (q.length < 2) { searchSeq++; return hint("Escreve o que procuras, ou toca numa categoria"); }
+      hint("A pesquisar…");
+      debounce = setTimeout(function () { runText(q); }, 350);
+    });
+    $("search-input").addEventListener("keydown", function (e) { if (e.key === "Enter") { clearTimeout(debounce); var q = e.target.value.trim(); if (q.length >= 2) runText(q); } });
+    document.querySelectorAll("#poi-chips button").forEach(function (b) {
+      b.addEventListener("click", function () { $("search-input").value = ""; runCategory(b.dataset.k); });
+    });
+
+    // painel do destino
+    applyModeButtons();
+    document.querySelectorAll("#route-sheet .sheet-opt").forEach(function (b) {
+      b.addEventListener("click", function () { chosenMode = b.dataset.mode; applyModeButtons(); });
+    });
+    seg("toll-seg", function (v) { return v === S.tollPref; }, function (v) { S.tollPref = v; });
+    $("btn-confirm-route").addEventListener("click", function () {
+      if (!pending) return;
+      if (!RC.state.lastLatLng) { RC.toast("Ainda não tenho a tua posição por GPS — espera uns segundos."); return; }
+      closePanel("route-sheet");
+      S.lastMode = chosenMode; RC.saveSettings();
+      RC.requestRoute(RC.state.lastLatLng, pending.latlng, pending.label, chosenMode);
+    });
+
+    // percurso circular
+    var loopKm = 20, slider = $("loop-km-slider");
+    function setLoopKm(km) {
+      loopKm = km; slider.value = km; $("loop-km-label").textContent = km + " km";
+      document.querySelectorAll("#loop-dist-row button").forEach(function (b) { b.classList.toggle("active", +b.dataset.km === km); });
+    }
+    document.querySelectorAll("#loop-dist-row button").forEach(function (b) { b.addEventListener("click", function () { setLoopKm(+b.dataset.km); }); });
+    slider.addEventListener("input", function (e) { setLoopKm(+e.target.value); });
+    $("btn-plan-trip").addEventListener("click", function () { openPanel("loop-sheet"); });
+    $("btn-confirm-loop").addEventListener("click", function () {
+      closePanel("loop-sheet");
+      if (!RC.state.lastLatLng) { RC.toast("Espera pela localização GPS antes de criar um percurso."); return; }
+      RC.requestLoop(RC.state.lastLatLng, loopKm);
+    });
+
+    // tocar no mapa: fecha o painel aberto, senão escolhe esse ponto como destino
+    RC.map.on("click", function (e) {
+      if (openPanels().length) { closeAll(); return; }
+      var ll = [e.latlng.lat, e.latlng.lng];
+      chooseDest(ll, "Local selecionado no mapa");
+      RC.fetchJson("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=" + ll[0] + "&lon=" + ll[1], null, 8000).then(function (d) {
+        var name = (d && (d.name || (d.display_name && d.display_name.split(",")[0]))) || "Ponto no mapa";
+        if (pending && pending.latlng === ll) { pending.label = name; $("route-sheet-dest").textContent = name; }
+      }).catch(function () { if (pending && pending.latlng === ll) { pending.label = "Ponto no mapa"; $("route-sheet-dest").textContent = "Ponto no mapa"; } });
+    });
+
+    $("btn-recenter").addEventListener("click", RC.recenter);
+
+    // definições
+    $("btn-settings").addEventListener("click", function () {
+      openPanel("drawer");
+      RC.poi.status().then(function (t) { $("data-status").textContent = t; });
+    });
+    $("btn-close-drawer").addEventListener("click", function () { closePanel("drawer"); });
+    var paintTheme = seg("theme-seg", function (v) { return v === S.theme; }, function (v) { S.theme = v; applyTheme(); });
+    $("btn-theme").addEventListener("click", function () {
+      var order = ["dark", "light", "auto"];
+      S.theme = order[(order.indexOf(S.theme) + 1) % 3]; RC.saveSettings(); applyTheme(); paintTheme();
+    });
+    window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", function () { if (S.theme === "auto") applyTheme(); });
+    applyTheme();
+    seg("mapstyle-seg", function (v) { return v === S.mapStyle; }, function (v) { S.mapStyle = v; RC.setMapStyle(v); });
+    seg("headingup-seg", function (v) { return (v === "on") === S.headingUp; }, function (v) {
+      S.headingUp = v === "on";
+      if (!S.headingUp) { RC.setMapBearing(0); RC.rotateMarker(RC.state.lastGoodHeading || 0); }
+    });
+    seg("voice-seg", function (v) { return (v === "on") === S.voiceOn; }, function (v) { S.voiceOn = v === "on"; });
+    seg("radar-seg", function (v) { return v === S.radarShow; }, function (v) { S.radarShow = v; RC.radars.render(); });
+    $("pin-colors").addEventListener("click", function (e) {
+      var sw = e.target.closest(".swatch"); if (!sw || !sw.dataset.c) return;
+      S.pinColor = sw.dataset.c; RC.saveSettings(); RC.refreshMarkerStyle(); highlightSwatch();
+    });
+    $("pin-color-custom").addEventListener("input", function (e) { S.pinColor = e.target.value; RC.saveSettings(); RC.refreshMarkerStyle(); highlightSwatch(); });
+    $("pin-size").value = S.pinSize;
+    $("pin-size").addEventListener("input", function (e) { S.pinSize = +e.target.value; RC.saveSettings(); RC.refreshMarkerStyle(); });
+    highlightSwatch();
+    RC.refreshMarkerStyle();
+
+    // importar link do Google Maps (origem e destino; o caminho é calculado pela app)
+    $("btn-import-gmaps").addEventListener("click", function () {
+      var link = window.prompt("Cola aqui o link do Google Maps (com origem e destino):", "");
+      if (!link) return;
+      var m = link.trim().match(/\/maps\/dir\/([^\/@]+)\/([^\/@]+)/);
+      if (!m) { RC.toast('Não encontrei origem e destino nesse link. Tem de ser um link de "Direções", com dois locais. Os links curtos (maps.app.goo.gl) abre-os primeiro no navegador e copia o endereço completo.', 9000); return; }
+      var o = decodeURIComponent(m[1].replace(/\+/g, " ")), d = decodeURIComponent(m[2].replace(/\+/g, " "));
+      RC.toast("A importar rota…", 5000);
+      Promise.all([RC.geocodeOne(o), RC.geocodeOne(d)]).then(function (res) {
+        if (!res[0] || !res[1]) { RC.toast('Não consegui localizar "' + (res[0] ? d : o) + '" — tenta um nome mais específico.'); return; }
+        closePanel("drawer");
+        RC.requestRoute(res[0].latlng, res[1].latlng, res[1].label, "fast");
+      });
+    });
+
+    // botão voltar
+    history.replaceState({ rc: 0 }, "");
+    armBackGuard();
+    window.addEventListener("popstate", onBack);
+  }
+
+  RC.ui = {
+    init: init, open: openPanel, close: closePanel, closeAll: closeAll,
+    chooseDest: chooseDest, pending: function () { return pending; }
+  };
+})(window.RC);

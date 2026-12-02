@@ -11,167 +11,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Rota Curva">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>
-  :root {
-    --bg: #0B0E10; --surface: #151A1D; --surface-2: #1D2327; --line: #2A3135;
-    --text: #EAEFEF; --muted: #8B979B; --accent: #47D9C4; --accent-dim: #1F4842;
-    --warn: #FFB238; --danger: #FF5D5D; --shadow: rgba(0,0,0,0.45);
-  }
-  html[data-theme="light"] {
-    --bg: #EEF1F0; --surface: #FFFFFF; --surface-2: #F4F6F5; --line: #DCE2E0;
-    --text: #12181A; --muted: #5C6A6D; --accent: #0E9385; --accent-dim: #D7F0EC;
-    --warn: #B76A00; --danger: #C4362E; --shadow: rgba(20,30,30,0.18);
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { height: 100%; margin: 0; overscroll-behavior: none; }
-  body { background: var(--bg); color: var(--text); font-family: 'Manrope', system-ui, sans-serif; overflow: hidden; }
-  #map { position: absolute; inset: 0; z-index: 0; }
-  .map-attrib { position: fixed; z-index: 12; right: 6px; bottom: 2px; font-size: 9px; color: rgba(255,255,255,0.55); background: rgba(0,0,0,0.35); padding: 1px 5px; border-radius: 4px; pointer-events: none; }
-  .map-attrib a { color: inherit; pointer-events: auto; }
-  /* modo escuro: inverter PRIMEIRO e só depois ajustar brilho — a ordem antiga (escurecer e depois inverter)
-     deixava o mapa cinzento e lavado. O satélite nunca é invertido. */
-  html[data-theme="dark"] .leaflet-tile-pane.invertible { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.92) saturate(0.75); will-change: filter; }
-  .hud-num { font-family: 'Space Grotesk', system-ui, sans-serif; font-variant-numeric: tabular-nums; font-weight: 700; }
-  .leaflet-marker-icon { transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
-
-  .err-banner { position: absolute; top: 0; left: 0; right: 0; z-index: 999; background: #B3261E; color: #fff; padding: 10px 14px; font-size: 12px; display: none; line-height: 1.4; }
-
-  .topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: max(14px, env(safe-area-inset-top)) 14px 10px 14px; pointer-events: none; }
-  .chip { pointer-events: auto; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 6px 18px var(--shadow); }
-  .search-chip { flex: 1; display: flex; align-items: center; gap: 10px; padding: 12px 16px; color: var(--muted); font-size: 15px; min-width: 0; cursor: pointer; }
-  .search-chip.has-route { color: var(--text); }
-  .search-chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
-  .search-chip small { color: var(--muted); font-weight: 500; }
-  .chip-x { flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--danger); display: none; align-items: center; justify-content: center; font-size: 22px; color: #fff; margin: -4px -6px -4px 0; }
-  .search-chip.has-route .chip-x { display: flex; }
-  .icon-btn { pointer-events: auto; width: 54px; height: 54px; flex: none; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 6px 18px var(--shadow); color: var(--text); }
-  .icon-btn svg { width: 24px; height: 24px; }
-
-  .hud-bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; padding: 10px 14px max(14px, env(safe-area-inset-bottom)) 14px; display: flex; align-items: flex-end; gap: 10px; pointer-events: none; }
-  .speed-pod { pointer-events: auto; background: color-mix(in srgb, var(--surface) 90%, transparent); backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 8px 22px var(--shadow); padding: 12px 18px; text-align: center; min-width: 92px; }
-  .speed-pod .val { font-size: 30px; line-height: 1; color: var(--accent); }
-  .speed-pod .unit { font-size: 11px; color: var(--muted); letter-spacing: 0.04em; margin-top: 3px; }
-  .status-pod { pointer-events: auto; flex: 1; background: color-mix(in srgb, var(--surface) 90%, transparent); backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 8px 22px var(--shadow); padding: 12px 16px; display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .gps-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); flex: none; transition: background .3s; }
-  .gps-dot.ok { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-dim); }
-  .status-text { font-size: 13px; color: var(--muted); min-width: 0; }
-  .status-text b { color: var(--text); font-weight: 600; }
-  .route-metric { text-align: center; }
-  .route-metric .n { font-size: 20px; color: var(--text); }
-  .route-metric .u { font-size: 10px; color: var(--muted); }
-  .route-divider { width: 1px; align-self: stretch; background: var(--line); }
-
-  .recenter { position: absolute; z-index: 20; right: 14px; bottom: 96px; width: 54px; height: 54px; }
-  .plan-btn { position: absolute; z-index: 20; left: 14px; bottom: 96px; width: 54px; height: 54px; }
-  .lean-gauge { position: absolute; z-index: 15; left: 14px; top: 80px; width: 92px; padding: 10px; text-align: center; display: none; }
-
-  @media (orientation: landscape) {
-    .topbar { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: 6px; gap: 8px; }
-    .icon-btn { width: 46px; height: 46px; }
-    .icon-btn svg { width: 20px; height: 20px; }
-    .chip-x { width: 56px; height: 56px; font-size: 24px; }
-    .search-chip { padding: 9px 14px; font-size: 14px; }
-    .hud-bottom { padding: 8px 12px max(10px, env(safe-area-inset-bottom)) 12px; gap: 8px; }
-    .speed-pod { padding: 8px 14px; min-width: 72px; }
-    .speed-pod .val { font-size: 22px; }
-    .status-pod { padding: 8px 14px; }
-    .route-metric .n { font-size: 16px; }
-    .recenter { width: 58px; height: 58px; bottom: 78px; }
-    .recenter svg { width: 24px; height: 24px; }
-    .plan-btn { width: 46px; height: 46px; bottom: 78px; left: auto; right: 14px; bottom: 144px; } /* empilha por cima do recentrar, à direita — liberta a esquerda para o inclinómetro */
-    .lean-gauge { top: 64px; width: 76px; padding: 7px; }
-    .lean-gauge .deg { font-size: 17px; }
-    .lean-gauge .lbl { font-size: 8px; }
-    .lean-gauge svg { width: 58px; height: 32px; margin-top: 2px; }
-  }
-  .lean-gauge.show { display: block; }
-  .lean-gauge .deg { font-size: 22px; color: var(--accent); }
-  .lean-gauge .lbl { font-size: 9px; color: var(--muted); letter-spacing: .05em; margin-top: 2px; }
-  .lean-gauge svg { margin-top: 4px; }
-  .lean-perm { position: absolute; z-index: 15; left: 14px; top: 80px; padding: 10px 12px; font-size: 11px; max-width: 150px; display: none; }
-  .lean-perm.show { display: block; }
-  .lean-perm button { margin-top: 6px; width: 100%; padding: 8px; border-radius: 8px; border: none; background: var(--accent); color: #05221D; font-weight: 700; font-size: 11px; font-family: inherit; }
-
-  .scrim { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,0.45); opacity: 0; pointer-events: none; transition: opacity .25s ease; }
-  .scrim.open { opacity: 1; pointer-events: auto; }
-  .drawer { position: fixed; z-index: 31; top: 0; right: 0; bottom: 0; width: min(340px, 86vw); background: var(--surface); border-left: 1px solid var(--line); transform: translateX(100%); transition: transform .28s cubic-bezier(.2,.8,.2,1); padding: max(20px, env(safe-area-inset-top)) 20px 20px 20px; overflow-y: auto; }
-  .drawer.open { transform: translateX(0); }
-  .drawer h2 { font-size: 18px; margin: 0 0 18px 0; }
-  .field-group { margin-bottom: 24px; }
-  .field-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 10px; display: block; }
-  .seg { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; border: 1px solid var(--line); }
-  .seg button { flex: 1; border: none; background: transparent; color: var(--muted); padding: 14px 4px; border-radius: 9px; font-size: 14px; font-weight: 600; font-family: inherit; min-height: 48px; }
-  .seg button.active { background: var(--accent); color: #05221D; }
-  html[data-theme="light"] .seg button.active { color: #FFFFFF; }
-  .swatches { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  .swatch { width: 44px; height: 44px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
-  .swatch.active { border-color: var(--text); }
-  .swatch.custom { display: flex; align-items: center; justify-content: center; background: var(--surface-2); border: 1px dashed var(--line); position: relative; overflow: hidden; }
-  .swatch.custom input[type=color] { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); border: none; padding: 0; background: none; cursor: pointer; }
-  input[type=range] { width: 100%; accent-color: var(--accent); }
-  .size-preview { display: flex; align-items: center; justify-content: center; padding: 14px 0 4px 0; }
-  .drawer-close { position: absolute; top: max(18px, env(safe-area-inset-top)); right: 18px; width: 46px; height: 46px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--line); color: var(--text); display: flex; align-items: center; justify-content: center; font-size: 18px; }
-  .note { font-size: 12px; color: var(--muted); line-height: 1.5; padding: 12px 14px; background: var(--surface-2); border-radius: 12px; border: 1px solid var(--line); }
-  .curve-legend { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin: 10px 0 6px 0; }
-  .curve-legend div { flex: 1; }
-  .curve-legend-labels { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
-  .btn-secondary { width: 100%; padding: 16px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); color: var(--text); font-family: inherit; font-size: 15px; font-weight: 600; text-align: left; display: flex; align-items: center; gap: 10px; min-height: 52px; }
-  .fav-list-item { display: flex; align-items: center; gap: 10px; padding: 12px 2px; border-bottom: 1px solid var(--line); }
-  .fav-list-item span.nm { flex: 1; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fav-list-item button.del { flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--line); color: var(--danger); font-size: 16px; }
-  .fav-list-empty { font-size: 13px; color: var(--muted); padding: 6px 2px; }
-
-  .search-overlay { position: fixed; inset: 0; z-index: 40; background: var(--bg); transform: translateY(100%); transition: transform .25s ease; display: flex; flex-direction: column; }
-  .search-overlay.open { transform: translateY(0); }
-  .search-head { display: flex; align-items: center; gap: 10px; padding: max(16px, env(safe-area-inset-top)) 16px 12px 16px; border-bottom: 1px solid var(--line); }
-  .search-input-wrap { flex: 1; background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
-  .search-input-wrap input { width: 100%; border: none; background: transparent; outline: none; color: var(--text); font-size: 16px; font-family: inherit; }
-  .search-input-wrap input::placeholder { color: var(--muted); }
-  .search-results { flex: 1; overflow-y: auto; padding: 6px 10px; }
-  .result-item { display: flex; gap: 12px; align-items: center; padding: 16px 12px; border-radius: 12px; min-height: 56px; }
-  .result-item:active { background: var(--surface-2); }
-  .result-item svg { flex: none; width: 20px; height: 20px; color: var(--muted); margin-top: 2px; }
-  .result-title { font-size: 15px; }
-  .result-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-  .search-hint { padding: 16px; font-size: 13px; color: var(--muted); text-align: center; }
-  .poi-chips { display: flex; gap: 8px; overflow-x: auto; padding: 14px 16px; border-bottom: 1px solid var(--line); }
-  .poi-chips button { flex: none; white-space: nowrap; padding: 13px 18px; border-radius: 22px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-family: inherit; font-size: 14px; min-height: 48px; }
-  .poi-chips button.active { border-color: var(--accent); background: var(--accent-dim); }
-
-  .sheet-scrim { position: fixed; inset: 0; z-index: 45; background: rgba(0,0,0,0.45); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
-  .sheet-scrim.open { opacity: 1; pointer-events: auto; }
-  .sheet { position: fixed; z-index: 46; left: 0; right: 0; bottom: 0; max-height: 88vh; overflow-y: auto; background: var(--surface); border-top: 1px solid var(--line); border-radius: 22px 22px 0 0; padding: 10px 20px max(22px, env(safe-area-inset-bottom)) 20px; transform: translateY(100%); transition: transform .28s cubic-bezier(.2,.8,.2,1); box-shadow: 0 -8px 30px var(--shadow); }
-  .sheet.open { transform: translateY(0); }
-  .sheet-handle { width: 36px; height: 4px; background: var(--line); border-radius: 2px; margin: 6px auto 14px auto; }
-  .sheet h3 { font-size: 16px; margin: 0 0 14px 0; }
-  .sheet-options { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
-  .sheet-opt { text-align: left; padding: 16px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-family: inherit; min-height: 56px; }
-  .sheet-opt b { display: block; font-size: 15px; }
-  .sheet-opt span { display: block; font-size: 13px; color: var(--muted); margin-top: 3px; }
-  .sheet-opt.active { border-color: var(--accent); background: var(--accent-dim); }
-  .sheet-row { display: flex; align-items: center; justify-content: space-between; padding: 6px 0 14px 0; font-size: 15px; gap: 10px; }
-  .seg.mini { width: 190px; }
-  .btn-primary { width: 100%; padding: 18px; border-radius: 14px; background: var(--accent); border: none; color: #05221D; font-family: inherit; font-size: 16px; font-weight: 700; margin-top: 6px; min-height: 56px; }
-  html[data-theme="light"] .btn-primary { color: #fff; }
-  .loop-dist-row { display: flex; gap: 8px; margin-bottom: 16px; }
-  .loop-dist-row button { flex: 1; padding: 16px 0; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-family: inherit; font-weight: 600; font-size: 14px; min-height: 52px; }
-  .loop-dist-row button.active { border-color: var(--accent); background: var(--accent-dim); }
-  input[type=range] { height: 40px; }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); box-shadow: 0 2px 6px var(--shadow); margin-top: -13px; }
-  input[type=range]::-moz-range-thumb { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); box-shadow: 0 2px 6px var(--shadow); }
-  input[type=range]::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: var(--line); }
-  input[type=range]::-moz-range-track { height: 5px; border-radius: 3px; background: var(--line); }
-
-  .radar-pin { width: 17px; height: 17px; border-radius: 6px; background: color-mix(in srgb, var(--danger) 78%, transparent); display: flex; align-items: center; justify-content: center; font-size: 9px; box-shadow: 0 1px 4px rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,0.5); opacity: 0.85; }
-  .radar-pin-osm { background: color-mix(in srgb, var(--warn) 78%, transparent); }
-  .fav-pin { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; font-size: 20px; color: var(--warn); text-shadow: 0 2px 4px rgba(0,0,0,.6); filter: drop-shadow(0 2px 3px rgba(0,0,0,.4)); }
-
-  .toast { position: absolute; left: 50%; bottom: 110px; transform: translate(-50%, 0); z-index: 50; background: var(--surface); border: 1px solid var(--line); color: var(--text); padding: 10px 16px; border-radius: 12px; font-size: 13px; box-shadow: 0 8px 22px var(--shadow); opacity: 0; transition: opacity .25s ease; pointer-events: none; max-width: 86vw; text-align: center; }
-  .toast.show { opacity: 1; }
-</style>
+<link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 
@@ -204,7 +47,7 @@
 <div class="lean-gauge chip" id="lean-gauge">
   <div class="deg hud-num" id="lean-deg">0°</div>
   <div class="lbl">INCLINAÇÃO</div>
-  <svg width="72" height="40" viewBox="0 0 72 40" id="lean-svg">
+  <svg width="72" height="40" viewBox="0 0 72 40">
     <path d="M4,38 A32,32 0 0 1 68,38" fill="none" stroke="var(--line)" stroke-width="4"/>
     <line id="lean-needle" x1="36" y1="38" x2="36" y2="10" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
   </svg>
@@ -227,61 +70,62 @@
 
 <div class="toast" id="toast"></div>
 
+<!-- Pesquisa -->
 <div class="search-overlay" id="search-overlay">
   <div class="search-head">
-    <button class="icon-btn" id="btn-close-search">←</button>
-    <div class="search-input-wrap"><input type="text" id="search-input" placeholder="Morada, cidade, ponto de interesse…" autocomplete="off"></div>
+    <button class="icon-btn" id="btn-close-search" aria-label="Voltar">←</button>
+    <div class="search-input-wrap"><input type="text" id="search-input" placeholder="Lojas, bombas, moradas, localidades…" autocomplete="off"></div>
   </div>
   <div class="poi-chips" id="fav-chips" style="display:none;"></div>
   <div class="poi-chips" id="poi-chips">
     <button data-k="fuel">⛽ Combustível</button>
-    <button data-k="moto">🏍️ Oficinas/lojas de motas</button>
-    <button data-k="food">🍽️ Restaurantes</button>
-    <button data-k="cafe">☕ Cafés</button>
     <button data-k="market">🛒 Supermercados</button>
     <button data-k="pharmacy">💊 Farmácias</button>
-    <button data-k="hospital">🏥 Hospitais</button>
+    <button data-k="cafe">☕ Cafés</button>
+    <button data-k="food">🍽️ Restaurantes</button>
+    <button data-k="moto">🏍️ Motas</button>
+    <button data-k="repair">🔧 Oficinas</button>
     <button data-k="atm">🏧 Multibanco</button>
+    <button data-k="hospital">🏥 Saúde</button>
+    <button data-k="view">🏞️ Miradouros</button>
+    <button data-k="hotel">🛏️ Alojamento</button>
   </div>
   <div class="search-results" id="search-results">
-    <div class="search-hint">Escreve para pesquisar um destino, ou usa uma categoria acima</div>
+    <div class="search-hint">Escreve o que procuras, ou toca numa categoria</div>
   </div>
 </div>
 
+<!-- Tipo de rota -->
 <div class="sheet-scrim" id="route-sheet-scrim"></div>
 <div class="sheet" id="route-sheet">
   <div class="sheet-handle"></div>
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-    <h3 id="route-sheet-dest" style="margin:0;">Destino</h3>
-    <button id="btn-fav-toggle" aria-label="Guardar como favorito" style="flex:none;display:flex;align-items:center;gap:6px;height:40px;padding:0 14px;border-radius:20px;background:var(--surface-2);border:1px solid var(--line);font-size:16px;color:var(--muted);font-family:inherit;">
-      <span id="btn-fav-star">☆</span><span style="font-size:12px;">Favorito</span>
-    </button>
+  <div class="sheet-title-row">
+    <h3 id="route-sheet-dest">Destino</h3>
+    <button id="btn-fav-toggle" class="fav-toggle" aria-label="Guardar como favorito"><span id="btn-fav-star">☆</span><span class="fav-toggle-lbl">Favorito</span></button>
   </div>
   <div class="sheet-options">
-    <button class="sheet-opt active" data-mode="fast"><b>Mais rápida</b><span>Rota direta recomendada pelo motor de rotas</span></button>
-    <button class="sheet-opt" data-mode="curvy_tight"><b>Sinuosa, sem desvios</b><span>Prefere ruas com mais curvas que já estão a caminho, sem te levar a explorar longe</span></button>
-    <button class="sheet-opt" data-mode="curvy"><b>Mais sinuosa (explorar)</b><span>Testa desvios maiores e escolhe o trajeto com mais curvas, mesmo que ande mais</span></button>
-  </div>
-  <div class="sheet-row">
-    <span>Superfície</span>
-    <div class="seg mini" id="surface-seg"><button data-v="any">Qualquer</button><button data-v="paved">Só alcatroado</button></div>
+    <button class="sheet-opt active" data-mode="fast"><b>Mais rápida</b><span>Mostra até 3 caminhos diferentes para escolheres</span></button>
+    <button class="sheet-opt" data-mode="curvy_tight"><b>Sinuosa, sem desvios</b><span>Caminhos com mais curvas, no máximo 5% mais longos do que o mais direto</span></button>
+    <button class="sheet-opt" data-mode="curvy"><b>Mais sinuosa (explorar)</b><span>Vai à procura de curvas, mesmo que ande bastante mais</span></button>
   </div>
   <div class="sheet-row">
     <span>Portagens</span>
     <div class="seg mini" id="toll-seg"><button data-v="with">Com</button><button data-v="without">Sem</button></div>
   </div>
-  <div class="note" id="surface-note">"Sem portagens" pede ao motor de rotas para excluir todas as vias com portagem (dados reais do OpenStreetMap). "Com portagens" usa a rota mais rápida e mostra uma estimativa do valor. A opção de superfície ainda não tem efeito: o motor gratuito não sabe o tipo de piso.</div>
+  <div class="note">"Sem portagens" exclui todas as vias pagas. "Com portagens" pode usá-las e mostra uma estimativa do valor.</div>
   <button class="btn-primary" id="btn-confirm-route">Calcular rota</button>
 </div>
 
+<!-- Escolha entre rotas -->
 <div class="sheet-scrim" id="route-choices-scrim" style="background:transparent;pointer-events:none;"></div>
 <div class="sheet" id="route-choices-sheet">
   <div class="sheet-handle"></div>
   <h3>Escolhe a rota</h3>
   <div class="sheet-options" id="route-choices-list"></div>
-  <div class="note">Toca numa opção ou diretamente numa das linhas coloridas no mapa. Toca noutro sítio do mapa para cancelar.</div>
+  <div class="note">Toca numa opção ou numa das linhas coloridas no mapa. Toca noutro sítio do mapa para cancelar.</div>
 </div>
 
+<!-- Percurso circular -->
 <div class="sheet-scrim" id="loop-sheet-scrim"></div>
 <div class="sheet" id="loop-sheet">
   <div class="sheet-handle"></div>
@@ -294,13 +138,14 @@
     <span class="hud-num" id="loop-km-label" style="color:var(--accent)">20 km</span>
   </div>
   <input type="range" id="loop-km-slider" min="3" max="200" value="20" step="1" style="margin-bottom:14px">
-  <div class="note">Gera um percurso aproximado a partir da tua localização atual, voltando ao mesmo sítio. É gerado por pontos aleatórios à volta de ti — não é uma rota turística com curadoria.</div>
-  <button class="btn-primary" id="btn-confirm-loop">Criar percurso</button>
+  <div class="note">Gera três percursos em direções diferentes a partir de onde estás, a voltar ao mesmo sítio, para escolheres um.</div>
+  <button class="btn-primary" id="btn-confirm-loop">Criar percursos</button>
 </div>
 
+<!-- Definições -->
 <div class="scrim" id="scrim"></div>
 <div class="drawer" id="drawer">
-  <button class="drawer-close" id="btn-close-drawer">✕</button>
+  <button class="drawer-close" id="btn-close-drawer" aria-label="Fechar">✕</button>
   <h2>Definições</h2>
 
   <div class="field-group">
@@ -310,41 +155,44 @@
 
   <div class="field-group">
     <label class="field-label">Estilo do mapa</label>
-    <div class="seg" id="mapstyle-seg" style="flex-wrap:wrap;">
+    <div class="seg wrap" id="mapstyle-seg">
       <button data-v="osmfr">Detalhado</button><button data-v="esri">Ruas</button><button data-v="topo">Relevo</button><button data-v="sat">Satélite</button>
     </div>
-    <div class="note" style="margin-top:10px">"Detalhado" mostra casas, zonas industriais e vegetação como o mapa antigo. Se um estilo deixar de carregar, a app troca sozinha para outro.</div>
+    <div class="note mt">"Detalhado" mostra casas, zonas industriais e vegetação. Se um estilo deixar de carregar, a app troca sozinha para outro.</div>
   </div>
 
   <div class="field-group">
     <label class="field-label">Rotação do mapa</label>
     <div class="seg" id="headingup-seg"><button data-v="on">Sempre à frente</button><button data-v="off">Norte para cima</button></div>
-    <div class="note" style="margin-top:10px">Com "Sempre à frente", o mapa roda consoante a direção da mota — a seta fica sempre a apontar para a frente, como na maioria das apps de navegação.</div>
   </div>
 
   <div class="field-group">
     <label class="field-label">Assistente de voz</label>
     <div class="seg" id="voice-seg"><button data-v="on">Ligado</button><button data-v="off">Desligado</button></div>
-    <select id="voice-select" style="width:100%;margin-top:10px;padding:12px;border-radius:10px;background:var(--surface-2);color:var(--text);border:1px solid var(--line);font-family:inherit;font-size:13px;">
-      <option value="auto">Automático (melhor disponível)</option>
-    </select>
-    <div class="note" style="margin-top:10px">A qualidade da voz depende só do que o teu telemóvel/navegador disponibiliza — não é algo que eu controle. No Android, o Chrome costuma ter vozes "Google" razoáveis; no Windows, o Edge tem vozes "Online (Natural)" muito mais humanas do que o Chrome. Se soar robótico, experimenta trocar de navegador ou instalar vozes melhores nas definições de idioma do sistema.</div>
+    <select id="voice-select" class="select"><option value="auto">Automático (melhor disponível)</option></select>
+    <div class="note mt">A qualidade da voz depende do telemóvel. No Android, as vozes "Google" do Chrome costumam ser as mais naturais.</div>
   </div>
 
   <div class="field-group">
-    <label class="field-label">Inclinómetro (experimental)</label>
+    <label class="field-label">Radares no mapa</label>
+    <div class="seg" id="radar-seg"><button data-v="route">Só os da rota</button><button data-v="all">Todos</button></div>
+    <div class="note mt">Os avisos por voz funcionam sempre, mesmo com os radares escondidos. Para marcar um radar teu, toca sem soltar num ponto do mapa.</div>
+  </div>
+
+  <div class="field-group">
+    <label class="field-label">Inclinómetro</label>
     <div class="seg" id="lean-seg"><button data-v="on">Ligado</button><button data-v="off">Desligado</button></div>
-    <div class="note" style="margin-top:10px">Usa o sensor de movimento do telemóvel — só é fiável se o telemóvel estiver fixo e direito no guiador. Toca no medidor no ecrã para calibrar o zero.</div>
+    <div class="note mt">Calcula a inclinação a partir da velocidade e da rapidez com que a mota curva (como as apps de pista), por isso não precisa de calibração e funciona com o telemóvel em qualquer posição. Parado mostra sempre 0°.</div>
   </div>
 
   <div class="field-group">
-    <label class="field-label">Cor das curvas (grau de fecho)</label>
+    <label class="field-label">Cor das curvas</label>
     <div class="curve-legend">
       <div style="background:#2563EB"></div><div style="background:#16A34A"></div>
       <div style="background:#FACC15"></div><div style="background:#F97316"></div>
       <div style="background:#DC2626;box-shadow:inset 0 0 0 2px #000"></div>
     </div>
-    <div class="curve-legend-labels"><span>Leve</span><span>Em cotovelo</span></div>
+    <div class="curve-legend-labels"><span>Leve</span><span>Moderada</span><span>Acentuada</span><span>Muito</span><span>Cotovelo</span></div>
   </div>
 
   <div class="field-group">
@@ -371,1373 +219,31 @@
   </div>
 
   <div class="field-group">
-    <label class="field-label">Radares</label>
-    <div class="note">Toca sem soltar (ou clique com o botão direito) num ponto do mapa para adicionar ou remover um radar. Ficam guardados só neste telemóvel — a app avisa por voz ao aproximares-te (±200m).</div>
-  </div>
-
-  <div class="field-group">
     <label class="field-label">Importar rota</label>
     <button class="btn-secondary" id="btn-import-gmaps">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 6-9 12-9 12s-9-6-9-12a9 9 0 0 1 18 0Z"/><circle cx="12" cy="10" r="3"/></svg>
       Importar link do Google Maps
     </button>
-    <div class="note" style="margin-top:10px">Não consigo copiar o trajeto exato da Google (não é um dado público) — mas extraio a origem e o destino do link e calculo uma rota equivalente com o nosso motor, já com análise de curvas.</div>
+    <div class="note mt">Usa a origem e o destino do link e calcula o caminho com o motor da app, já com as curvas analisadas.</div>
   </div>
 
-  <div class="note">Fase 3: tipos de rota, rota circular e radares manuais adicionados. Off-road/avaliação de piso e valores de portagem exigem um motor de rotas pago — por agora ficam como preferências guardadas.</div>
+  <div class="note" id="data-status">Base de dados de Portugal: a verificar…</div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://unpkg.com/leaflet-rotate@0.6.2/dist/leaflet-rotate.js" onerror="window.__rotateFailed=true"></script>
-<script>
-  function showErr(msg){
-    var b = document.getElementById('err-banner');
-    if (b) { b.textContent = '⚠ Erro: ' + msg; b.style.display = 'block'; }
-  }
-  window.addEventListener('error', function(e){ showErr((e.message||'erro desconhecido') + (e.lineno ? (' (linha ' + e.lineno + ')') : '')); });
-  window.addEventListener('unhandledrejection', function(e){ showErr(e.reason && e.reason.message ? e.reason.message : String(e.reason)); });
-
-  try {
-  (function(){
-  "use strict";
-
-  var STORE_KEY = "motonav_settings_v1";
-  var settings = Object.assign({ theme: "dark", pinColor: "#47D9C4", pinSize: 40, voiceOn: true, tollPref: "without", surfacePref: "any", voiceURI: "auto", leanOn: false, headingUp: true, mapStyle: "osmfr" }, JSON.parse(localStorage.getItem(STORE_KEY) || "{}"));
-  function saveSettings(){ localStorage.setItem(STORE_KEY, JSON.stringify(settings)); }
-
-  function applyTheme(){
-    var mode = settings.theme === "auto" ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : settings.theme;
-    document.documentElement.setAttribute("data-theme", mode);
-    document.getElementById("theme-seg").querySelectorAll("button").forEach(function(b){ b.classList.toggle("active", b.dataset.v === settings.theme); });
-    if (typeof updateTileStyle === "function") updateTileStyle(mode);
-  }
-  function applyVoiceSeg(){ document.getElementById("voice-seg").querySelectorAll("button").forEach(function(b){ b.classList.toggle("active", (b.dataset.v === "on") === settings.voiceOn); }); }
-  function applyTollSeg(){ document.getElementById("toll-seg").querySelectorAll("button").forEach(function(b){ b.classList.toggle("active", b.dataset.v === settings.tollPref); }); }
-  function applyHeadingUpSeg(){ document.getElementById("headingup-seg").querySelectorAll("button").forEach(function(b){ b.classList.toggle("active", (b.dataset.v==="on")===settings.headingUp); }); }
-  function applySurfaceSeg(){ document.getElementById("surface-seg").querySelectorAll("button").forEach(function(b){ b.classList.toggle("active", b.dataset.v === settings.surfacePref); }); }
-
-  var map = L.map("map", { zoomControl: false, attributionControl: false, preferCanvas: true, rotate: true, rotateControl: false, touchRotate: false, shiftKeyRotate: false, compassBearing: false }).setView([38.7223, -9.1393], 15);
-  var mapCanRotate = !window.__rotateFailed && typeof map.setBearing === "function";
-
-  // Estilos de mapa, todos sem chave de API. NÃO usamos o tile.openstreetmap.org (bloqueou a app antes).
-  var MAP_STYLES = {
-    osmfr: { url: "https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png", sub: "abc", max: 20, invert: true,
-             attrib: 'Mapa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · OSM France' },
-    esri:  { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: true,
-             attrib: 'Mapa © Esri, HERE, Garmin, OpenStreetMap' },
-    topo:  { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: true,
-             attrib: 'Mapa © Esri, HERE, Garmin, OpenStreetMap' },
-    sat:   { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: false,
-             attrib: 'Imagem © Esri, Maxar, Earthstar Geographics' }
-  };
-  var FALLBACK_ORDER = ["osmfr", "esri", "topo"];
-  var currentStyle = MAP_STYLES[settings.mapStyle] ? settings.mapStyle : "osmfr";
-  var tileLayer = L.tileLayer(MAP_STYLES[currentStyle].url, { subdomains: MAP_STYLES[currentStyle].sub || "abc", maxZoom: 20, maxNativeZoom: MAP_STYLES[currentStyle].max, updateWhenZooming: false, keepBuffer: 4 }).addTo(map);
-  var tileErrorCount = 0, tileLoadCount = 0, triedStyles = {};
-  function setMapStyle(key, isFallback){
-    var s = MAP_STYLES[key]; if (!s) return;
-    currentStyle = key; triedStyles[key] = true; tileErrorCount = 0; tileLoadCount = 0;
-    tileLayer.options.subdomains = s.sub || "abc";
-    tileLayer.options.maxNativeZoom = s.max;
-    tileLayer.setUrl(s.url);
-    document.getElementById("map-attrib").innerHTML = s.attrib;
-    var pane = map.getPane("tilePane"); if (pane) pane.classList.toggle("invertible", !!s.invert);
-    document.querySelectorAll("#mapstyle-seg button").forEach(function(b){ b.classList.toggle("active", b.dataset.v === key); });
-    if (isFallback) toast("Mapa: o estilo anterior não carregou, troquei para outro.", 4000);
-  }
-  // Rede de segurança: se o estilo atual falhar (mapa em branco), troca sozinho para o próximo da lista.
-  tileLayer.on("tileload", function(){ tileLoadCount++; });
-  tileLayer.on("tileerror", function(){
-    tileErrorCount++;
-    if (tileErrorCount > 6 && tileLoadCount < 2){
-      var next = FALLBACK_ORDER.find(function(k){ return !triedStyles[k]; });
-      if (next) setMapStyle(next, true);
-    }
-  });
-  function updateTileStyle(mode){ /* claro/escuro é feito por CSS (.invertible) */ }
-
-  var followMode = true, followResumeTimer = null;
-  // Distingue gestos do utilizador (arrastar, fazer zoom) de movimentos que a própria app faz
-  // (seguir o GPS, rodar consoante a direção) — só os primeiros devem desligar o "seguir-me".
-  var suppressFollowBreak = 0;
-  function programmaticMapCall(fn){
-    suppressFollowBreak++;
-    fn();
-    clearTimeout(programmaticMapCall._t);
-    programmaticMapCall._t = setTimeout(function(){ suppressFollowBreak = 0; }, 700);
-  }
-  map.on("dragstart zoomstart", function(){ if (suppressFollowBreak <= 0) followMode = false; });
-  function followLatLng(latlng, zoom){ programmaticMapCall(function(){ map.setView(latlng, zoom, { animate: true }); }); }
-  // O plugin de rotação roda o mapa no sentido contrário ao rumo: para pôr o rumo H "para cima"
-  // é preciso bearing = 360 - H. (Antes usava +H, o que rodava o mapa ao contrário e deixava a seta de lado.)
-  function setMapBearing(headingDeg){
-    if (!mapCanRotate) return;
-    var target = (360 - headingDeg) % 360;
-    programmaticMapCall(function(){ map.setBearing(target); });
-  }
-  // Centro do mapa um pouco à frente da mota, para ela ficar no terço de baixo do ecrã e veres mais estrada.
-  function lookAheadCenter(latlng, headingDeg, zoom){
-    var h = map.getSize().y;
-    var metersPerPx = 156543.03392 * Math.cos(toRad(latlng[0])) / Math.pow(2, zoom);
-    var aheadM = h * 0.22 * metersPerPx;
-    return destPoint(latlng, aheadM/1000, headingDeg);
-  }
-
-  function bikeSvg(color, size){
-    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" style="display:block;filter:drop-shadow(0 3px 6px rgba(0,0,0,.5))">' +
-      '<circle cx="24" cy="24" r="21" fill="' + color + '" opacity="0.16"/>' +
-      '<g transform="translate(24,24)"><path d="M0,-16 L9,10 L0,5 L-9,10 Z" fill="' + color + '" stroke="#0B0E10" stroke-width="1.5" stroke-linejoin="round"/></g></svg>';
-  }
-  var marker = null, accuracyCircle = null, currentHeading = 0, lastLatLng = null;
-  function buildIcon(){ return L.divIcon({ className: "", html: bikeSvg(settings.pinColor, settings.pinSize), iconSize: [settings.pinSize, settings.pinSize], iconAnchor: [settings.pinSize/2, settings.pinSize/2] }); }
-  function ensureMarker(latlng){
-    if (!marker){
-      marker = L.marker(latlng, { icon: buildIcon() }).addTo(map);
-      accuracyCircle = L.circle(latlng, { radius: 15, color: settings.pinColor, weight: 1, fillOpacity: 0.08, opacity: 0.35 }).addTo(map);
-    } else { marker.setLatLng(latlng); accuracyCircle.setLatLng(latlng); }
-  }
-  function rotateMarker(deg){
-    currentHeading = deg;
-    var el = marker && marker.getElement();
-    if (el) { var svg = el.querySelector("svg > g"); if (svg) svg.setAttribute("transform", "translate(24,24) rotate(" + deg + ")"); }
-  }
-  function refreshMarkerStyle(){
-    if (!marker) return;
-    marker.setIcon(buildIcon()); rotateMarker(currentHeading); accuracyCircle.setStyle({ color: settings.pinColor });
-    document.getElementById("pin-size-preview").innerHTML = bikeSvg(settings.pinColor, 48);
-  }
-
-  function toRad(d){ return d*Math.PI/180; }
-  function toDeg(r){ return r*180/Math.PI; }
-  function haversine(a,b){
-    var R=6371000, dLat=toRad(b[0]-a[0]), dLon=toRad(b[1]-a[1]);
-    var s=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(toRad(a[0]))*Math.cos(toRad(b[0]))*Math.sin(dLon/2)*Math.sin(dLon/2);
-    return R*2*Math.atan2(Math.sqrt(s),Math.sqrt(1-s));
-  }
-  function bearingOf(a,b){
-    var lat1=toRad(a[0]), lat2=toRad(b[0]), dLon=toRad(b[1]-a[1]);
-    var y=Math.sin(dLon)*Math.cos(lat2), x=Math.cos(lat1)*Math.sin(lat2)-Math.sin(lat1)*Math.cos(lat2)*Math.cos(dLon);
-    return (toDeg(Math.atan2(y,x))+360)%360;
-  }
-  function destPoint(origin, distKm, bearingDeg){
-    var R=6371, brg=toRad(bearingDeg), lat1=toRad(origin[0]), lon1=toRad(origin[1]), d=distKm/R;
-    var lat2=Math.asin(Math.sin(lat1)*Math.cos(d)+Math.cos(lat1)*Math.sin(d)*Math.cos(brg));
-    var lon2=lon1+Math.atan2(Math.sin(brg)*Math.sin(d)*Math.cos(lat1), Math.cos(d)-Math.sin(lat1)*Math.sin(lat2));
-    return [toDeg(lat2), toDeg(lon2)];
-  }
-  // bandas de severidade — usadas tanto na cor como na voz, para ficarem sempre coerentes
-  var CURVE_BANDS = [
-    { max: 20,  label: "leve",             color: "#2563EB" }, // azul
-    { max: 50,  label: "moderada",         color: "#16A34A" }, // verde
-    { max: 90,  label: "acentuada",        color: "#FACC15" }, // amarelo
-    { max: 160, label: "muito acentuada",  color: "#F97316" }, // laranja
-    { max: Infinity, label: "em cotovelo", color: "#DC2626" }  // vermelho — destaca-se ainda mais com contorno preto
-  ];
-  function curveBand(angle){
-    for (var i=0;i<CURVE_BANDS.length;i++) if (angle < CURVE_BANDS[i].max) return CURVE_BANDS[i];
-    return CURVE_BANDS[CURVE_BANDS.length-1];
-  }
-  function angleToColor(angle){
-    return curveBand(angle).color;
-  }
-
-  var toastTimer = null;
-  function toast(msg, ms){
-    var t = document.getElementById("toast");
-    t.textContent = msg; t.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function(){ t.classList.remove("show"); }, ms || 3200);
-  }
-
-  var routeLayers = [], routeCoords = null, routeMeta = null, curveEvents = [], announced = {}, routeInfo = null;
-  var routeSegLayers = [], routePassedIdx = 0;
-
-  function clearRoute(){
-    routeLayers.forEach(function(l){ map.removeLayer(l); }); routeLayers = [];
-    routeCoords = null; routeMeta = null; curveEvents = []; announced = {}; routeInfo = null;
-    routeSegLayers = []; routePassedIdx = 0; passedLayer = null; lastRouteIdx = 0;
-    clearPreview();
-    activeDest = null; activeLabel = null; activeMode = null; rerouting = false; offRouteStrikes = 0;
-    document.getElementById("search-chip").classList.remove("has-route");
-    document.getElementById("search-label").textContent = "Para onde vamos?";
-    document.getElementById("search-sub").textContent = "";
-    document.getElementById("status-pod").innerHTML = '<div class="gps-dot ok" id="gps-dot"></div><div class="status-text" id="status-text">GPS ativo</div>';
-    followMode = true;
-    if (marker) followLatLng(marker.getLatLng(), Math.max(map.getZoom(), 16));
-  }
-  document.getElementById("chip-x").addEventListener("click", function(e){ e.stopPropagation(); clearRoute(); });
-
-  // deteta troços "em pico" — ida e volta quase pelo mesmo sítio (ex. um desvio forçado por um ponto
-  // intermédio que não fica mesmo a caminho). Se percorreste mais de 250m mas acabaste a menos de 70m
-  // de onde começaste esse troço, isso é um beco sem saída disfarçado, não uma via alternativa a sério.
-  function hasBacktrackSpike(coords){
-    var n = coords.length, cum = new Array(n).fill(0);
-    for (var k=1;k<n;k++) cum[k]=cum[k-1]+haversine(coords[k-1],coords[k]);
-    for (var i=0;i<n;i++){
-      for (var j=i+1;j<n && (cum[j]-cum[i])<400;j++){
-        if ((cum[j]-cum[i])>100 && haversine(coords[i],coords[j])<45) return true;
-      }
-    }
-    return false;
-  }
-
-  function buildCurveEvents(coords, rawRoute){
-    var n = coords.length;
-    var cum = new Array(n).fill(0);
-    for (var k=1;k<n;k++) cum[k]=cum[k-1]+haversine(coords[k-1],coords[k]);
-    var total = cum[n-1];
-    // (janelas de medição definidas mais abaixo — winShort/winLong)
-
-    // localizações de rotundas (a OSRM identifica-as explicitamente) — para não as tratar como curvas.
-    // Só suprime quando temos a certeza de que o ponto corresponde mesmo a essa rotunda (busca grosseira +
-    // refinamento local, e só aceita se ficar mesmo perto) — caso contrário, arriscamo-nos a apagar curvas
-    // verdadeiras que calhem ter um valor de distância parecido por coincidência.
-    var roundaboutDists = [];
-    if (rawRoute && rawRoute.legs){
-      rawRoute.legs.forEach(function(leg){
-        (leg.steps||[]).forEach(function(step){
-          var t = step.maneuver && step.maneuver.type;
-          if (t === "roundabout" || t === "rotary" || t === "roundabout turn"){
-            var loc = [step.maneuver.location[1], step.maneuver.location[0]]; // [lat,lon]
-            var stride = Math.max(1, Math.floor(n/300));
-            var bestI = 0, bestD = Infinity;
-            for (var j=0;j<n;j+=stride){ var dd=haversine(loc,coords[j]); if (dd<bestD){ bestD=dd; bestI=j; } }
-            // refina localmente à volta do melhor ponto encontrado na busca grosseira
-            var lo = Math.max(0, bestI-stride), hi = Math.min(n-1, bestI+stride);
-            for (var j2=lo;j2<=hi;j2++){ var dd2=haversine(loc,coords[j2]); if (dd2<bestD){ bestD=dd2; bestI=j2; } }
-            if (bestD < 60) roundaboutDists.push(cum[bestI]); // só aceita se for mesmo perto
-          }
-        });
-      });
-    }
-    function nearRoundabout(d){ return roundaboutDists.some(function(rd){ return Math.abs(rd-d) < 40; }); }
-
-    // duas janelas de medição: uma curta (apanha curvas fechadas e súbitas) e uma mais larga
-    // (apanha curvas largas e graduais, tipo uma sinuosa de montanha, que numa janela curta pareceriam
-    // suaves só porque a curvatura está espalhada por mais metros) — usamos sempre a leitura mais severa das duas.
-    function makeWindow(W){
-      var bIdx = 0, fIdx = 0;
-      return {
-        back: function(i){
-          var target = cum[i]-W;
-          if (target<=0) return coords[0];
-          while (bIdx < n-1 && cum[bIdx+1] < target) bIdx++;
-          var segLen = cum[bIdx+1]-cum[bIdx], t = segLen>0 ? (target-cum[bIdx])/segLen : 0;
-          return [coords[bIdx][0]+(coords[bIdx+1][0]-coords[bIdx][0])*t, coords[bIdx][1]+(coords[bIdx+1][1]-coords[bIdx][1])*t];
-        },
-        fwd: function(i){
-          var target = cum[i]+W;
-          if (target>=total) return coords[n-1];
-          while (fIdx < n-1 && cum[fIdx+1] < target) fIdx++;
-          var segLen = cum[fIdx+1]-cum[fIdx], t = segLen>0 ? (target-cum[fIdx])/segLen : 0;
-          return [coords[fIdx][0]+(coords[fIdx+1][0]-coords[fIdx][0])*t, coords[fIdx][1]+(coords[fIdx+1][1]-coords[fIdx][1])*t];
-        }
-      };
-    }
-    var winShort = makeWindow(15), winLong = makeWindow(45);
-
-    var vAngle = new Array(n).fill(0), vSigned = new Array(n).fill(0);
-    for (var i=0;i<n;i++){
-      if (nearRoundabout(cum[i])) continue; // deixa o ângulo a 0 — não conta como curva
-      var p0s = winShort.back(i), p2s = winShort.fwd(i);
-      var diffS = ((bearingOf(coords[i],p2s) - bearingOf(p0s,coords[i])) + 540) % 360 - 180;
-      var p0l = winLong.back(i), p2l = winLong.fwd(i);
-      var diffL = ((bearingOf(coords[i],p2l) - bearingOf(p0l,coords[i])) + 540) % 360 - 180;
-      // usa a janela com maior ângulo absoluto — a mais severa das duas leituras
-      if (Math.abs(diffL) > Math.abs(diffS)){ vSigned[i] = diffL; vAngle[i] = Math.abs(diffL); }
-      else { vSigned[i] = diffS; vAngle[i] = Math.abs(diffS); }
-    }
-
-    // viragem real em cada vértice (diferença de rumo entre o troço que chega e o que sai)
-    var turn = new Array(n).fill(0);
-    for (var t=1; t<n-1; t++){
-      if (nearRoundabout(cum[t])) continue;
-      if (cum[t]-cum[t-1] < 0.5 || cum[t+1]-cum[t] < 0.5) continue; // pontos repetidos não contam
-      turn[t] = ((bearingOf(coords[t],coords[t+1]) - bearingOf(coords[t-1],coords[t])) + 540) % 360 - 180;
-    }
-
-    // As janelas acima só servem para ENCONTRAR onde começa e acaba cada curva. A gravidade é o ângulo TOTAL
-    // que a estrada vira do início ao fim da curva (como na bússola: 0-20 leve, 20-50 moderada, 50-90
-    // acentuada, 90-160 muito acentuada, 160+ em cotovelo). Antes usava a leitura local máxima, que
-    // subestimava curvas longas que no total quase voltam para trás.
-    var ON = 15, GAP_BRIDGE = 15, runs = [], score = 0;
-    i = 0;
-    while (i<n){
-      if (vAngle[i] >= ON){
-        var sign = vSigned[i]>=0 ? 1 : -1, startIdx=i, endIdx=i, j=i+1;
-        while (j<n){
-          if (vAngle[j] >= ON*0.5 && (vSigned[j]>=0)===(sign>=0)){ endIdx=j; j++; }
-          else if ((cum[j]-cum[endIdx]) < GAP_BRIDGE && j+1<n && vAngle[j+1]>=ON*0.5 && (vSigned[j+1]>=0)===(sign>=0)) j++;
-          else break;
-        }
-        var tot = 0, first = -1, last = -1;
-        for (var q=startIdx; q<=endIdx; q++){ tot += turn[q]; if (Math.abs(turn[q]) > 2){ if (first < 0) first = q; last = q; } }
-        var absTot = Math.abs(tot);
-        var coreLen = (first >= 0 && last > first) ? (cum[last]-cum[first]) : 0;
-        var radius = absTot > 0 ? coreLen / toRad(absTot) : Infinity;
-        var sev = absTot;
-        if (radius > 250) sev = Math.min(sev, 45); // curva muito aberta (tipo autoestrada): no máximo "moderada"
-        if (absTot >= 12){
-          runs.push({ startIdx: startIdx, endIdx: endIdx, distAlong: cum[first >= 0 ? first : startIdx], angle: sev, total: absTot, sign: tot >= 0 ? 1 : -1 });
-          score += sev;
-        }
-        i = j;
-      } else i++;
-    }
-    return { vAngle: vAngle, vSigned: vSigned, cum: cum, events: runs, total: total, curveScore: score };
-  }
-
-  var passedLayer = null;
-  function drawRoute(coords, silent){
-    routeLayers.forEach(function(l){ map.removeLayer(l); }); routeLayers = [];
-    routePassedIdx = 0;
-    var latlngs = coords;
-    routeLayers.push(L.polyline(latlngs, { color: "#08110F", weight: 9, opacity: 0.55, lineCap: "round", lineJoin: "round", interactive: false }).addTo(map));
-    var nSeg = Math.max(0, latlngs.length-1);
-    var segColor = new Array(nSeg).fill("#F2F5F4"); // branco — nunca se confunde com nenhuma cor da escala de curvas
-    var segExtreme = new Array(nSeg).fill(false);
-    var lastBand = CURVE_BANDS[CURVE_BANDS.length-1];
-    routeMeta.events.forEach(function(run){
-      var c = angleToColor(run.angle);
-      var extreme = curveBand(run.angle) === lastBand; // "em cotovelo" leva contorno preto
-      for (var k=Math.max(0,run.startIdx-1); k<Math.min(nSeg, run.endIdx+1); k++){ segColor[k] = c; segExtreme[k] = extreme; }
-    });
-    // junta troços seguidos da mesma cor numa só linha — muito mais leve no telemóvel do que uma linha por troço
-    var i = 0;
-    while (i < nSeg){
-      var j = i;
-      while (j+1 < nSeg && segColor[j+1] === segColor[i] && segExtreme[j+1] === segExtreme[i]) j++;
-      var part = latlngs.slice(i, j+2);
-      if (segExtreme[i]) routeLayers.push(L.polyline(part, { color: "#000", weight: 10, opacity: 0.9, lineCap: "round", interactive: false }).addTo(map));
-      routeLayers.push(L.polyline(part, { color: segColor[i], weight: 5.5, opacity: 0.95, lineCap: "round", lineJoin: "round", interactive: false }).addTo(map));
-      i = j+1;
-    }
-    // o troço já percorrido fica coberto a cinzento por cima
-    passedLayer = L.polyline([], { color: "#6B7378", weight: 10, opacity: 0.92, lineCap: "round", interactive: false }).addTo(map);
-    routeLayers.push(passedLayer);
-    if (silent) return; // recálculo em viagem: não afasta o mapa
-    programmaticMapCall(function(){ map.fitBounds(L.latLngBounds(latlngs), { padding: [60,60] }); });
-    followMode = false;
-    clearTimeout(followResumeTimer);
-    followResumeTimer = setTimeout(function(){ followMode = true; }, 3000); // mostra a rota toda e volta a seguir-te
-  }
-  function dimPassedRoute(idx){
-    if (!passedLayer || !routeCoords || idx <= routePassedIdx) return;
-    routePassedIdx = idx;
-    passedLayer.setLatLngs(routeCoords.slice(0, idx+1));
-  }
-
-  function speak(text){
-    if (!settings.voiceOn || !("speechSynthesis" in window)) return;
-    var u = new SpeechSynthesisUtterance(text);
-    u.lang = "pt-PT"; u.rate = 0.98; u.pitch = 1.0;
-    var v = getChosenVoice();
-    if (v) u.voice = v;
-    window.speechSynthesis.speak(u);
-  }
-
-  var cachedVoices = [];
-  function scoreVoice(v){
-    var s = 0, n = v.name.toLowerCase();
-    if (v.lang && v.lang.toLowerCase().indexOf("pt") === 0) s += 10;
-    if (v.lang && v.lang.toLowerCase() === "pt-pt") s += 4;
-    if (!v.localService) s += 6;
-    if (/natural|neural|wavenet|enhanced|premium|online/.test(n)) s += 8;
-    if (/google/.test(n)) s += 3;
-    return s;
-  }
-  function refreshVoiceList(){
-    if (!("speechSynthesis" in window)) return;
-    var all = window.speechSynthesis.getVoices();
-    cachedVoices = all.filter(function(v){ return v.lang && v.lang.toLowerCase().indexOf("pt") === 0; })
-      .sort(function(a,b){ return scoreVoice(b) - scoreVoice(a); });
-    var sel = document.getElementById("voice-select");
-    var prevVal = sel.value;
-    sel.innerHTML = '<option value="auto">Automático (melhor disponível)</option>';
-    cachedVoices.forEach(function(v){
-      var opt = document.createElement("option");
-      opt.value = v.voiceURI; opt.textContent = v.name + " (" + v.lang + ")";
-      sel.appendChild(opt);
-    });
-    sel.value = settings.voiceURI && cachedVoices.some(function(v){ return v.voiceURI===settings.voiceURI; }) ? settings.voiceURI : "auto";
-  }
-  function getChosenVoice(){
-    if (settings.voiceURI && settings.voiceURI !== "auto"){
-      var found = cachedVoices.find(function(v){ return v.voiceURI === settings.voiceURI; });
-      if (found) return found;
-    }
-    return cachedVoices[0] || null;
-  }
-  if ("speechSynthesis" in window){
-    refreshVoiceList();
-    window.speechSynthesis.onvoiceschanged = refreshVoiceList;
-  }
-  document.getElementById("voice-select").addEventListener("change", function(e){ settings.voiceURI = e.target.value; saveSettings(); });
-  function curvePhrase(ev){
-    var dir = ev.sign>0 ? "direita" : "esquerda";
-    var l = curveBand(ev.angle).label;
-    return l.charAt(0).toUpperCase() + l.slice(1) + " à " + dir + ".";
-  }
-  function fmtDist(m){ return m>=1000 ? (m/1000).toFixed(1)+" km" : Math.round(m)+" m"; }
-  function fmtDur(s){ var h=Math.floor(s/3600), mnt=Math.round((s%3600)/60); return h>0 ? (h+"h "+mnt+"min") : (mnt+" min"); }
-
-  function updateRouteHud(distAlongNow){
-    if (!routeMeta || !routeInfo) return;
-    var remainDist = Math.max(0, routeMeta.total - distAlongNow);
-    var remainDur = routeInfo.duration * (remainDist / Math.max(1, routeMeta.total));
-    document.getElementById("status-pod").innerHTML =
-      '<div class="route-metric"><div class="n hud-num">' + fmtDist(remainDist) + '</div><div class="u">RESTAM</div></div>' +
-      '<div class="route-divider"></div>' +
-      '<div class="route-metric"><div class="n hud-num">' + fmtDur(remainDur) + '</div><div class="u">CHEGADA</div></div>';
-  }
-
-  var lastRouteIdx = 0, arrivedSpoken = false, lastAccuracy = 0;
-  // Projeta a posição no troço da rota mais próximo (distância real ao segmento, não ao ponto mais perto).
-  // Antes só olhava para alguns pontos da rota, o que em rotas longas dava "fora da rota" sem estares.
-  function projectOnRoute(latlng){
-    var n = routeCoords.length, cosLat = Math.cos(toRad(latlng[0]));
-    function search(from, to){
-      var best = { d: Infinity, idx: 0, along: 0 };
-      for (var i=Math.max(0,from); i<Math.min(n-1,to); i++){
-        var a = routeCoords[i], b = routeCoords[i+1];
-        var ax = (a[1]-latlng[1])*cosLat, ay = a[0]-latlng[0], bx = (b[1]-latlng[1])*cosLat, by = b[0]-latlng[0];
-        var dx = bx-ax, dy = by-ay, len2 = dx*dx+dy*dy;
-        var t = len2 > 0 ? Math.max(0, Math.min(1, -(ax*dx+ay*dy)/len2)) : 0;
-        var px = ax+dx*t, py = ay+dy*t;
-        var d = Math.sqrt(px*px+py*py) * 111320;
-        if (d < best.d) best = { d: d, idx: i, along: routeMeta.cum[i] + (routeMeta.cum[i+1]-routeMeta.cum[i])*t };
-      }
-      return best;
-    }
-    // procura primeiro perto de onde estavas (evita saltar para outro troço da rota que passe perto, ex. percurso circular)
-    var res = search(lastRouteIdx - 30, lastRouteIdx + 500);
-    if (res.d > 80){ var g = search(0, n-1); if (g.d < res.d) res = g; }
-    lastRouteIdx = res.idx;
-    return res;
-  }
-  function findNearestIndex(latlng){ return projectOnRoute(latlng).idx; }
-
-  var activeDest = null, activeLabel = null, activeMode = null, rerouting = false, offRouteStrikes = 0;
-  function checkCurveAnnouncements(latlng){
-    if (!routeCoords) return;
-    var p = projectOnRoute(latlng);
-    var distAlongNow = p.along;
-
-    // chegada
-    if (!arrivedSpoken && routeMeta.total - distAlongNow < 35 && p.d < 50){
-      arrivedSpoken = true; activeDest = null;
-      speak("Chegaste ao destino."); toast("🏁 Chegaste ao destino");
-    }
-
-    // fora da rota de forma consistente (não só ruído de GPS) → recalcula a partir de onde estás, sem abrir menus
-    if (activeDest && !rerouting && p.d > 60 && lastAccuracy < 50){
-      offRouteStrikes++;
-      if (offRouteStrikes >= 3){
-        rerouting = true; offRouteStrikes = 0;
-        toast("Fora da rota — a recalcular…", 4000);
-        computeRoute(latlng, activeDest, activeLabel, activeMode, { silent: true });
-        return;
-      }
-    } else if (p.d <= 40) offRouteStrikes = 0;
-
-    // avisa ~8 segundos antes (mínimo 150 m). Curvas leves não são anunciadas (não precisas de mexer no guiador).
-    var warnDist = Math.max(150, (lastSpeedKmh||0)/3.6 * 8);
-    for (var i=0; i<curveEvents.length; i++){
-      if (announced[i]) continue;
-      var ev = curveEvents[i], ahead = ev.distAlong - distAlongNow;
-      if (ahead < -10){ announced[i] = true; continue; } // já passou
-      if (ahead > warnDist) break;
-      announced[i] = true;
-      if (curveBand(ev.angle) === CURVE_BANDS[0]) continue;
-      var phrase = curvePhrase(ev);
-      var nx = curveEvents[i+1];
-      if (nx && (nx.distAlong - ev.distAlong) < 120 && curveBand(nx.angle) !== CURVE_BANDS[0]){
-        phrase += " Depois, " + curvePhrase(nx).toLowerCase(); announced[i+1] = true;
-      }
-      speak(phrase);
-      break; // um aviso de cada vez
-    }
-    dimPassedRoute(p.idx);
-    updateRouteHud(distAlongNow);
-  }
-
-  /* ---------- Portagens ----------
-     A OSRM marca cada cruzamento com a classe "toll" quando a via tem portagem nos dados do OpenStreetMap.
-     É informação real da via — antes eu adivinhava pelo número da estrada (A16, A37…), o que dava valores
-     em vias gratuitas. */
-  function stepHasClass(step, cls){
-    return (step.intersections||[]).some(function(it){ return (it.classes||[]).indexOf(cls) !== -1; });
-  }
-  function estimateToll(route){
-    if (!route || !route.legs) return null;
-    var tolledKm = 0;
-    route.legs.forEach(function(leg){
-      (leg.steps||[]).forEach(function(step){ if (stepHasClass(step, "toll")) tolledKm += (step.distance||0)/1000; });
-    });
-    var RATE = 0.08; // €/km aproximado para Classe 1 (inclui motas); o valor real varia por concessão
-    return { amount: tolledKm*RATE, km: tolledKm };
-  }
-  function tollText(t){
-    if (!t || t.km < 0.3) return "";
-    return settings.tollPref === "with" ? " · ~€" + t.amount.toFixed(2) + " portagem" : " · ⚠ " + t.km.toFixed(1) + " km com portagem";
-  }
-
-  function finishRoute(coords, info, label, sub, spokenExtra, tollInfo, rawRoute, silent){
-    routeInfo = info;
-    routeCoords = coords;
-    routeMeta = buildCurveEvents(routeCoords, rawRoute);
-    curveEvents = routeMeta.events; announced = {}; lastRouteIdx = 0; arrivedSpoken = false;
-    drawRoute(routeCoords, silent);
-    prefetchRadarsForRoute(coords);
-    document.getElementById("search-chip").classList.add("has-route");
-    document.getElementById("search-label").textContent = label;
-    document.getElementById("search-sub").textContent = sub + tollText(tollInfo);
-    if (lastLatLng) updateRouteHud(projectOnRoute(lastLatLng).along);
-    rerouting = false; offRouteStrikes = 0;
-    if (silent){ speak("Rota recalculada."); return; }
-    var tollSpoken = "";
-    if (tollInfo && tollInfo.km >= 0.3){
-      tollSpoken = settings.tollPref === "with"
-        ? " Portagem estimada de cerca de " + tollInfo.amount.toFixed(2).replace(".", " vírgula ") + " euros."
-        : " Atenção, não foi possível evitar todas as portagens.";
-    }
-    speak((spokenExtra ? spokenExtra + " " : "") + "Rota calculada. " + fmtDist(info.distance) + ", tempo estimado " + fmtDur(info.duration) + "." + tollSpoken);
-  }
-
-  /* ---------- Pedidos ao servidor de rotas ----------
-     O servidor gratuito da OSRM bloqueia quem faz muitos pedidos de uma vez, por isso passam por uma fila
-     (no máximo 2 em simultâneo). */
-  var osrmQueue = [], osrmActive = 0;
-  function osrmFetch(url){
-    return new Promise(function(resolve, reject){ osrmQueue.push({ url: url, resolve: resolve, reject: reject }); pumpOsrm(); });
-  }
-  function pumpOsrm(){
-    while (osrmActive < 2 && osrmQueue.length){
-      var job = osrmQueue.shift(); osrmActive++;
-      fetch(job.url).then(function(r){ return r.json(); }).then(job.resolve, job.reject)
-        .then(function(){ osrmActive--; setTimeout(pumpOsrm, 200); }, function(){ osrmActive--; setTimeout(pumpOsrm, 200); });
-    }
-  }
-  function osrmUrl(service, points, extra){
-    return "https://router.project-osrm.org/" + service + "/v1/driving/" +
-      points.map(function(p){ return (+p[1]).toFixed(6) + "," + (+p[0]).toFixed(6); }).join(";") +
-      "?overview=full&geometries=geojson&steps=true" + (extra || "");
-  }
-  // "Sem portagens" = o próprio motor exclui as vias com portagem (exclude=toll). Sem desvios inventados.
-  function osrmRoutes(points, extra, service){
-    service = service || "route";
-    var excl = settings.tollPref === "without" ? "&exclude=toll" : "";
-    var key = service === "trip" ? "trips" : "routes";
-    return osrmFetch(osrmUrl(service, points, excl + (extra || ""))).then(function(data){
-      if (data && data.code === "Ok" && data[key] && data[key].length) return data[key];
-      if (excl) return osrmFetch(osrmUrl(service, points, extra || "")).then(function(d2){ return (d2 && d2[key]) || []; });
-      return [];
-    });
-  }
-  function fetchRouteRaw(points){ return osrmRoutes(points).then(function(rs){ return rs[0] || null; }).catch(function(){ return null; }); }
-  function toLatLngs(route){ return route.geometry.coordinates.map(function(c){ return [c[1], c[0]]; }); }
-
-  function routeFailed(msg){
-    toast(msg || "Não foi possível calcular a rota.");
-    if (!routeCoords) document.getElementById("search-label").textContent = "Para onde vamos?";
-    rerouting = false;
-  }
-  function useRoute(r, label, extra, silent){
-    finishRoute(toLatLngs(r), { distance: r.distance, duration: r.duration }, label,
-      fmtDist(r.distance) + " · " + fmtDur(r.duration), extra || "", estimateToll(r), r, silent);
-  }
-
-  /* ---------- Escolha entre várias rotas (desenhadas no mapa) ---------- */
-  var previewLayers = [];
-  var PREVIEW_COLORS = ["#47D9C4", "#A78BFA", "#F472B6", "#FBBF24"];
-  function clearPreview(){ previewLayers.forEach(function(l){ map.removeLayer(l); }); previewLayers = []; }
-  function showRouteChoices(list, label, extraMsg){
-    clearPreview();
-    var bounds = null;
-    function pick(idx){ clearPreview(); closeRouteChoices(); useRoute(list[idx].route, label, extraMsg); }
-    // desenha as alternativas por ordem inversa para a mais rápida ficar por cima
-    for (var k = list.length-1; k >= 0; k--){
-      (function(idx){
-        var pl = L.polyline(toLatLngs(list[idx].route), { color: PREVIEW_COLORS[idx % PREVIEW_COLORS.length], weight: idx===0 ? 8 : 6, opacity: idx===0 ? 0.95 : 0.75, lineCap: "round" }).addTo(map);
-        pl.on("click", function(ev){ L.DomEvent.stopPropagation(ev); pick(idx); });
-        previewLayers.push(pl);
-        bounds = bounds ? bounds.extend(pl.getBounds()) : L.latLngBounds(pl.getBounds().getSouthWest(), pl.getBounds().getNorthEast());
-      })(k);
-    }
-    followMode = false;
-    programmaticMapCall(function(){ map.fitBounds(bounds, { paddingTopLeft: [40, 90], paddingBottomRight: [40, Math.round(map.getSize().y*0.45)] }); });
-    var listEl = document.getElementById("route-choices-list");
-    listEl.innerHTML = "";
-    list.forEach(function(a, idx){
-      var btn = document.createElement("button");
-      btn.className = "sheet-opt";
-      btn.style.borderLeft = "8px solid " + PREVIEW_COLORS[idx % PREVIEW_COLORS.length];
-      var b = document.createElement("b"); b.textContent = idx === 0 ? "Mais rápida" : "Alternativa " + idx;
-      var s = document.createElement("span");
-      s.textContent = fmtDist(a.route.distance) + " · " + fmtDur(a.route.duration) + tollText(estimateToll(a.route));
-      btn.appendChild(b); btn.appendChild(s);
-      btn.addEventListener("click", function(){ pick(idx); });
-      listEl.appendChild(btn);
-    });
-    document.getElementById("search-label").textContent = label;
-    openRouteChoices();
-  }
-
-  function computeRoute(origin, dest, label, mode, opts){
-    opts = opts || {};
-    if (!opts.silent) document.getElementById("search-label").textContent = "A calcular rota…";
-    if (mode === "curvy" || mode === "curvy_tight") return computeCurvyRoute(origin, dest, label, mode, opts);
-    osrmRoutes([origin, dest], "&alternatives=3").then(function(routes){
-      if (!routes.length) return routeFailed();
-      var annotated = routes.map(function(rt){ return { route: rt, spike: hasBacktrackSpike(toLatLngs(rt)) }; });
-      // rotas com troços "ida e volta pelo mesmo sítio" ficam de fora sempre que houver outra opção
-      var clean = annotated.filter(function(a){ return !a.spike; });
-      var pool = clean.length ? clean : annotated;
-      var spikeMsg = clean.length ? "" : "Atenção, este trajeto tem um troço que parece ir e voltar pelo mesmo sítio, pode ser um erro nos dados do mapa.";
-      var distinct = [];
-      pool.forEach(function(a){
-        var dup = distinct.some(function(b){
-          return Math.abs(a.route.distance - b.route.distance) < a.route.distance*0.03 && Math.abs(a.route.duration - b.route.duration) < a.route.duration*0.03;
-        });
-        if (!dup) distinct.push(a);
-      });
-      distinct.sort(function(a, b){ return a.route.duration - b.route.duration; });
-      // em viagem (recálculo) nunca abre escolhas — segue logo pela mais rápida
-      if (opts.silent || distinct.length <= 1){ useRoute(distinct[0].route, label, spikeMsg, opts.silent); return; }
-      showRouteChoices(distinct, label, spikeMsg);
-    }).catch(function(){ routeFailed("Erro ao calcular a rota. Verifica a ligação à internet."); });
-  }
-
-  function computeCurvyRoute(origin, dest, label, mode, opts){
-    var tight = mode === "curvy_tight";
-    if (!opts.silent) toast(tight ? "A procurar curvas a caminho, sem desvios…" : "A explorar percursos mais sinuosos…", 6000);
-    fetchRouteRaw([origin, dest]).then(function(baseline){
-      if (!baseline) return routeFailed();
-      var baseCoords = toLatLngs(baseline);
-      var candidates = [{ route: baseline, coords: baseCoords, curveScore: buildCurveEvents(baseCoords, baseline).curveScore }];
-      var totalKm = baseline.distance / 1000;
-      // "sem desvios": no máximo 5% de distância extra (5 m por cada 100 m). "explorar": sem limite de km.
-      var offsets = tight ? [0.8, 1.6] : [1.5, 3, 5];
-      var maxExtra = tight ? baseline.distance * 0.05 : Infinity;
-      var viaPromises = [];
-      if (totalKm >= 1.5){
-        var brg = bearingOf(origin, dest);
-        var mid = [(origin[0]+dest[0])/2, (origin[1]+dest[1])/2];
-        offsets.forEach(function(offsetKm){
-          [90, -90].forEach(function(side){
-            var via = destPoint(mid, offsetKm, brg + side);
-            viaPromises.push(fetchRouteRaw([origin, via, dest]).then(function(r){
-              if (!r || (r.distance - baseline.distance) > maxExtra) return null;
-              var coords = toLatLngs(r);
-              if (hasBacktrackSpike(coords)) return null; // rejeita desvios "ida e volta"
-              return { route: r, coords: coords, curveScore: buildCurveEvents(coords, r).curveScore };
-            }));
-          });
-        });
-      }
-      Promise.all(viaPromises).then(function(results){
-        results.forEach(function(c){ if (c) candidates.push(c); });
-        var best = candidates[0];
-        candidates.forEach(function(c){ if (c.curveScore > best.curveScore) best = c; });
-        var improved = best !== candidates[0] && best.curveScore > candidates[0].curveScore * 1.05;
-        var extra = improved
-          ? "Rota mais sinuosa encontrada, com mais " + ((best.route.distance - baseline.distance)/1000).toFixed(1) + " quilómetros do que a direta."
-          : "Não encontrei um trajeto claramente mais sinuoso aqui, vou pela rota mais direta.";
-        if (!improved && !opts.silent) toast(extra);
-        useRoute(best.route, label, extra, opts.silent);
-      });
-    }).catch(function(){ routeFailed("Erro ao calcular a rota. Verifica a ligação à internet."); });
-  }
-
-  /* ---------- Rota circular ----------
-     Os pontos ficam num círculo que passa pela tua posição, com perímetro calculado para dar a distância
-     pedida (antes ficava 2 a 3 vezes maior). Cada toque dá um percurso numa direção diferente. */
-  function computeLoop(origin, targetKm, attempt){
-    attempt = attempt || 0;
-    var ROAD_FACTOR = 1.3; // as estradas são ~30% mais compridas do que a linha reta
-    var rho = targetKm / (2*Math.PI*ROAD_FACTOR);
-    var b0 = computeLoop._dir != null ? computeLoop._dir : Math.random()*360;
-    computeLoop._dir = b0;
-    var c = destPoint(origin, rho, b0);
-    var pts = [origin, destPoint(c, rho, b0 + 270), destPoint(c, rho, b0), destPoint(c, rho, b0 + 90), origin];
-    document.getElementById("search-label").textContent = "A gerar percurso…";
-    osrmRoutes(pts).then(function(routes){
-      var r = routes[0];
-      if (!r){ computeLoop._dir = null; return routeFailed("Não foi possível gerar o percurso circular."); }
-      var ratio = (r.distance/1000) / targetKm;
-      if (attempt === 0 && (ratio > 1.35 || ratio < 0.7)){
-        // ajusta o tamanho uma vez se ficou muito longe do pedido
-        computeLoop(origin, targetKm / ratio, 1);
-        return;
-      }
-      computeLoop._dir = null;
-      activeDest = null; // num percurso circular não recalculamos para "o destino" (é o ponto de partida)
-      useRoute(r, "Percurso circular", "Percurso circular de " + fmtDist(r.distance) + ".");
-    }).catch(function(){ computeLoop._dir = null; routeFailed("Erro ao gerar o percurso. Verifica a ligação à internet."); });
-  }
-
-  /* ---------- Search ---------- */
-  var searchOverlay = document.getElementById("search-overlay");
-  function anyPanelOpen(){
-    return ["drawer","search-overlay","route-sheet","loop-sheet","route-choices-sheet"].some(function(id){
-      return document.getElementById(id).classList.contains("open");
-    });
-  }
-  function closeAllPanels(){
-    document.getElementById("drawer").classList.remove("open");
-    document.getElementById("scrim").classList.remove("open");
-    document.getElementById("search-overlay").classList.remove("open");
-    document.getElementById("route-sheet").classList.remove("open");
-    document.getElementById("route-sheet-scrim").classList.remove("open");
-    document.getElementById("loop-sheet").classList.remove("open");
-    document.getElementById("loop-sheet-scrim").classList.remove("open");
-    if (document.getElementById("route-choices-sheet").classList.contains("open")) cancelRouteChoices();
-  }
-  // fechar a escolha sem escolher = cancelar (apaga as linhas de pré-visualização)
-  function cancelRouteChoices(){
-    closeRouteChoices(); clearPreview();
-    if (!routeCoords) document.getElementById("search-label").textContent = "Para onde vamos?";
-  }
-  function openRouteChoices(){ closeAllPanels(); document.getElementById("route-choices-sheet").classList.add("open"); document.getElementById("route-choices-scrim").classList.add("open"); }
-  function closeRouteChoices(){ document.getElementById("route-choices-sheet").classList.remove("open"); document.getElementById("route-choices-scrim").classList.remove("open"); }
-  document.getElementById("route-choices-scrim").addEventListener("click", cancelRouteChoices);
-
-  function openSearch(){ closeAllPanels(); searchOverlay.classList.add("open"); document.getElementById("search-input").focus(); }
-  function closeSearch(){ searchOverlay.classList.remove("open"); }
-  document.getElementById("search-chip").addEventListener("click", openSearch);
-  document.getElementById("btn-close-search").addEventListener("click", closeSearch);
-
-  var pendingDest = null;
-
-  /* ---------- Favoritos (sítios frequentes) ---------- */
-  var FAV_KEY = "motonav_favorites_v1";
-  var favorites = JSON.parse(localStorage.getItem(FAV_KEY) || "[]"); // [{id,name,lat,lon}]
-  function saveFavorites(){ localStorage.setItem(FAV_KEY, JSON.stringify(favorites)); }
-  function findFavoriteFor(dest){
-    if (!dest) return null;
-    return favorites.find(function(f){ return Math.abs(f.lat-dest.latlng[0])<0.0005 && Math.abs(f.lon-dest.latlng[1])<0.0005; });
-  }
-  function renderFavChips(){
-    var el = document.getElementById("fav-chips");
-    if (!favorites.length){ el.style.display = "none"; el.innerHTML = ""; return; }
-    el.style.display = "flex";
-    el.innerHTML = "";
-    favorites.forEach(function(f){
-      var b = document.createElement("button");
-      b.textContent = "★ " + f.name;
-      b.addEventListener("click", function(){
-        closeSearch();
-        pendingDest = { latlng: [f.lat, f.lon], label: f.name };
-        document.getElementById("route-sheet-dest").textContent = f.name;
-        openRouteSheet();
-      });
-      el.appendChild(b);
-    });
-  }
-  var favMarkers = {};
-  function favIcon(){ return L.divIcon({ className: "", html: '<div class="fav-pin">★</div>', iconSize: [30,30], iconAnchor: [15,28] }); }
-  function renderFavMarkers(){
-    Object.keys(favMarkers).forEach(function(id){ map.removeLayer(favMarkers[id]); }); favMarkers = {};
-    favorites.forEach(function(f){
-      var m = L.marker([f.lat, f.lon], { icon: favIcon() }).addTo(map);
-      m.bindTooltip(f.name, { direction: "top", offset: [0,-26] });
-      m.on("click", function(){
-        pendingDest = { latlng: [f.lat, f.lon], label: f.name };
-        document.getElementById("route-sheet-dest").textContent = f.name;
-        openRouteSheet();
-      });
-      favMarkers[f.id] = m;
-    });
-  }
-  function renderFavList(){
-    var el = document.getElementById("fav-list");
-    if (!favorites.length){ el.innerHTML = '<div class="fav-list-empty">Ainda não guardaste nenhum favorito. Toca num local no mapa ou pesquisa um, depois toca em "☆ Favorito".</div>'; return; }
-    el.innerHTML = "";
-    favorites.forEach(function(f){
-      var row = document.createElement("div");
-      row.className = "fav-list-item";
-      row.innerHTML = '<span class="nm">★ ' + escHtml(f.name) + '</span>';
-      var goBtn = document.createElement("button");
-      goBtn.className = "del"; goBtn.style.color = "var(--accent)"; goBtn.textContent = "➤";
-      goBtn.addEventListener("click", function(){
-        closeDrawer();
-        pendingDest = { latlng: [f.lat, f.lon], label: f.name };
-        document.getElementById("route-sheet-dest").textContent = f.name;
-        openRouteSheet();
-      });
-      var delBtn = document.createElement("button");
-      delBtn.className = "del"; delBtn.textContent = "✕";
-      delBtn.addEventListener("click", function(){
-        if (!window.confirm("Remover \"" + f.name + "\" dos favoritos?")) return;
-        favorites = favorites.filter(function(x){ return x.id !== f.id; });
-        saveFavorites(); renderFavChips(); renderFavMarkers(); renderFavList(); updateFavToggleBtn();
-      });
-      row.appendChild(goBtn); row.appendChild(delBtn);
-      el.appendChild(row);
-    });
-  }
-  function updateFavToggleBtn(){
-    var btn = document.getElementById("btn-fav-toggle");
-    var fav = findFavoriteFor(pendingDest);
-    document.getElementById("btn-fav-star").textContent = fav ? "★" : "☆";
-    btn.style.color = fav ? "var(--warn)" : "var(--muted)";
-  }
-  document.getElementById("btn-fav-toggle").addEventListener("click", function(){
-    if (!pendingDest) return;
-    var existing = findFavoriteFor(pendingDest);
-    if (existing){
-      favorites = favorites.filter(function(f){ return f.id !== existing.id; });
-      toast("Removido dos favoritos.");
-    } else {
-      var name = window.prompt("Nome para este favorito:", pendingDest.label || "Local") || pendingDest.label || "Local";
-      favorites.push({ id: "f"+Date.now(), name: name, lat: pendingDest.latlng[0], lon: pendingDest.latlng[1] });
-      toast("Guardado nos favoritos.");
-    }
-    saveFavorites(); renderFavChips(); renderFavMarkers(); renderFavList(); updateFavToggleBtn();
-  });
-  renderFavChips();
-  renderFavMarkers();
-  renderFavList();
-  var searchDebounce = null;
-  var resultsEl = document.getElementById("search-results");
-
-  function escHtml(t){ return String(t == null ? "" : t).replace(/[&<>"']/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]; }); }
-  function refPoint(){ return lastLatLng || [map.getCenter().lat, map.getCenter().lng]; }
-
-  // items normalizados: { lat, lon, name, display_name }
-  function renderResults(items, emptyMsg, sortByDistance){
-    if (!items.length){ resultsEl.innerHTML = '<div class="search-hint">' + escHtml(emptyMsg) + '</div>'; return; }
-    var ref = refPoint();
-    items.forEach(function(it){ it._d = haversine(ref, [it.lat, it.lon]); });
-    if (sortByDistance) items.sort(function(x, y){ return x._d - y._d; });
-    resultsEl.innerHTML = "";
-    items.forEach(function(it){
-      var div = document.createElement("div");
-      div.className = "result-item";
-      div.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 6-9 12-9 12s-9-6-9-12a9 9 0 0 1 18 0Z"/><circle cx="12" cy="10" r="3"/></svg>' +
-        '<div style="flex:1;min-width:0"><div class="result-title">' + escHtml(it.name) + '</div><div class="result-sub">' + escHtml(it.display_name) + '</div></div>' +
-        '<div class="result-sub hud-num" style="flex:none;margin-left:8px">' + fmtDist(it._d) + '</div>';
-      div.addEventListener("click", function(){
-        closeSearch();
-        pendingDest = { latlng: [it.lat, it.lon], label: it.name };
-        document.getElementById("route-sheet-dest").textContent = it.name;
-        openRouteSheet();
-      });
-      resultsEl.appendChild(div);
-    });
-  }
-
-  /* Pesquisa de texto com DOIS motores combinados (só Portugal):
-     - Photon: tolera erros de escrita e encontra bem locais e estabelecimentos;
-     - Nominatim: bom em moradas e localidades.
-     Os resultados perto de ti aparecem primeiro. */
-  function normPhoton(f){
-    var p = f.properties || {}, c = f.geometry && f.geometry.coordinates;
-    if (!c || (p.countrycode && p.countrycode !== "PT")) return null;
-    var parts = [p.street ? (p.street + (p.housenumber ? " " + p.housenumber : "")) : null, p.city || p.town || p.village || p.district, p.county || p.state].filter(Boolean);
-    var name = p.name || parts[0] || "Local";
-    return { lat: c[1], lon: c[0], name: name, display_name: parts.join(", ") };
-  }
-  function normNominatim(it){
-    var name = it.name || (it.display_name || "").split(",")[0];
-    return { lat: parseFloat(it.lat), lon: parseFloat(it.lon), name: name, display_name: (it.display_name || "").split(",").slice(1, 4).join(",").trim() };
-  }
-  function searchFreeText(q){
-    var c = refPoint(), d = 0.5;
-    var photon = fetch("https://photon.komoot.io/api/?q=" + encodeURIComponent(q) + "&limit=15&lat=" + c[0] + "&lon=" + c[1])
-      .then(function(r){ return r.json(); }).then(function(j){ return (j.features||[]).map(normPhoton).filter(Boolean); }).catch(function(){ return []; });
-    var viewbox = (c[1]-d) + "," + (c[0]+d) + "," + (c[1]+d) + "," + (c[0]-d); // só influencia a ordem, não limita
-    var nomi = fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&q=" + encodeURIComponent(q) + "&limit=10&countrycodes=pt&viewbox=" + viewbox)
-      .then(function(r){ return r.json(); }).then(function(j){ return (j||[]).map(normNominatim); }).catch(function(){ return []; });
-    return Promise.all([photon, nomi]).then(function(res){
-      var out = [];
-      res[0].concat(res[1]).forEach(function(it){
-        if (!isFinite(it.lat) || !isFinite(it.lon)) return;
-        var dup = out.some(function(o){ return o.name.toLowerCase() === it.name.toLowerCase() && haversine([o.lat,o.lon],[it.lat,it.lon]) < 300; });
-        if (!dup) out.push(it);
-      });
-      // os que estão a menos de 30 km sobem para o topo, mantendo a ordem de relevância dentro de cada grupo
-      var ref = refPoint();
-      var near = out.filter(function(o){ return haversine(ref,[o.lat,o.lon]) < 30000; });
-      var far = out.filter(function(o){ return haversine(ref,[o.lat,o.lon]) >= 30000; });
-      return near.concat(far).slice(0, 15);
-    });
-  }
-
-  /* Overpass (base de dados do OpenStreetMap) — com servidor alternativo se o principal estiver ocupado */
-  function overpassQuery(q){
-    var body = "data=" + encodeURIComponent(q);
-    function go(url){ return fetch(url, { method: "POST", body: body, headers: { "Content-Type": "application/x-www-form-urlencoded" } }).then(function(r){ if (!r.ok) throw new Error("overpass " + r.status); return r.json(); }); }
-    return go("https://overpass-api.de/api/interpreter").catch(function(){ return go("https://overpass.kumi.systems/api/interpreter"); });
-  }
-  function normOverpass(el, fallbackName){
-    var lat = el.lat || (el.center && el.center.lat), lon = el.lon || (el.center && el.center.lon);
-    if (!lat || !lon) return null;
-    var t = el.tags || {};
-    var name = t.name || t.brand || fallbackName;
-    var addr = [t["addr:street"] ? t["addr:street"] + (t["addr:housenumber"] ? " " + t["addr:housenumber"] : "") : null, t["addr:city"] || t["addr:place"]].filter(Boolean).join(", ");
-    return { lat: lat, lon: lon, name: name, display_name: addr || (t.brand && t.name !== t.brand ? t.brand : "") };
-  }
-  // procura à tua volta; se encontrar poucos, alarga o raio
-  function overpassNearby(filters, fallbackName){
-    var c = refPoint();
-    function run(radius){
-      var q = "[out:json][timeout:25];(" + filters.map(function(f){ return "nwr" + f + "(around:" + radius + "," + c[0] + "," + c[1] + ");"; }).join("") + ");out center 60;";
-      return overpassQuery(q).then(function(d){ return (d.elements||[]).map(function(el){ return normOverpass(el, fallbackName); }).filter(Boolean); });
-    }
-    return run(5000).then(function(list){ return list.length >= 4 ? list : run(25000); });
-  }
-
-  /* Marcas: escrever "lidl", "repsol", "continente"… procura as lojas/postos dessa marca perto de ti */
-  var KNOWN_BRANDS = [
-    "galp","repsol","cepsa","prio","bp","q8","shell","moeve","auchan","intermarché","intermarche",
-    "continente","pingo doce","lidl","mercadona","minipreço","minipreco","aldi","e.leclerc","leclerc",
-    "meu super","spar","froiz","jumbo","makro","worten","decathlon","ikea","fnac","mcdonald","burger king","kfc","telepizza"
-  ];
-  function matchedBrand(q){
-    var ql = q.trim().toLowerCase();
-    if (ql.length < 2) return null;
-    return KNOWN_BRANDS.find(function(b){ return b === ql || (ql.length >= 3 && (b.indexOf(ql) === 0 || ql.indexOf(b) === 0)); }) || null;
-  }
-  function searchBrandNearby(brand){
-    var re = brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/"/g, "");
-    return overpassNearby(['["brand"~"' + re + '",i]', '["name"~"' + re + '",i]["shop"]', '["name"~"' + re + '",i]["amenity"]'], brand);
-  }
-
-  /* ---------- Importar rota do Google Maps ---------- */
-  function geocodeOne(q){
-    return searchFreeText(q).then(function(items){
-      return (items && items.length) ? { latlng: [parseFloat(items[0].lat), parseFloat(items[0].lon)], label: items[0].name || items[0].display_name.split(",")[0] } : null;
-    });
-  }
-  function expandIfShortLink(url){
-    if (!/goo\.gl|maps\.app\.goo\.gl/.test(url)) return Promise.resolve(url);
-    return fetch(url, { redirect: "follow" }).then(function(r){ return r.url || url; }).catch(function(){ return url; });
-  }
-  document.getElementById("btn-import-gmaps").addEventListener("click", function(){
-    var link = window.prompt("Cola aqui o link do Google Maps (com origem e destino):", "");
-    if (!link) return;
-    toast("A importar rota…", 5000);
-    expandIfShortLink(link.trim()).then(function(full){
-      var m = full.match(/\/maps\/dir\/([^\/@]+)\/([^\/@]+)\//);
-      if (!m){
-        toast("Não encontrei origem e destino nesse link. Confirma que é um link de \"Direções\" (com dois locais), não só um ponto.", 7000);
-        return;
-      }
-      var originText = decodeURIComponent(m[1].replace(/\+/g, " "));
-      var destText = decodeURIComponent(m[2].replace(/\+/g, " "));
-      Promise.all([geocodeOne(originText), geocodeOne(destText)]).then(function(res){
-        var o = res[0], d = res[1];
-        if (!o || !d){ toast("Não consegui localizar um dos pontos (\"" + (o?destText:originText) + "\") — tenta um nome mais específico."); return; }
-        closeDrawer();
-        activeDest = d.latlng; activeLabel = d.label; activeMode = "fast";
-        computeRoute(o.latlng, d.latlng, d.label, "fast");
-        toast("Rota importada: " + o.label + " → " + d.label, 5000);
-      });
-    });
-  });
-  var CATEGORY_FILTERS = {
-    fuel:     { f: ['["amenity"="fuel"]'], n: "Posto de combustível" },
-    moto:     { f: ['["shop"~"^(motorcycle|motorcycle_repair)$"]', '["craft"="motorcycle_repair"]'], n: "Oficina de motas" },
-    food:     { f: ['["amenity"="restaurant"]'], n: "Restaurante" },
-    cafe:     { f: ['["amenity"="cafe"]'], n: "Café" },
-    market:   { f: ['["shop"="supermarket"]'], n: "Supermercado" },
-    pharmacy: { f: ['["amenity"="pharmacy"]'], n: "Farmácia" },
-    hospital: { f: ['["amenity"="hospital"]', '["healthcare"="hospital"]'], n: "Hospital" },
-    atm:      { f: ['["amenity"="atm"]', '["amenity"="bank"]["atm"="yes"]'], n: "Multibanco" }
-  };
-
-  document.getElementById("search-input").addEventListener("input", function(e){
-    var q = e.target.value.trim();
-    clearTimeout(searchDebounce);
-    document.querySelectorAll("#poi-chips button").forEach(function(b){ b.classList.remove("active"); });
-    if (q.length < 2){ resultsEl.innerHTML = '<div class="search-hint">Escreve para pesquisar um destino, ou usa uma categoria acima</div>'; return; }
-    var brand = matchedBrand(q);
-    resultsEl.innerHTML = '<div class="search-hint">' + (brand ? "A procurar perto de ti…" : "A pesquisar…") + '</div>';
-    var myQuery = q;
-    searchDebounce = setTimeout(function(){
-      var p = brand
-        ? searchBrandNearby(brand).then(function(items){ return items.length ? { items: items, byDist: true } : searchFreeText(myQuery).then(function(fb){ return { items: fb, byDist: false }; }); })
-        : searchFreeText(myQuery).then(function(items){ return { items: items, byDist: false }; });
-      p.then(function(res){
-        if (document.getElementById("search-input").value.trim() !== myQuery) return; // já escreveste outra coisa
-        renderResults(res.items, "Sem resultados. Tenta outro nome, ou toca no sítio diretamente no mapa.", res.byDist);
-      }).catch(function(){ resultsEl.innerHTML = '<div class="search-hint">Erro na pesquisa — verifica a ligação à internet</div>'; });
-    }, 500);
-  });
-
-  document.querySelectorAll("#poi-chips button").forEach(function(btn){
-    btn.addEventListener("click", function(){
-      var cat = CATEGORY_FILTERS[btn.dataset.k]; if (!cat) return;
-      document.querySelectorAll("#poi-chips button").forEach(function(b){ b.classList.remove("active"); });
-      btn.classList.add("active");
-      document.getElementById("search-input").value = "";
-      resultsEl.innerHTML = '<div class="search-hint">A procurar perto de ti…</div>';
-      overpassNearby(cat.f, cat.n).then(function(items){ renderResults(items.slice(0, 60), "Nada encontrado perto de ti.", true); })
-        .catch(function(){ resultsEl.innerHTML = '<div class="search-hint">Servidor ocupado ou sem rede — tenta de novo daqui a pouco.</div>'; });
-    });
-  });
-
-  /* ---------- Route type sheet ---------- */
-  var routeSheet = document.getElementById("route-sheet"), routeSheetScrim = document.getElementById("route-sheet-scrim");
-  var chosenMode = "fast";
-  function openRouteSheet(){ closeAllPanels(); routeSheet.classList.add("open"); routeSheetScrim.classList.add("open"); updateFavToggleBtn(); }
-  function closeRouteSheet(){ routeSheet.classList.remove("open"); routeSheetScrim.classList.remove("open"); }
-  routeSheetScrim.addEventListener("click", closeRouteSheet);
-  document.querySelectorAll("#route-sheet .sheet-opt").forEach(function(btn){
-    btn.addEventListener("click", function(){
-      document.querySelectorAll("#route-sheet .sheet-opt").forEach(function(b){ b.classList.remove("active"); });
-      btn.classList.add("active"); chosenMode = btn.dataset.mode;
-    });
-  });
-  document.getElementById("toll-seg").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; settings.tollPref=b.dataset.v; saveSettings(); applyTollSeg(); });
-  document.getElementById("headingup-seg").addEventListener("click", function(e){
-    var b=e.target.closest("button"); if(!b) return;
-    settings.headingUp = b.dataset.v==="on"; saveSettings(); applyHeadingUpSeg();
-    if (!settings.headingUp && mapCanRotate) setMapBearing(0);
-  });
-  document.getElementById("surface-seg").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; settings.surfacePref=b.dataset.v; saveSettings(); applySurfaceSeg(); });
-  document.getElementById("btn-confirm-route").addEventListener("click", function(){
-    if (!pendingDest) return;
-    if (!lastLatLng){ toast("Localização desconhecida — ainda não tenho a tua posição por GPS, não posso calcular a rota a partir daqui."); return; }
-    closeRouteSheet();
-    activeDest = pendingDest.latlng; activeLabel = pendingDest.label; activeMode = chosenMode;
-    computeRoute(lastLatLng, pendingDest.latlng, pendingDest.label, chosenMode);
-  });
-
-  /* ---------- Loop sheet ---------- */
-  var loopSheet = document.getElementById("loop-sheet"), loopSheetScrim = document.getElementById("loop-sheet-scrim");
-  var chosenLoopKm = 20;
-  var loopSlider = document.getElementById("loop-km-slider"), loopKmLabel = document.getElementById("loop-km-label");
-  function openLoopSheet(){ closeAllPanels(); loopSheet.classList.add("open"); loopSheetScrim.classList.add("open"); }
-  function closeLoopSheet(){ loopSheet.classList.remove("open"); loopSheetScrim.classList.remove("open"); }
-  loopSheetScrim.addEventListener("click", closeLoopSheet);
-  function setLoopKm(km){
-    chosenLoopKm = km; loopSlider.value = km; loopKmLabel.textContent = km + " km";
-    document.querySelectorAll("#loop-dist-row button").forEach(function(b){ b.classList.toggle("active", parseInt(b.dataset.km,10)===km); });
-  }
-  document.querySelectorAll("#loop-dist-row button").forEach(function(btn){
-    btn.addEventListener("click", function(){ setLoopKm(parseInt(btn.dataset.km, 10)); });
-  });
-  loopSlider.addEventListener("input", function(e){ setLoopKm(parseInt(e.target.value, 10)); });
-  document.getElementById("btn-confirm-loop").addEventListener("click", function(){
-    closeLoopSheet();
-    if (!lastLatLng){ toast("Aguarda pela localização GPS antes de criar um percurso circular."); return; }
-    computeLoop(lastLatLng, chosenLoopKm);
-  });
-
-  /* ---------- Radars ---------- */
-  var RADAR_KEY = "motonav_radars_v1";
-  var radars = JSON.parse(localStorage.getItem(RADAR_KEY) || "[]"); // radares adicionados manualmente
-  var osmRadars = []; // radares carregados do OpenStreetMap (comunidade)
-  var radarMarkers = {}, osmRadarMarkers = {}, radarWarned = {};
-  function saveRadars(){ localStorage.setItem(RADAR_KEY, JSON.stringify(radars)); }
-  function radarIcon(osm){ return L.divIcon({ className: "", html: '<div class="radar-pin' + (osm?' radar-pin-osm':'') + '"></div>', iconSize: [17,17], iconAnchor: [8,8] }); }
-  function renderRadars(){
-    Object.keys(radarMarkers).forEach(function(id){ map.removeLayer(radarMarkers[id]); }); radarMarkers = {};
-    radars.forEach(function(r){
-      var m = L.marker([r.lat, r.lon], { icon: radarIcon(false) }).addTo(map);
-      m.on("click", function(){ if (window.confirm("Remover este radar?")){ radars = radars.filter(function(x){ return x.id !== r.id; }); saveRadars(); renderRadars(); } });
-      radarMarkers[r.id] = m;
-    });
-  }
-  // marcadores pequenos desenhados em canvas — leves mesmo com centenas de radares no país
-  function renderOsmRadars(){
-    Object.keys(osmRadarMarkers).forEach(function(id){ map.removeLayer(osmRadarMarkers[id]); }); osmRadarMarkers = {};
-    osmRadars.forEach(function(r){
-      var m = L.circleMarker([r.lat, r.lon], { radius: 5, color: "#fff", weight: 1, fillColor: "#F59E0B", fillOpacity: 0.85 }).addTo(map);
-      m.bindPopup("Radar (OpenStreetMap)" + (r.maxspeed ? " · limite " + r.maxspeed + " km/h" : ""));
-      osmRadarMarkers[r.id] = m;
-    });
-  }
-  map.on("contextmenu", function(e){
-    if (window.confirm("Adicionar um radar aqui?")){
-      var sp = window.prompt("Limite de velocidade aqui, em km/h (deixa em branco se não souberes):", "");
-      var maxspeed = sp && /^\d+$/.test(sp.trim()) ? sp.trim() : null;
-      radars.push({ id: "u"+Date.now(), lat: e.latlng.lat, lon: e.latlng.lng, maxspeed: maxspeed });
-      saveRadars(); renderRadars();
-    }
-  });
-  renderRadars();
-
-  /* Radares do OpenStreetMap: descarrega TODOS os de Portugal continental de uma vez e guarda no
-     telemóvel durante 7 dias. Antes pedia ao servidor a cada movimento do mapa (arriscava ser bloqueado,
-     como aconteceu com o mapa) e, por um erro de ordem no código, a resposta era sempre ignorada. */
-  var OSM_RADAR_KEY = "motonav_osm_radars_v2", RADAR_TTL = 7*24*3600*1000;
-  var PT_BBOX = "36.8,-9.6,42.2,-6.1";
-  function loadCachedOsmRadars(){
-    try {
-      var c = JSON.parse(localStorage.getItem(OSM_RADAR_KEY) || "null");
-      if (c && c.list){ osmRadars = c.list; renderOsmRadars(); return Date.now() - (c.t||0) < RADAR_TTL; }
-    } catch(e){}
-    return false;
-  }
-  function fetchOsmRadars(){
-    var q = '[out:json][timeout:60];(node["highway"="speed_camera"](' + PT_BBOX + ');node["enforcement"="maxspeed"](' + PT_BBOX + '););out body;';
-    overpassQuery(q).then(function(data){
-      var list = (data.elements||[]).map(function(el){
-        var ms = el.tags && el.tags.maxspeed;
-        return { id: "osm"+el.id, lat: el.lat, lon: el.lon, maxspeed: (ms && /^\d+$/.test(ms)) ? ms : null };
-      });
-      if (!list.length) return;
-      osmRadars = list; renderOsmRadars();
-      try { localStorage.setItem(OSM_RADAR_KEY, JSON.stringify({ t: Date.now(), list: list })); } catch(e){}
-    }).catch(function(){ /* sem rede ou servidor ocupado — fica com o que estava guardado */ });
-  }
-  function prefetchRadarsForRoute(){ /* já temos o país todo em memória — nada a fazer */ }
-  if (!loadCachedOsmRadars()) fetchOsmRadars();
-
-  /* ---------- Tap on map: closes any open panel, otherwise routes to that point ---------- */
-  map.on("click", function(e){
-    if (anyPanelOpen()){ closeAllPanels(); return; }
-    pendingDest = { latlng: [e.latlng.lat, e.latlng.lng], label: "A localizar nome do local…" };
-    document.getElementById("route-sheet-dest").textContent = "Local selecionado no mapa";
-    openRouteSheet();
-    var url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=" + e.latlng.lat + "&lon=" + e.latlng.lng;
-    fetch(url).then(function(r){ return r.json(); }).then(function(data){
-      var name = data && (data.name || (data.display_name && data.display_name.split(",")[0])) || "Ponto no mapa";
-      pendingDest.label = name;
-      document.getElementById("route-sheet-dest").textContent = name;
-    }).catch(function(){ pendingDest.label = "Ponto no mapa"; document.getElementById("route-sheet-dest").textContent = "Ponto no mapa"; });
-  });
-  function checkRadarProximity(latlng){
-    radars.concat(osmRadars).forEach(function(r){
-      var d = haversine(latlng, [r.lat, r.lon]);
-      // só avisa radares à tua frente (não os que já passaste nem os de outra estrada ao lado)
-      if (d < 200 && lastGoodHeading !== null && lastSpeedKmh >= 10 && d > 25){
-        var off = Math.abs(((bearingOf(latlng, [r.lat, r.lon]) - lastGoodHeading) + 540) % 360 - 180);
-        if (off > 60) return;
-      }
-      if (d < 200){
-        if (!radarWarned[r.id]){
-          radarWarned[r.id] = true;
-          var speedTxt = r.maxspeed ? (", limite de " + r.maxspeed + " quilómetros por hora") : "";
-          speak("Atenção, radar de velocidade a 200 metros" + speedTxt + ".");
-          toast("📷 Radar a 200m" + (r.maxspeed ? " · limite " + r.maxspeed + " km/h" : ""));
-        }
-      } else if (d > 500){ radarWarned[r.id] = false; }
-    });
-  }
-
-  /* ---------- GPS ---------- */
-  var speedVal = document.getElementById("speed-val");
-  var lastSpeedKmh = 0;
-  var lastFixAt = 0;
-  var lastGoodHeading = null, prevFix = null;
-  function onPosition(pos){
-    var c = pos.coords, latlng = [c.latitude, c.longitude];
-    lastLatLng = latlng;
-    lastFixAt = Date.now();
-    lastAccuracy = c.accuracy || 0;
-    ensureMarker(latlng);
-    accuracyCircle.setRadius(Math.min(300, Math.max(8, c.accuracy || 15)));
-    var kmh = (typeof c.speed === "number" && !isNaN(c.speed) && c.speed>=0) ? Math.round(c.speed*3.6) : null;
-    speedVal.textContent = kmh===null ? "--" : kmh;
-    lastSpeedKmh = kmh || 0;
-    // o rumo do GPS só é fiável em andamento — parado ou muito devagar salta ao acaso, por isso guardamos o último bom
-    var rawHeading = (typeof c.heading === "number" && !isNaN(c.heading)) ? c.heading : null;
-    if (rawHeading === null && prevFix && haversine(prevFix, latlng) > 8) rawHeading = bearingOf(prevFix, latlng);
-    if (rawHeading !== null && (kmh === null || kmh >= 6)) lastGoodHeading = rawHeading;
-    if (!prevFix || haversine(prevFix, latlng) > 8) prevFix = latlng;
-    var hasHeading = lastGoodHeading !== null;
-    var useMapRotation = hasHeading && settings.headingUp && mapCanRotate;
-    if (hasHeading){
-      if (useMapRotation) rotateMarker(0); // o mapa é que roda — a seta fica sempre a apontar para cima (para a frente)
-      else rotateMarker(lastGoodHeading);
-    }
-    var dot = document.getElementById("gps-dot"); if (dot) dot.classList.add("ok");
-    if (!routeCoords){
-      var st = document.getElementById("status-text");
-      if (st) st.innerHTML = "<b>GPS ativo</b> · precisão ±" + Math.round(c.accuracy) + "m";
-    } else {
-      checkCurveAnnouncements(latlng);
-    }
-    checkRadarProximity(latlng);
-    // centrar e rodar numa única chamada quando possível — evita o "andar de lado" de duas animações separadas a dessincronizar
-    // só mexe no mapa quando estás a seguir a posição — se saíste do modo "seguir" (a olhar/escolher no mapa), não mexemos em nada
-    if (followMode){
-      var zoom = routeCoords ? Math.max(map.getZoom(), 17) : Math.max(map.getZoom(), 16);
-      if (useMapRotation){
-        setMapBearing(lastGoodHeading);
-        var center = routeCoords ? lookAheadCenter(latlng, lastGoodHeading, zoom) : latlng;
-        followLatLng(center, zoom);
-      } else followLatLng(latlng, zoom);
-    }
-  }
-  setInterval(function(){
-    if (!lastFixAt || routeCoords) return;
-    var st = document.getElementById("status-text");
-    if (!st) return;
-    var secs = Math.round((Date.now()-lastFixAt)/1000);
-    if (secs > 8) st.innerHTML = "<b>Sem atualização</b> há " + secs + "s — última posição conhecida";
-  }, 2000);
-  var gpsDeniedWarned = false;
-  function onPositionError(err){
-    var dot = document.getElementById("gps-dot"); if (dot) dot.classList.remove("ok");
-    var st = document.getElementById("status-text");
-    if (st) st.textContent = { 1:"Permissão de localização negada", 2:"Sinal de GPS indisponível", 3:"A obter localização demorou demasiado" }[err.code] || "Erro de localização";
-    if (err.code === 1 && !gpsDeniedWarned){
-      gpsDeniedWarned = true;
-      toast("Localização bloqueada. Abre as definições do site no browser (ícone de cadeado/ⓘ junto ao endereço) e permite Localização.", 8000);
-    }
-  }
-  if (!window.isSecureContext) showErr("Esta página não está em HTTPS — a localização e os sensores do telemóvel não vão funcionar. Aloja o ficheiro num link https e abre a partir daí.");
-  if ("geolocation" in navigator) navigator.geolocation.watchPosition(onPosition, onPositionError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
-  else document.getElementById("status-text").textContent = "GPS não suportado neste navegador";
-
-  document.getElementById("btn-recenter").addEventListener("click", function(){
-    followMode = true;
-    if (marker) followLatLng(marker.getLatLng(), Math.max(map.getZoom(), 16));
-  });
-
-  /* ---------- Lean angle (experimental) ---------- */
-  var leanOffset = parseFloat(localStorage.getItem("motonav_lean_offset")||"0");
-  var leanActive = false, calibrateNext = false, leanSmoothed = null;
-  function applyLeanSeg(){ document.getElementById("lean-seg").querySelectorAll("button").forEach(function(b){ b.classList.toggle("active", (b.dataset.v==="on")===settings.leanOn); }); }
-  function updateLeanGauge(rawDeg){
-    // filtro passa-baixo — a vibração do motor/estrada tem muito ruído de alta frequência;
-    // a inclinação real muda devagar (fração de segundo), por isso suavizamos bastante
-    leanSmoothed = (leanSmoothed === null) ? rawDeg : (leanSmoothed*0.88 + rawDeg*0.12);
-    if (calibrateNext){ leanOffset = leanSmoothed; localStorage.setItem("motonav_lean_offset", String(leanOffset)); calibrateNext = false; }
-    var deg = Math.max(-70, Math.min(70, leanSmoothed - leanOffset));
-    document.getElementById("lean-deg").textContent = Math.round(Math.abs(deg)) + "°";
-    var rad = (deg/70) * (Math.PI/2.3);
-    var x2 = 36 - 26*Math.sin(rad), y2 = 38 - 26*Math.cos(rad);
-    var needle = document.getElementById("lean-needle");
-    needle.setAttribute("x2", x2.toFixed(1)); needle.setAttribute("y2", y2.toFixed(1));
-    var absd = Math.abs(deg);
-    needle.setAttribute("stroke", absd>45 ? "var(--danger)" : absd>28 ? "var(--warn)" : "var(--accent)");
-  }
-  var leanEventReceived = false;
-  function onOrientation(e){
-    // reserva: só usado se o acelerómetro (devicemotion) não estiver disponível
-    if (leanUsingMotion) return;
-    leanEventReceived = true;
-    var angle = (screen.orientation && typeof screen.orientation.angle === "number") ? screen.orientation.angle : (window.orientation||0);
-    var raw = (Math.abs(angle) === 90) ? (e.beta||0) : (e.gamma||0);
-    if (angle === 90) raw = -raw;
-    updateLeanGauge(raw);
-  }
-  var leanUsingMotion = false;
-  function onMotionContinuous(e){
-    if (!e.accelerationIncludingGravity) return;
-    var g = e.accelerationIncludingGravity;
-    if (g.x === null || g.y === null || g.z === null) return;
-    leanEventReceived = true; leanUsingMotion = true;
-    // usa o vetor da gravidade (imune ao "gimbal lock" que o beta/gamma sofre em vertical/horizontal)
-    // e compensa consoante a orientação do ecrã, para dar o mesmo ângulo em vertical ou horizontal
-    var angle = (screen.orientation && typeof screen.orientation.angle === "number") ? screen.orientation.angle : (window.orientation||0);
-    var raw;
-    if (Math.abs(angle) === 90){ raw = toDeg(Math.atan2(g.y, g.z)); if (angle === -90 || angle === 270) raw = -raw; }
-    else { raw = toDeg(Math.atan2(g.x, g.z)); if (angle === 180) raw = -raw; }
-    updateLeanGauge(raw);
-  }
-  function startLean(){
-    leanEventReceived = false; leanUsingMotion = false; leanSmoothed = null;
-    window.addEventListener("deviceorientation", onOrientation, true);
-    window.addEventListener("devicemotion", onMotionContinuous, true);
-    leanActive = true;
-    document.getElementById("lean-gauge").classList.add("show");
-    document.getElementById("lean-perm").classList.remove("show");
-    setTimeout(function(){
-      if (settings.leanOn && !leanEventReceived){
-        toast("Sem leitura de nenhum sensor de movimento. Este telemóvel pode não ter giroscópio/acelerómetro acessível ao browser.", 9000);
-      }
-    }, 3000);
-  }
-  function requestLean(){
-    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function"){
-      document.getElementById("lean-perm").classList.add("show");
-    } else if (window.DeviceOrientationEvent || window.DeviceMotionEvent) {
-      startLean();
-    } else {
-      toast("Este telemóvel/navegador não expõe sensores de movimento.");
-    }
-  }
-  function stopLean(){
-    window.removeEventListener("deviceorientation", onOrientation, true);
-    window.removeEventListener("devicemotion", onMotionContinuous, true);
-    leanActive = false;
-    document.getElementById("lean-gauge").classList.remove("show");
-    document.getElementById("lean-perm").classList.remove("show");
-  }
-  document.getElementById("btn-lean-enable").addEventListener("click", function(){
-    var asks = [];
-    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") asks.push(DeviceOrientationEvent.requestPermission());
-    if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") asks.push(DeviceMotionEvent.requestPermission());
-    if (!asks.length){ startLean(); return; }
-    Promise.all(asks).then(function(states){
-      toast("Permissão: " + states.join(", "));
-      if (states.some(function(s){ return s === "granted"; })) startLean();
-    }).catch(function(err){ toast("Erro ao pedir permissão: " + (err && err.message ? err.message : String(err))); });
-  });
-  document.getElementById("lean-gauge").addEventListener("click", function(){
-    calibrateNext = true;
-    toast("Calibrado — mantém o telemóvel direito.");
-  });
-  document.getElementById("lean-seg").addEventListener("click", function(e){
-    var b=e.target.closest("button"); if(!b) return;
-    settings.leanOn = b.dataset.v==="on"; saveSettings(); applyLeanSeg();
-    if (settings.leanOn) requestLean(); else stopLean();
-  });
-  applyLeanSeg();
-  if (settings.leanOn) requestLean();
-
-  /* ---------- Plan trip button ---------- */
-  document.getElementById("btn-plan-trip").addEventListener("click", function(){ openLoopSheet(); });
-
-  /* ---------- Theme / Drawer / Settings ---------- */
-  document.getElementById("btn-theme").addEventListener("click", function(){
-    var order = ["dark","light","auto"];
-    settings.theme = order[(order.indexOf(settings.theme)+1) % order.length];
-    saveSettings(); applyTheme();
-  });
-  var drawer = document.getElementById("drawer"), scrim = document.getElementById("scrim");
-  function openDrawer(){ closeAllPanels(); drawer.classList.add("open"); scrim.classList.add("open"); }
-  function closeDrawer(){ drawer.classList.remove("open"); scrim.classList.remove("open"); }
-  document.getElementById("btn-settings").addEventListener("click", openDrawer);
-  document.getElementById("btn-close-drawer").addEventListener("click", closeDrawer);
-  scrim.addEventListener("click", closeDrawer);
-  document.getElementById("theme-seg").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; settings.theme=b.dataset.v; saveSettings(); applyTheme(); });
-  document.getElementById("voice-seg").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; settings.voiceOn = b.dataset.v==="on"; saveSettings(); applyVoiceSeg(); });
-  document.getElementById("pin-colors").addEventListener("click", function(e){ var sw=e.target.closest(".swatch"); if(!sw||!sw.dataset.c) return; settings.pinColor=sw.dataset.c; saveSettings(); refreshMarkerStyle(); highlightSwatch(); });
-  document.getElementById("pin-color-custom").addEventListener("input", function(e){ settings.pinColor=e.target.value; saveSettings(); refreshMarkerStyle(); highlightSwatch(); });
-  function highlightSwatch(){ document.querySelectorAll("#pin-colors .swatch").forEach(function(s){ s.classList.toggle("active", s.dataset.c && s.dataset.c.toLowerCase()===settings.pinColor.toLowerCase()); }); }
-  document.getElementById("pin-size").addEventListener("input", function(e){ settings.pinSize=parseInt(e.target.value,10); saveSettings(); refreshMarkerStyle(); });
-
-  applyTheme(); applyVoiceSeg(); applyTollSeg(); applySurfaceSeg(); applyHeadingUpSeg();
-  setMapStyle(currentStyle);
-  document.getElementById("mapstyle-seg").addEventListener("click", function(e){
-    var b = e.target.closest("button"); if (!b) return;
-    settings.mapStyle = b.dataset.v; saveSettings(); triedStyles = {}; setMapStyle(b.dataset.v);
-  });
-  document.getElementById("pin-size").value = settings.pinSize;
-  document.getElementById("pin-size-preview").innerHTML = bikeSvg(settings.pinColor, 48);
-  highlightSwatch();
-  window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", function(){ if (settings.theme==="auto") applyTheme(); });
-  window.addEventListener("resize", function(){ map.invalidateSize(); });
-
-  /* ---------- Manter o ecrã ligado durante a navegação ---------- */
-  var wakeLock = null;
-  function requestWakeLock(){
-    if (!("wakeLock" in navigator)) return;
-    navigator.wakeLock.request("screen").then(function(wl){ wakeLock = wl; }).catch(function(){ /* pode falhar se a página não estiver visível — sem problema */ });
-  }
-  document.addEventListener("visibilitychange", function(){ if (document.visibilityState === "visible") requestWakeLock(); });
-  requestWakeLock();
-  window.addEventListener("orientationchange", function(){ setTimeout(function(){ map.invalidateSize(); }, 300); });
-
-  })();
-  } catch (e) { showErr(e && e.message ? e.message : String(e)); }
-
-  // Service worker: procura sempre versão nova e, quando existe, recarrega uma vez para a usares logo.
-  if ("serviceWorker" in navigator && location.protocol === "https:") {
-    window.addEventListener("load", function(){
-      navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function(reg){ reg.update(); }).catch(function(){});
-      var reloaded = false;
-      navigator.serviceWorker.addEventListener("controllerchange", function(){ if (reloaded) return; reloaded = true; location.reload(); });
-    });
-  }
-</script>
+<!-- Ordem importa: core primeiro, main por último. Ver CLAUDE.md -->
+<script src="js/core.js"></script>
+<script src="js/voice.js"></script>
+<script src="js/map.js"></script>
+<script src="js/curves.js"></script>
+<script src="js/routing.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/radars.js"></script>
+<script src="js/poi.js"></script>
+<script src="js/favorites.js"></script>
+<script src="js/lean.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
 </body>
 </html>
