@@ -1,0 +1,55 @@
+name: Atualizar dados de Portugal
+
+# Descarrega o OpenStreetMap de Portugal e gera data/ (locais por zona + radares).
+# Corre no dia 1 de cada mês, quando o gerador muda, ou à mão no separador Actions.
+on:
+  push:
+    branches: [main]
+    paths: ["tools/build_data.py", ".github/workflows/dados.yml"]
+  schedule:
+    - cron: "23 3 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency: dados
+
+jobs:
+  dados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar ferramentas
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q osmium-tool
+          pip install -q osmium
+
+      - name: Descarregar Portugal (OpenStreetMap, Geofabrik)
+        run: curl -sSfL --retry 3 -o pt.osm.pbf https://download.geofabrik.de/europe/portugal-latest.osm.pbf
+
+      - name: Filtrar só o que a app usa
+        run: |
+          osmium tags-filter pt.osm.pbf \
+            nwr/amenity nwr/shop nwr/tourism nwr/leisure nwr/craft nwr/historic \
+            nwr/natural=peak,beach,waterfall n/highway=speed_camera n/enforcement=maxspeed \
+            -o filtrado.osm.pbf --overwrite
+
+      - name: Gerar ficheiros
+        run: python tools/build_data.py filtrado.osm.pbf data
+
+      - name: Guardar no repositório e publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then echo "Sem alterações nos dados"; exit 0; fi
+          git commit -q -m "Atualizar dados de Portugal (OpenStreetMap)"
+          git push
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "pedido de publicação falhou (a página atualiza no próximo envio)"
