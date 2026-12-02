@@ -17,9 +17,10 @@
     for (var i = 0; i < BANDS.length; i++) if (angle < BANDS[i].max) return BANDS[i];
     return BANDS[BANDS.length - 1];
   };
+  // o que se diz em voz alta para cada banda (mais natural do que o nome da banda)
+  var SPOKEN = ["Curva suave à {d}", "Curva à {d}", "Curva apertada à {d}", "Curva muito apertada à {d}, abranda", "Curva em cotovelo à {d}, abranda bem"];
   RC.curvePhrase = function (ev) {
-    var l = RC.curveBand(ev.angle).label;
-    return l.charAt(0).toUpperCase() + l.slice(1) + " à " + (ev.sign > 0 ? "direita" : "esquerda") + ".";
+    return SPOKEN[BANDS.indexOf(RC.curveBand(ev.angle))].replace("{d}", ev.sign > 0 ? "direita" : "esquerda");
   };
 
   /* ---------- Curvas ----------

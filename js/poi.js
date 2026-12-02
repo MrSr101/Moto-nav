@@ -207,6 +207,7 @@
   /* ---------- API usada pela interface ---------- */
   RC.poi = {
     categories: CATS,
+    index: loadIndex,
     // devolve a chave da categoria se o texto for só um nome de categoria ("bombas", "farmácia")
     categoryFor: function (q) {
       var n = RC.norm(q).trim();

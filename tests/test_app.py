@@ -78,6 +78,8 @@ def osrm_body(url):
         return [R_WIGGLY] if len(state["osrm"]) % 2 else [R_TOO_LONG]
     if state["mode"] == "loop":
         return [[R1, R2, R3][len(state["osrm"]) % 3]]
+    if state["mode"] == "dirt":
+        return [R_DIRT] if n_pts == 2 else [R_PAVED]
     if state["mode"] == "spiky":
         return [R_SPIKY]
     return [R1]
@@ -91,7 +93,28 @@ def row(x, y, t, name, brand=None):
 TILE = {"t": ["amenity=fuel", "amenity=pharmacy", "shop=supermarket"],
         "p": [row(2000, 2000, 0, "Repsol Longe"), row(80, 60, 0, "Galp Perto", "Galp"), row(0, 300, 1, "Farmácia Central"),
               row(300, 0, 2, "Lidl Vila", "Lidl"), row(500, 500, 0, "", )]}
-INDEX = {"tile": 0.25, "built": "2026-12-01", "total": 5, "radars": 2, "tiles": {TILE_KEY: 5}}
+# estrada de terra: x = 2000, de y = 1000 a y = 1800 (a rota R_DIRT passa por cima dela)
+R_DIRT = route(STRAIGHT, shift_x=2000)
+R_PAVED = route(STRAIGHT, shift_x=2700, speed=12.0)   # alternativa toda em alcatrão, mais lenta
+_a, _b = ll(2000, 1000), ll(2000, 1800)
+_ea = [round(_a[0] * 1e5), round(_a[1] * 1e5)]; _eb = [round(_b[0] * 1e5), round(_b[1] * 1e5)]
+UNPAVED_TILE = {"w": [[_ea[0], _ea[1], _eb[0] - _ea[0], _eb[1] - _ea[1]]]}
+INDEX = {"tile": 0.25, "built": "2026-12-01", "total": 5, "radars": 2, "tiles": {TILE_KEY: 5}, "unpaved": {TILE_KEY: 1}}
+
+import time as _time
+def weather_body(url):
+    lats = url.split("latitude=")[1].split("&")[0].split(",")
+    now = int(_time.time()) // 3600 * 3600
+    out = []
+    for i, _ in enumerate(lats):
+        last = i == len(lats) - 1
+        hours = [now + h * 3600 for h in range(72)]
+        out.append({"hourly": {"time": hours, "temperature_2m": [12 + i for _ in hours], "precipitation_probability": [80 if last else 10 for _ in hours],
+                               "precipitation": [1.2 if last else 0 for _ in hours], "weather_code": [61 if last else 1 for _ in hours],
+                               "wind_speed_10m": [15 for _ in hours], "wind_gusts_10m": [30 for _ in hours]},
+                    "daily": {"time": [now // 86400 * 86400 + d * 86400 for d in range(3)], "weather_code": [61, 3, 0], "temperature_2m_max": [17, 16, 18],
+                              "temperature_2m_min": [9, 8, 10], "precipitation_probability_max": [80, 20, 0], "wind_gusts_10m_max": [45, 30, 20]}})
+    return out if len(out) > 1 else out[0]
 RADAR_ON = ll(0, 450); RADAR_OFF = ll(3000, 3000)
 RADARS = {"r": [[round(RADAR_ON[0] * 1e5), round(RADAR_ON[1] * 1e5), 50], [round(RADAR_OFF[0] * 1e5), round(RADAR_OFF[1] * 1e5), 0]]}
 
@@ -104,6 +127,9 @@ def handle(rt):
     if "overpass" in url:
         state["overpass"] += 1
         return js({"elements": []})
+    if "api.open-meteo.com" in url:
+        state["weather"] = state.get("weather", 0) + 1
+        return js(weather_body(url))
     if "photon.komoot.io" in url:
         e = ll(-100, 2000)
         return js({"features": [{"geometry": {"coordinates": [e[1], e[0]]}, "properties": {"name": "Estádio Nacional", "city": "Oeiras", "countrycode": "PT"}},
@@ -119,6 +145,7 @@ def handle(rt):
         name = url.split("app.test/")[1].split("?")[0] or "index.html"
         if name == "data/index.json": return js(INDEX)
         if name == "data/radars.json": return js(RADARS)
+        if name == "data/unpaved/%s.json" % TILE_KEY: return js(UNPAVED_TILE)
         if name == "data/poi/%s.json" % TILE_KEY: return js(TILE)
         path = os.path.join(ROOT, name)
         if os.path.isfile(path):
@@ -213,12 +240,17 @@ with sync_playwright() as pw:
     check("com rota, só aparece o radar que está na rota", n_circles() == 1, n_circles())
 
     # ---------- andar pela rota: curvas e radar por voz ----------
+    page.wait_for_timeout(500)
+    start_spoken = page.evaluate("window.__spoken")
     page.evaluate("window.__spoken = []")
     drive(page, BASE)
     spoken = page.evaluate("window.__spoken")
     check("anuncia curva à direita", any("direita" in s for s in spoken), spoken)
     check("anuncia o gancho (em cotovelo à esquerda)", any("cotovelo à esquerda" in s for s in spoken), spoken)
-    check("avisa o radar da rota", any("radar" in s for s in spoken), spoken)
+    check("avisa o radar da rota", any("radar" in s.lower() for s in spoken), spoken)
+    check("diz o tempo pelo caminho e no destino", any("Tempo pelo caminho" in s and "máxima de 17" in s for s in start_spoken), start_spoken)
+    check("aviso de chuva (80%) no fim do caminho", any("80 por cento" in s for s in start_spoken), start_spoken)
+    check("ícone do tempo no ecrã", page.locator("#wx-chip").is_visible())
     check("anuncia a chegada", any("Chegaste" in s for s in spoken), spoken)
 
     # ---------- voltar com rota ativa: pede confirmação ----------
@@ -280,6 +312,38 @@ with sync_playwright() as pw:
     n = page.evaluate("RC.nav.coords().length")
     check("rota corrigida já não tem o desvio", n < len(R_SPIKY["geometry"]["coordinates"]) - 30, n)
     page.evaluate("RC.nav.clear()")
+
+    # ---------- estradas de terra ----------
+    state["mode"] = "dirt"
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(2000, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Teste terra')" % json.dumps(ll(2000, 3000)))
+    page.click('#surface-seg button[data-v="paved"]')
+    page.click("#btn-confirm-route"); page.wait_for_timeout(2500)
+    subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
+    check("só alcatrão: a primeira opção não tem terra", len(subs) == 2 and "terra" not in subs[0] and "terra" in subs[1], subs)
+    page.go_back(); page.wait_for_timeout(300)
+    page.evaluate("RC.ui.chooseDest(%s, 'Teste terra')" % json.dumps(ll(2000, 3000)))
+    page.click('#surface-seg button[data-v="any"]')
+    page.click("#btn-confirm-route"); page.wait_for_timeout(2500)
+    subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
+    check("aceito terra: a mais rápida (com terra) fica primeiro", bool(subs) and "de terra" in subs[0], subs)
+    page.locator("#route-choices-list .sheet-opt").first.click(); page.wait_for_timeout(500)
+    page.evaluate("window.__spoken = []")
+    drive(page, Path(2000, 0).straight(3000))
+    spoken = page.evaluate("window.__spoken")
+    check("avisa por voz antes da terra", any("de terra durante" in s for s in spoken), spoken)
+    page.screenshot(path=os.path.join(OUT, "terra.png"))
+    page.click("#wx-chip"); page.wait_for_timeout(400)
+    check("painel do tempo abre ao tocar no ícone", visible_open(page, "#weather-sheet") and page.locator(".wx-row").count() >= 2)
+    page.screenshot(path=os.path.join(OUT, "tempo.png"))
+    page.go_back(); page.wait_for_timeout(300)
+    page.evaluate("RC.nav.clear()")
+    page.click("#btn-settings"); page.wait_for_timeout(200)
+    page.evaluate("window.__spoken = []"); page.click("#btn-voice-test")
+    check("botão de ouvir exemplo da voz", any("curva apertada" in s for s in page.evaluate("window.__spoken")))
+    check("distâncias ditas como uma pessoa", page.evaluate("[RC.sayDist(1500), RC.sayDist(320), RC.sayDur(4500)]") == ["um quilómetro e meio", "300 metros", "uma hora e 15 minutos"],
+          page.evaluate("[RC.sayDist(1500), RC.sayDist(320), RC.sayDur(4500)]"))
+    page.go_back(); page.wait_for_timeout(300)
 
     # ---------- percurso circular: 3 direções ----------
     state["mode"] = "loop"

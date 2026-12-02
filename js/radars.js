@@ -67,7 +67,7 @@
             Math.abs(RC.angleDiff(st.lastGoodHeading, RC.bearingOf(latlng, [r.lat, r.lon]))) > 60) return;
         if (warned[r.id]) return;
         warned[r.id] = true;
-        RC.speak("Atenção, radar de velocidade a 200 metros" + (r.maxspeed ? ", limite de " + r.maxspeed + " quilómetros por hora" : "") + ".");
+        RC.speak("Radar daqui a 200 metros" + (r.maxspeed ? ", o limite é " + r.maxspeed : "") + ".", { urgent: true });
         RC.toast("📷 Radar a 200 m" + (r.maxspeed ? " · limite " + r.maxspeed + " km/h" : ""));
       } else if (d > 500) warned[r.id] = false;
     });

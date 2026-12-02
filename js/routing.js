@@ -66,11 +66,35 @@
       toll: estimateToll(raw), fixed: t.fixed, remaining: t.remaining
     };
   }
+  // junta os caminhos de vários pedidos e marca os troços de terra de cada um
   function collect(promises) {
     return Promise.all(promises.map(safe)).then(function (lists) {
       var out = [];
       lists.forEach(function (rs) { rs.forEach(function (r) { out.push(candidate(r)); }); });
-      return out;
+      return RC.surface.annotate(out);
+    });
+  }
+  // "Só alcatrão": cada km de terra conta como +10 min, para estas opções ficarem para trás
+  function cost(c) { return c.duration + (RC.surface.avoid() ? c.unpavedM / 1000 * 600 : 0); }
+  function pointAlong(coords, along) {
+    var cum = RC.cumDist(coords), k = 1;
+    while (k < cum.length - 1 && cum[k] < along) k++;
+    return { p: coords[k], brg: RC.bearingOf(coords[k - 1], coords[k]) };
+  }
+  /* Tenta fugir ao maior troço de terra: pontos de passagem para os dois lados dele,
+     a 0,6 e 1,5 km, e fica com os caminhos que têm menos terra sem demorar muito mais. */
+  function avoidDirt(points, best) {
+    if (!RC.surface.avoid() || !best.unpaved || !best.unpaved.length) return Promise.resolve([]);
+    var run = best.unpaved.slice().sort(function (a, b) { return b.len - a.len; })[0];
+    var at = pointAlong(best.coords, (run.from + run.to) / 2), jobs = [];
+    [0.6, 1.5].forEach(function (km) {
+      [90, -90].forEach(function (side) {
+        var via = RC.destPoint(at.p, km + run.len / 2000, at.brg + side);
+        jobs.push(osrmRoutes(points.slice(0, -1).concat([via, points[points.length - 1]])));
+      });
+    });
+    return collect(jobs).then(function (list) {
+      return list.filter(function (c) { return c.unpavedM < best.unpavedM - 50 && c.duration <= best.duration * 1.5 && !c.remaining.length; });
     });
   }
   // tira caminhos praticamente iguais (mais de 80% do percurso em comum)
@@ -101,17 +125,20 @@
     var straight = RC.haversine(origin, dest) / 1000;
     return collect([osrmRoutes([origin, dest], "&alternatives=3")]).then(function (base) {
       if (!base.length) return [];
-      base.sort(function (a, b) { return a.duration - b.duration; });
-      var list = distinct(base, 3);
-      if (list.length >= 3 || straight < 2) return label(list, "fast");
-      // poucas alternativas: tenta caminhos pelos lados
-      var off = clamp(straight * 0.12, 0.8, 10);
-      var vias = viaPoints(origin, dest, [0.5], [off]);
-      return collect(vias.map(function (v) { return osrmRoutes([origin, v, dest]); })).then(function (extra) {
-        var limit = list[0].duration * 1.35;
-        extra = extra.filter(function (c) { return c.duration <= limit && !c.fixed && !c.remaining.length; });
-        extra.sort(function (a, b) { return a.duration - b.duration; });
-        return label(distinct(list.concat(extra), 3), "fast");
+      base.sort(function (a, b) { return cost(a) - cost(b); });
+      // se a melhor tem terra, procura à volta
+      return avoidDirt([origin, dest], base[0]).then(function (clean) {
+        var pool = base.concat(clean).sort(function (a, b) { return cost(a) - cost(b); });
+        var list = distinct(pool, 3);
+        if (list.length >= 3 || straight < 2) return label(list, "fast");
+        // poucas alternativas: tenta caminhos pelos lados
+        var off = clamp(straight * 0.12, 0.8, 10);
+        var vias = viaPoints(origin, dest, [0.5], [off]);
+        return collect(vias.map(function (v) { return osrmRoutes([origin, v, dest]); })).then(function (extra) {
+          var limit = list[0].duration * 1.35;
+          extra = extra.filter(function (c) { return c.duration <= limit && !c.fixed && !c.remaining.length; });
+          return label(distinct(list.concat(extra).sort(function (a, b) { return cost(a) - cost(b); }), 3), "fast");
+        });
       });
     });
   }
@@ -144,8 +171,19 @@
         return tight ? (!c.fixed && !c.remaining.length) : !c.remaining.length;
       });
       if (!ok.length) ok = all.slice().sort(function (a, b) { return a.distance - b.distance; }).slice(0, 1);
-      ok.sort(function (a, b) { return b.meta.curveScore - a.meta.curveScore; });
-      return label(distinct(ok, 3), tight ? "curvy_tight" : "curvy", shortest);
+      // "Só alcatrão": se houver caminhos sem terra, ficam só esses
+      var clean = ok.filter(function (c) { return c.unpavedM < 100; });
+      if (RC.surface.avoid() && !clean.length) ok.sort(function (a, b) { return a.unpavedM - b.unpavedM; }); // todos têm terra: menos terra primeiro
+      else {
+        if (RC.surface.avoid()) ok = clean;
+        ok.sort(function (a, b) { return b.meta.curveScore - a.meta.curveScore; });
+      }
+      var list = distinct(ok, 3);
+      return avoidDirt([origin, dest], list[0]).then(function (extra) {
+        extra = extra.filter(function (c) { return c.distance <= maxDist; });
+        if (extra.length) { extra.sort(function (a, b) { return a.unpavedM - b.unpavedM; }); list = distinct([extra[0]].concat(list), 3); }
+        return label(list, tight ? "curvy_tight" : "curvy", shortest);
+      });
     });
   }
 
@@ -167,16 +205,22 @@
           return one(dir, km / ratio, 1).then(function (c2) { return c2 || withDir(candidate(rs[0]), dir); });
         }
         return withDir(candidate(rs[0]), dir);
-      });
+      }).then(function (c) { return c ? RC.surface.annotate([c]).then(function (l) { return l[0]; }) : null; });
     }
     function withDir(c, dir) { c.dir = dir; return c; }
-    return Promise.all([0, 120, 240].map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (res) {
-      var ok = distinct(res.filter(Boolean), 3);
+    function finish(res) {
+      var ok = distinct(res.filter(Boolean).sort(function (a, b) { return (RC.surface.avoid() ? a.unpavedM - b.unpavedM : 0); }), 3);
       ok.forEach(function (c) {
         c.title = "Para " + dirName(c.dir);
-        c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta);
+        c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta) + RC.surface.text(c.unpavedM);
       });
       return ok;
+    }
+    return Promise.all([0, 120, 240].map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (res) {
+      var clean = res.filter(function (c) { return c && c.unpavedM < 100; });
+      if (!RC.surface.avoid() || clean.length >= 3) return finish(res);
+      // alguns têm terra: experimenta mais três direções e fica com os que têm menos
+      return Promise.all([60, 180, 300].map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (more) { return finish(res.concat(more)); });
     });
   }
 
@@ -191,7 +235,7 @@
         var extraKm = (c.distance - shortest) / 1000;
         c.title = (i === 0 ? "Mais curvas" : "Opção " + (i + 1)) + (extraKm >= 0.1 ? " · +" + extraKm.toFixed(1).replace(".", ",") + " km" : " · a mais curta");
       }
-      c.subtitle = parts.join(" · ") + RC.tollText(c.toll);
+      c.subtitle = parts.join(" · ") + RC.tollText(c.toll) + RC.surface.text(c.unpavedM);
     });
     return list;
   }
@@ -220,7 +264,7 @@
   };
   // recálculo em viagem: um só caminho, sem perguntas
   RC.quickRoute = function (points) {
-    return osrmRoutes(points).then(function (rs) { return rs.length ? candidate(rs[0]) : null; });
+    return osrmRoutes(points).then(function (rs) { return rs.length ? RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; }) : null; });
   };
 
   function failed(msg) {

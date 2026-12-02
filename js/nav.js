@@ -36,6 +36,11 @@
       layers.push(L.polyline(part, { color: color[i], weight: 5.5, opacity: 0.95, lineCap: "round", lineJoin: "round", interactive: false }).addTo(RC.map));
       i = j + 1;
     }
+    // troços de terra: tracejado castanho por cima
+    (R.c.unpaved || []).forEach(function (run) {
+      var part = coords.filter(function (p, k) { return R.meta.cum[k] >= run.from - 5 && R.meta.cum[k] <= run.to + 5; });
+      if (part.length > 1) layers.push(L.polyline(part, { color: "#8B5A2B", weight: 7, opacity: 0.95, dashArray: "10 8", lineCap: "butt", interactive: false }).addTo(RC.map));
+    });
     passedLayer = L.polyline([], { color: "#6B7378", weight: 10, opacity: 0.92, lineCap: "round", interactive: false }).addTo(RC.map);
     layers.push(passedLayer);
     if (silent) return; // recálculo em viagem: não afasta o mapa
@@ -48,22 +53,27 @@
     RC.clearPreview();
     R = {
       c: c, target: target, coords: c.coords, meta: c.meta, info: { distance: c.distance, duration: c.duration },
-      announced: {}, spikes: c.remaining || [], spikeWarned: {}, passedIdx: 0, lastIdx: 0,
+      announced: {}, spikes: c.remaining || [], spikeWarned: {}, dirt: c.unpaved || [], dirtWarned: {}, passedIdx: 0, lastIdx: 0,
       arrived: false, offStrikes: 0, rerouting: false
     };
     draw(silent);
-    setChip(target.label, RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + RC.tollText(c.toll));
+    setChip(target.label, RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + RC.tollText(c.toll) + RC.surface.text(c.unpavedM || 0));
     if (RC.radars) RC.radars.setRoute(c.coords);
     if (RC.state.lastLatLng) hud(project(RC.state.lastLatLng).along);
-    if (silent) { RC.speak("Rota recalculada."); return; }
-    var msg = (intro ? intro + " " : "") + (target.mode === "loop" ? "Percurso circular de " : "Rota calculada. ") +
-      RC.fmtDist(c.distance) + ", tempo estimado " + RC.fmtDur(c.duration) + ".";
+    if (silent) { RC.speak("Pronto, rota recalculada."); return; }
+    var msg = (intro ? intro + " " : "") + (target.mode === "loop" ? "Percurso circular de " : "Vamos lá. São ") +
+      RC.sayDist(c.distance) + ", mais ou menos " + RC.sayDur(c.duration) + ".";
     if (c.fixed) msg += c.fixed === 1 ? " Corrigi um troço de ida e volta." : " Corrigi " + c.fixed + " troços de ida e volta.";
-    if (R.spikes.length) msg += " Atenção, há um sítio em que a rota volta para trás. Aviso quando lá chegares.";
+    if (R.spikes.length) msg += " Há um sítio em que a rota volta para trás. Aviso-te quando lá chegares.";
+    if (c.unpavedM >= 50) msg += RC.surface.avoid()
+      ? " Não deu para evitar " + RC.sayDist(c.unpavedM) + " de estrada de terra. Aviso-te antes."
+      : " Tem " + RC.sayDist(c.unpavedM) + " de estrada de terra.";
     if (c.toll && c.toll.km >= 0.3) msg += RC.settings.tollPref === "with"
-      ? " Portagem estimada de cerca de " + c.toll.amount.toFixed(2).replace(".", " vírgula ") + " euros."
-      : " Atenção, não foi possível evitar todas as portagens.";
+      ? " A portagem deve rondar os " + c.toll.amount.toFixed(2).replace(".", ",") + " euros."
+      : " Não deu para evitar todas as portagens.";
     RC.speak(msg);
+    // meteorologia ao longo do caminho, dita a seguir ao resumo da rota
+    RC.weather.forRoute(R.coords, R.meta.cum, R.meta.total, c.duration, target.label, target.mode === "loop", true);
   }
 
   function clear() {
@@ -71,6 +81,7 @@
     R = null;
     RC.clearPreview();
     if (RC.radars) RC.radars.setRoute(null);
+    RC.weather.clear();
     setChip("Para onde vamos?", "");
     resetStatus();
     RC.recenter();
@@ -125,7 +136,8 @@
         if (!c) return null;
         var coords = c.coords.concat(rest.slice(1));
         var meta = RC.analyseCurves(coords, c.raw);
-        return { coords: coords, meta: meta, distance: c.distance + restLen, duration: c.duration + restDur, toll: c.toll, fixed: 0, remaining: [] };
+        return RC.surface.annotate([{ coords: coords, meta: meta, distance: c.distance + restLen, duration: c.duration + restDur, toll: c.toll, fixed: 0, remaining: [] }])
+          .then(function (l) { return l[0]; });
       });
     }
     job.then(function (c) {
@@ -142,7 +154,7 @@
 
     if (!R.arrived && R.meta.total - along < 35 && p.d < 50) {
       R.arrived = true;
-      RC.speak(R.target.mode === "loop" ? "Percurso concluído." : "Chegaste ao destino.");
+      RC.speak(R.target.mode === "loop" ? "Percurso concluído. Boa volta!" : "Chegaste ao destino.");
       RC.toast("🏁 Chegaste");
     }
     if (!R.arrived && !R.rerouting && p.d > 60 && st.lastAccuracy < 50) {
@@ -156,7 +168,14 @@
       var ahead = s.from - along;
       if (!R.spikeWarned[i] && ahead > -20 && ahead < warnDist) {
         R.spikeWarned[i] = true; spoken = true;
-        RC.speak("Atenção, " + (ahead > 40 ? "daqui a " + Math.round(ahead / 10) * 10 + " metros " : "aqui ") + "a rota volta para trás pelo mesmo caminho.");
+        RC.speak((ahead > 40 ? "Daqui a " + RC.sayDist(Math.round(ahead / 10) * 10) + ", a" : "Aqui, a") + " rota volta para trás pelo mesmo caminho.", { urgent: true });
+      }
+    });
+    R.dirt.forEach(function (d, i) {
+      var ahead = d.from - along;
+      if (!spoken && !R.dirtWarned[i] && ahead > -20 && ahead < Math.max(300, warnDist)) {
+        R.dirtWarned[i] = true; spoken = true;
+        RC.speak((ahead > 60 ? "Daqui a " + RC.sayDist(Math.round(ahead / 50) * 50) + ", a" : "A") + " estrada passa a ser de terra durante " + RC.sayDist(d.len) + ". Vai com calma.", { urgent: true });
       }
     });
     var ev = R.meta.events;
@@ -169,9 +188,9 @@
       if (RC.curveBand(ev[i].angle) === RC.CURVE_BANDS[0]) continue;
       var phrase = RC.curvePhrase(ev[i]), nx = ev[i + 1];
       if (nx && nx.distAlong - ev[i].distAlong < 120 && RC.curveBand(nx.angle) !== RC.CURVE_BANDS[0]) {
-        phrase += " Depois, " + RC.curvePhrase(nx).toLowerCase(); R.announced[i + 1] = true;
+        phrase += ", e logo a seguir, " + RC.curvePhrase(nx).toLowerCase(); R.announced[i + 1] = true;
       }
-      RC.speak(phrase);
+      RC.speak(phrase + ".", { urgent: true });
       break; // um aviso de cada vez
     }
     if (passedLayer && p.idx > R.passedIdx) { R.passedIdx = p.idx; passedLayer.setLatLngs(R.coords.slice(0, p.idx + 1)); }

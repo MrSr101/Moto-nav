@@ -52,6 +52,8 @@
     <line id="lean-needle" x1="36" y1="38" x2="36" y2="10" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
   </svg>
 </div>
+<button class="chip wx-chip" id="wx-chip" aria-label="Meteorologia da rota"></button>
+
 <div class="lean-perm chip" id="lean-perm">
   Ativar sensor de inclinação do telemóvel?
   <button id="btn-lean-enable">Ativar</button>
@@ -112,7 +114,11 @@
     <span>Portagens</span>
     <div class="seg mini" id="toll-seg"><button data-v="with">Com</button><button data-v="without">Sem</button></div>
   </div>
-  <div class="note">"Sem portagens" exclui todas as vias pagas. "Com portagens" pode usá-las e mostra uma estimativa do valor.</div>
+  <div class="sheet-row">
+    <span>Piso</span>
+    <div class="seg mini" id="surface-seg"><button data-v="paved">Só alcatrão</button><button data-v="any">Aceito terra</button></div>
+  </div>
+  <div class="note">"Só alcatrão" foge às estradas de terra e gravilha. Se não houver outro caminho, a app avisa antes de lá chegares e marca o troço a castanho.</div>
   <button class="btn-primary" id="btn-confirm-route">Calcular rota</button>
 </div>
 
@@ -123,6 +129,16 @@
   <h3>Escolhe a rota</h3>
   <div class="sheet-options" id="route-choices-list"></div>
   <div class="note">Toca numa opção ou numa das linhas coloridas no mapa. Toca noutro sítio do mapa para cancelar.</div>
+</div>
+
+<!-- Meteorologia -->
+<div class="sheet-scrim" id="weather-sheet-scrim"></div>
+<div class="sheet" id="weather-sheet">
+  <div class="sheet-handle"></div>
+  <h3>Tempo na rota</h3>
+  <div id="wx-body"></div>
+  <button class="btn-secondary" id="btn-wx-say" style="margin-top:12px">🔊 Ouvir resumo</button>
+  <div class="note mt">Previsão Open-Meteo à hora a que vais passar em cada sítio.</div>
 </div>
 
 <!-- Percurso circular -->
@@ -170,7 +186,8 @@
     <label class="field-label">Assistente de voz</label>
     <div class="seg" id="voice-seg"><button data-v="on">Ligado</button><button data-v="off">Desligado</button></div>
     <select id="voice-select" class="select"><option value="auto">Automático (melhor disponível)</option></select>
-    <div class="note mt">A qualidade da voz depende do telemóvel. No Android, as vozes "Google" do Chrome costumam ser as mais naturais.</div>
+    <button class="btn-secondary" id="btn-voice-test" style="margin-top:10px">🔊 Ouvir exemplo</button>
+    <div class="note mt">A app usa as vozes instaladas no telemóvel. Para a voz mais humana no Android: Definições → procura "Texto para voz" → Motor Google → ⚙ → Instalar dados de voz → Português (Portugal) → escolhe a voz e descarrega a de "alta qualidade". Depois escolhe-a aqui na lista.</div>
   </div>
 
   <div class="field-group">
@@ -237,12 +254,14 @@
 <script src="js/voice.js"></script>
 <script src="js/map.js"></script>
 <script src="js/curves.js"></script>
+<script src="js/surface.js"></script>
 <script src="js/routing.js"></script>
 <script src="js/nav.js"></script>
 <script src="js/radars.js"></script>
 <script src="js/poi.js"></script>
 <script src="js/favorites.js"></script>
 <script src="js/lean.js"></script>
+<script src="js/weather.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
 </body>

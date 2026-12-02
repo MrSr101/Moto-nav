@@ -173,3 +173,18 @@
 /* categorias todas visíveis (sem deslizar), para ser um só toque */
 #poi-chips { flex-wrap: wrap; overflow: visible; }
 #poi-chips button { padding: 10px 14px; min-height: 44px; font-size: 13.5px; }
+
+/* meteorologia */
+.wx-chip { position: absolute; z-index: 15; right: 14px; top: 80px; display: none; align-items: baseline; gap: 4px; padding: 8px 12px; font-family: inherit; font-size: 18px; color: var(--text); pointer-events: auto; }
+.wx-chip.show { display: flex; }
+.wx-chip b { font-size: 16px; }
+.wx-chip small { font-size: 12px; color: var(--muted); }
+.wx-pin { display: flex; align-items: center; gap: 2px; justify-content: center; height: 26px; padding: 0 7px; border-radius: 13px; background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--line); box-shadow: 0 2px 6px rgba(0,0,0,.35); font-size: 14px; white-space: nowrap; color: var(--text); }
+.wx-pin b { font-size: 12px; }
+.wx-day { display: flex; gap: 12px; align-items: center; font-size: 13px; line-height: 1.45; padding: 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); margin-bottom: 10px; }
+.wx-big { font-size: 30px; }
+.wx-day { font-size: 13px; }
+.wx-rows { max-height: 38vh; overflow-y: auto; }
+.wx-row { display: grid; grid-template-columns: 52px 1fr 62px 58px 48px; gap: 6px; align-items: center; font-size: 13px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.wx-wet { color: var(--warn); font-weight: 600; }
+@media (max-height: 500px) { .wx-chip { top: 64px; } }

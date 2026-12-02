@@ -59,6 +59,7 @@
     RC.favorites.init();
     RC.radars.init();
     RC.lean.init();
+    RC.weather.init();
 
     if (!window.isSecureContext) RC.showErr("Esta página não está em HTTPS — a localização e os sensores não vão funcionar.");
     if ("geolocation" in navigator) navigator.geolocation.watchPosition(onPosition, onPositionError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });

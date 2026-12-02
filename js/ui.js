@@ -10,7 +10,8 @@
     "search-overlay": null,
     "route-sheet": "route-sheet-scrim",
     "loop-sheet": "loop-sheet-scrim",
-    "route-choices-sheet": "route-choices-scrim"
+    "route-choices-sheet": "route-choices-scrim",
+    "weather-sheet": "weather-sheet-scrim"
   };
   function isOpen(id) { return $(id).classList.contains("open"); }
   function openPanel(id) {
@@ -157,6 +158,7 @@
       b.addEventListener("click", function () { chosenMode = b.dataset.mode; applyModeButtons(); });
     });
     seg("toll-seg", function (v) { return v === S.tollPref; }, function (v) { S.tollPref = v; });
+    seg("surface-seg", function (v) { return v === (S.surface || "paved"); }, function (v) { S.surface = v; });
     $("btn-confirm-route").addEventListener("click", function () {
       if (!pending) return;
       if (!RC.state.lastLatLng) { RC.toast("Ainda não tenho a tua posição por GPS — espera uns segundos."); return; }
