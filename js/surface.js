@@ -5,9 +5,10 @@
 "use strict";
 (function (RC) {
   var cache = {}, order = [];
-  var CELL = 20 / 111320; // células de ~20 m
+  var CELL = 50 / 111320; // células de ~50 m com os troços de estrada que lá passam
 
-  // descarrega uma zona e transforma cada estrada em pontos a cada ~10 m, numa grelha
+  /* descarrega uma zona e guarda cada troço de estrada nas células de ~50 m por onde passa
+     (guardar troços e não pontos poupa muita memória: só os caminhos de terra são >200 000 km) */
   function loadTile(key, kind) {
     kind = kind || "unpaved";
     var ck = kind + "/" + key;
@@ -17,10 +18,13 @@
       (d.w || []).forEach(function (enc) {
         var pts = [[enc[0] / 1e5, enc[1] / 1e5]], la = enc[0], lo = enc[1];
         for (var i = 2; i + 1 < enc.length; i += 2) { la += enc[i]; lo += enc[i + 1]; pts.push([la / 1e5, lo / 1e5]); }
-        RC.resample(pts, 10).forEach(function (q) {
-          var k = Math.floor(q[0] / CELL) + ":" + Math.floor(q[1] / CELL);
-          (grid[k] || (grid[k] = [])).push(q);
-        });
+        for (var j = 1; j < pts.length; j++) {
+          var a = pts[j - 1], b = pts[j], seg = [a, b], n = Math.max(1, Math.ceil(RC.fastDist(a, b) / 40)), seen = {};
+          for (var t = 0; t <= n; t++) {
+            var k = Math.floor((a[0] + (b[0] - a[0]) * t / n) / CELL) + ":" + Math.floor((a[1] + (b[1] - a[1]) * t / n) / CELL);
+            if (!seen[k]) { seen[k] = 1; (grid[k] || (grid[k] = [])).push(seg); }
+          }
+        }
       });
       return grid;
     }).catch(function () { delete cache[ck]; return {}; });
@@ -33,7 +37,7 @@
     var cy = Math.floor(q[0] / CELL), cx = Math.floor(q[1] / CELL);
     for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
       var list = grid[(cy + dy) + ":" + (cx + dx)];
-      if (list) for (var i = 0; i < list.length; i++) if (RC.fastDist(q, list[i]) < 9) return true;
+      if (list) for (var i = 0; i < list.length; i++) if (RC.segNear(q, list[i][0], list[i][1]).d < 9) return true;
     }
     return false;
   }
@@ -92,12 +96,12 @@
       if (!idx.unpaved[k]) return null;
       return loadTile(k).then(function (grid) {
         // percorre só as células que têm terra (muito mais rápido do que varrer o raio todo)
-        var best = null, bd = radiusM, cy = p[0] / CELL, cx = p[1] / CELL, lim = radiusM / 20 + 2;
+        var best = null, bd = radiusM, cy = p[0] / CELL, cx = p[1] / CELL, lim = radiusM / 50 + 2;
         Object.keys(grid).forEach(function (key) {
           var ij = key.split(":");
           if (Math.abs(+ij[0] - cy) > lim || Math.abs(+ij[1] - cx) > lim * 1.4) return;
           var list = grid[key];
-          for (var i = 0; i < list.length; i++) { var d = RC.fastDist(p, list[i]); if (d < bd) { bd = d; best = list[i]; } }
+          for (var i = 0; i < list.length; i++) { var r = RC.segNear(p, list[i][0], list[i][1]); if (r.d < bd) { bd = r.d; best = r.p; } }
         });
         return best;
       });

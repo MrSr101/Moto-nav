@@ -114,6 +114,13 @@ window.RC = window.RC || {};
       }
     };
   };
+  // distância (m) do ponto p ao segmento a–b, e o ponto mais próximo no segmento
+  RC.segNear = function (p, a, b) {
+    var c = Math.cos(toRad(p[0])), ax = (a[1] - p[1]) * c, ay = a[0] - p[0], bx = (b[1] - p[1]) * c, by = b[0] - p[0];
+    var dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+    var x = ax + dx * t, y = ay + dy * t;
+    return { d: Math.sqrt(x * x + y * y) * 111320, p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] };
+  };
   // fração da linha A que coincide (a menos de 40 m) com a linha B — para saber se duas rotas são "a mesma"
   RC.overlap = function (coordsA, coordsB) {
     var a = RC.resample(coordsA, 40), grid = RC.SpatialGrid(RC.resample(coordsB, 20), 45), hit = 0;
