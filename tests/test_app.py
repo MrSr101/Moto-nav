@@ -107,7 +107,7 @@ R_PAVED = route(STRAIGHT, shift_x=2700, speed=12.0)   # alternativa toda em alca
 _a, _b = ll(2000, 1000), ll(2000, 1800)
 _ea = [round(_a[0] * 1e5), round(_a[1] * 1e5)]; _eb = [round(_b[0] * 1e5), round(_b[1] * 1e5)]
 UNPAVED_TILE = {"w": [[_ea[0], _ea[1], _eb[0] - _ea[0], _eb[1] - _ea[1]]]}
-INDEX = {"tile": 0.25, "built": "2026-12-01", "total": 5, "radars": 2, "tiles": {TILE_KEY: 5}, "unpaved": {TILE_KEY: 1}, "curvy": {TILE_KEY: 1}}
+INDEX = {"tile": 0.25, "built": "2026-12-01", "total": 5, "radars": 2, "tiles": {TILE_KEY: 5}, "unpaved": {TILE_KEY: 1}, "curvy": {TILE_KEY: 1}, "speed": {TILE_KEY: 1}}
 _c0 = ll(1000, -1000); _cpts = [ll(1000 + 30 * math.sin(i / 3.0), -1000 + i * 20) for i in range(60)]
 _enc = [3, round(_cpts[0][0] * 1e5), round(_cpts[0][1] * 1e5)]
 for _a, _b in zip(_cpts, _cpts[1:]):
@@ -140,7 +140,12 @@ def weather_body(url):
                               "temperature_2m_min": [9, 8, 10], "precipitation_probability_max": [80, 20, 0], "wind_gusts_10m_max": [45, 30, 20]}})
     return out if len(out) > 1 else out[0]
 RADAR_ON = ll(0, 450); RADAR_OFF = ll(3000, 3000)
-RADARS = {"r": [[round(RADAR_ON[0] * 1e5), round(RADAR_ON[1] * 1e5), 50], [round(RADAR_OFF[0] * 1e5), round(RADAR_OFF[1] * 1e5), 0]]}
+_sa, _sb = ll(5000, 1000), ll(5000, 3000)
+RADARS = {"r": [[round(RADAR_ON[0] * 1e5), round(RADAR_ON[1] * 1e5), 50, 0], [round(RADAR_OFF[0] * 1e5), round(RADAR_OFF[1] * 1e5), 0, 0]],
+          "s": [[round(_sa[0] * 1e5), round(_sa[1] * 1e5), round(_sb[0] * 1e5), round(_sb[1] * 1e5), 100]]}
+# limite: estrada em x = 5000, de y = -1000 a 3000: 90 no sentido norte, 50 no sentido sul
+_la, _lb = ll(5000, 0), ll(5000, 4000)
+SPEED_TILE = {"w": [[90, 50, round(_la[0] * 1e5), round(_la[1] * 1e5), round(_lb[0] * 1e5) - round(_la[0] * 1e5), round(_lb[1] * 1e5) - round(_la[1] * 1e5)]]}
 
 def handle(rt):
     url = rt.request.url
@@ -194,6 +199,7 @@ def handle(rt):
         if name == "data/radars.json": return js(RADARS)
         if name == "data/unpaved/%s.json" % TILE_KEY: return js(UNPAVED_TILE)
         if name == "data/curvy/%s.json" % TILE_KEY: return js(CURVY_TILE)
+        if name == "data/speed/%s.json" % TILE_KEY: return js(SPEED_TILE)
         if name == "data/poi/%s.json" % TILE_KEY: return js(TILE)
         path = os.path.join(ROOT, name)
         if os.path.isfile(path):
@@ -296,6 +302,8 @@ with sync_playwright() as pw:
     check("anuncia curva à direita", any("direita" in s for s in spoken), spoken)
     check("anuncia o gancho (em cotovelo à esquerda)", any("cotovelo à esquerda" in s for s in spoken), spoken)
     check("avisa o radar da rota", any("radar" in s.lower() for s in spoken), spoken)
+    rs = [t for t in spoken if t.startswith("Radar a")]
+    check("radar avisado à distância e outra vez perto", len(rs) == 2 and "limite 50" in rs[0], rs)
     check("diz o tempo pelo caminho e no destino", any("Tempo pelo caminho" in s and "máxima de 17" in s for s in start_spoken), start_spoken)
     check("aviso de chuva (80%) no fim do caminho", any("80 por cento" in s for s in start_spoken), start_spoken)
     check("ícone do tempo no ecrã", page.locator("#wx-chip").is_visible())
@@ -613,6 +621,27 @@ with sync_playwright() as pw:
     n = page.evaluate("(c) => RC.offline.routeTiles(c, 16).length", [[p[1], p[0]] for p in R1["geometry"]["coordinates"]])
     check("guardar mapa da rota: número razoável de quadrados", 30 < n < 600, n)
     check("endereço de quadrado bem formado", page.evaluate("RC.tileUrl(15, 15500, 12400)").count("/15/") == 1)
+
+    # ---------- limite de velocidade e controlo de velocidade média ----------
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("window.__spoken = []")
+    drive(page, Path(5000, 300).straight(600, step=20), every=1, speed=120 / 3.6)
+    page.wait_for_timeout(400)
+    page.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: %f, heading: 0}})" % (ll(5000, 910)[0], ll(5000, 910)[1], 120 / 3.6))
+    page.wait_for_timeout(300)
+    check("mostra o limite da estrada (90)", page.locator("#limit-sign").inner_text() == "90", page.locator("#limit-sign").inner_text())
+    check("acima do limite: km/h a vermelho", "over" in (page.get_attribute("#speed-val", "class") or ""))
+    page.screenshot(path=os.path.join(OUT, "limite.png"))
+    drive(page, Path(5000, 900).straight(2300, step=20), every=1, speed=120 / 3.6)
+    sp = page.evaluate("window.__spoken")
+    check("avisa o controlo de velocidade média antes", any(t.startswith("Controlo de velocidade média a") for t in sp), sp)
+    check("diz o início e a média final", any(t.startswith("Início do controlo") for t in sp) and any("A tua média foi de" in t for t in sp), sp)
+    page.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: %f, heading: 180}})" % (ll(5000, 2500)[0], ll(5000, 2500)[1], 40 / 3.6))
+    page.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: %f, heading: 180}})" % (ll(5000, 2480)[0], ll(5000, 2480)[1], 40 / 3.6))
+    page.wait_for_timeout(300)
+    check("no sentido contrário usa o outro limite (50) e não fica vermelho a 40", page.locator("#limit-sign").inner_text() == "50" and "over" not in (page.get_attribute("#speed-val", "class") or ""))
+    page.click("#btn-settings"); page.click('#limit-seg button[data-v="off"]'); page.go_back(); page.wait_for_timeout(200)
+    check("esconder o limite nas Definições", not page.locator("#limit-sign").is_visible())
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

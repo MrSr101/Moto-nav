@@ -16,7 +16,8 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 | `js/surface.js` | estradas de terra: compara a rota com `data/unpaved/` (troços ≥ 50 m); `settings.surface` = "paved" evita-as |
 | `js/routing.js` | OSRM (fila de 2 pedidos), portagens (classe `toll`), modos fast / curvy_tight / curvy / loop (estilos fast, curvy, dirt), folha de escolha de rotas |
 | `js/nav.js` | rota ativa: desenho, projeção, avisos por voz, recálculo (fast → destino; outros → volta a juntar-se à rota) |
-| `js/radars.js` | radares de `data/radars.json` (reserva: Overpass); no mapa só os da rota, ou todos se `radarShow = "all"` |
+| `js/radars.js` | radares de `data/radars.json` (reserva: Overpass); no mapa só os da rota, ou todos se `radarShow = "all"`; voz à distância `radarWarn` e a 100 m; controlos de velocidade média (`s` no JSON) com média em tempo real |
+| `js/speedlimit.js` | limite da estrada (`data/speed/`, sentido pelo rumo), sinal ao lado da velocidade e km/h a vermelho; SEM voz (o David não quer) |
 | `js/poi.js` | pesquisa: base local `data/poi/` por zonas de 0,25°, categorias, sinónimos, Photon + Nominatim; Overpass só de reserva |
 | `js/favorites.js` | favoritos |
 | `js/lean.js` | inclinómetro: sen θ = v·ω/g (giroscópio projetado na gravidade aparente); reserva pelo rumo do GPS |
@@ -39,7 +40,9 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 cada mês, ou quando o gerador muda, ou à mão no separador Actions. Formato de cada zona:
 `{"t": [tipos], "p": [[latE5, lonE5, índiceTipo, nome, marca?]]}`. Estradas de terra em `data/unpaved/<zona>.json`:
 `{"w": [[lat0E5, lon0E5, dlat, dlon, ...]]}`. Estradas sinuosas em `data/curvy/<zona>.json`:
-`{"r": [[nível, lat0E5, lon0E5, dlat, dlon, ...]]}` (método "curvature": peso pelo raio, janela de 2 km). Não editar `data/` à mão.
+`{"r": [[nível, lat0E5, lon0E5, dlat, dlon, ...]]}` (método "curvature": peso pelo raio, janela de 2 km).
+Limites em `data/speed/<zona>.json`: `{"w": [[limite_frente, limite_trás, lat0E5, lon0E5, dlat, dlon, ...]]}`.
+Radares: `{"r": [[latE5, lonE5, limite, tipo 0/1 média]], "s": [[início lat, lon, fim lat, lon, limite]]}`. Não editar `data/` à mão.
 
 ## Ecrã
 O David não quer o ecrã cheio: funções novas vão para o menu ☰ Viagem (`trip-sheet`) ou para as Definições,

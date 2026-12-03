@@ -26,6 +26,7 @@
     if (RC.nav.active()) RC.nav.onPosition(latlng);
     else { var t = RC.$("status-text"); if (t) t.innerHTML = "<b>GPS ativo</b> · precisão ±" + Math.round(c.accuracy) + " m"; }
     RC.radars.check(latlng);
+    RC.speedLimit.onPosition(latlng, st.lastSpeedKmh, st.lastGoodHeading);
     RC.fuel.onPosition(latlng, st.lastSpeedKmh, st.lastAccuracy);
     RC.trips.onPosition(latlng, st.lastSpeedKmh, st.lastAccuracy);
     RC.crash.onSpeed(st.lastSpeedKmh);

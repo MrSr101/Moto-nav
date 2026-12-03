@@ -9,6 +9,7 @@ Saída (pasta data/):
   data/radars.json         -> radares de velocidade
   data/unpaved/<lat>_<lon>.json -> estradas de terra/gravilha por onde o OSRM (carro) pode mandar a rota
   data/curvy/<lat>_<lon>.json   -> troços de estrada com muitas curvas (nível 1 a 3), para a camada "Estradas com curvas"
+  data/speed/<lat>_<lon>.json   -> limites de velocidade por estrada (para pôr os km/h a vermelho quando passas)
 
 Formato de cada zona:  {"t": ["amenity=fuel", ...], "p": [[latE5, lonE5, tipo, "nome", "marca"], ...]}
   latE5/lonE5 = coordenadas x 100000 (inteiros, para poupar espaço); "marca" só aparece se for útil.
@@ -213,6 +214,27 @@ def chain_roads(roads):
     return chains
 
 
+# Limites de velocidade
+SPEED_CLASSES = CURVY_CLASSES | {"motorway", "motorway_link", "trunk_link", "primary_link", "secondary_link",
+                                 "tertiary_link", "residential", "living_street", "service", "road"}
+ZONE_SPEEDS = {"PT:urban": 50, "PT:rural": 90, "PT:motorway": 120, "PT:trunk": 100, "PT:living_street": 20}
+
+
+def parse_speed(v):
+    if not v:
+        return None
+    v = v.split(";")[0].strip()
+    if v in ZONE_SPEEDS:
+        return ZONE_SPEEDS[v]
+    num = "".join(ch for ch in v if ch.isdigit())
+    if not num:
+        return None
+    n = int(num)
+    if "mph" in v:
+        n = round(n * 1.609)
+    return n if 5 <= n <= 150 else None
+
+
 KEYS = ("amenity", "shop", "tourism", "leisure", "craft", "historic", "natural")
 NATURAL_OK = {"peak", "beach", "waterfall"}
 LEISURE_OK = {"stadium", "sports_centre", "park", "golf_course", "marina", "water_park", "fitness_centre",
@@ -242,11 +264,14 @@ class Collector(osmium.SimpleHandler):
         self.radars = []    # (lat, lon, limite)
         self.unpaved = []   # [(lat, lon), ...] por estrada
         self.roads = []     # (ids dos nós, pontos, nome/ref) das estradas para a camada de curvas
+        self.speeds = []    # (limite no sentido do desenho, limite no sentido contrário, pontos)
+        self.sections = []  # (nó de início, nó de fim, limite) dos controlos de velocidade média
 
     def add(self, tags, lat, lon):
-        if tags.get("highway") == "speed_camera" or tags.get("enforcement") == "maxspeed":
-            ms = tags.get("maxspeed", "")
-            self.radars.append((lat, lon, int(ms) if ms.isdigit() else 0))
+        if tags.get("highway") == "speed_camera" or tags.get("enforcement") in ("maxspeed", "average_speed"):
+            ms = parse_speed(tags.get("maxspeed", "")) or 0
+            avg = tags.get("enforcement") == "average_speed" or tags.get("speed_camera") in ("average", "average_speed", "section")
+            self.radars.append((lat, lon, ms, 1 if avg else 0))
             return
         t = classify(tags)
         if not t:
@@ -277,6 +302,29 @@ class Collector(osmium.SimpleHandler):
                     pass
             if len(pts) >= 2:
                 self.unpaved.append(simplify(pts, 4))
+        hw = w.tags.get("highway")
+        if hw in SPEED_CLASSES:
+            base = parse_speed(w.tags.get("maxspeed"))
+            f = parse_speed(w.tags.get("maxspeed:forward")) or base
+            b = parse_speed(w.tags.get("maxspeed:backward")) or base
+            if f is None and b is None and hw in ("motorway", "motorway_link"):
+                f = b = 120 if hw == "motorway" else None
+            ow = w.tags.get("oneway")
+            if hw in ("motorway", "motorway_link") and ow is None:
+                ow = "yes"
+            if ow in ("yes", "true", "1"):
+                b = None
+            elif ow == "-1":
+                f, b = b, None
+            if f or b:
+                pts = []
+                for nd in w.nodes:
+                    try:
+                        pts.append((nd.lat, nd.lon))
+                    except osmium.InvalidLocationError:
+                        pass
+                if len(pts) >= 2:
+                    self.speeds.append((f or 0, b or 0, simplify(pts, 3)))
         if w.tags.get("highway") in CURVY_CLASSES and not is_unpaved(w.tags):
             ids, pts = [], []
             for nd in w.nodes:
@@ -291,6 +339,19 @@ class Collector(osmium.SimpleHandler):
         if w.is_closed():
             return
         self._centroid(w.tags, w.nodes)
+
+    def relation(self, r):
+        # controlo de velocidade média: relação com nó de início ("from") e de fim ("to")
+        if r.tags.get("type") != "enforcement" or r.tags.get("enforcement") != "average_speed":
+            return
+        fr = to = None
+        for m in r.members:
+            if m.type == "n" and m.role == "from":
+                fr = m.ref
+            elif m.type == "n" and m.role == "to":
+                to = m.ref
+        if fr and to:
+            self.sections.append((fr, to, parse_speed(r.tags.get("maxspeed", "")) or 0))
 
     def area(self, a):
         if not a.tags:
@@ -412,12 +473,50 @@ def main(src, out):
     print(f"estradas: {len(h.roads)} bocados -> {len(chains)} estradas; sinuosas: nível 1 {cv_km[0]:.0f} km, "
           f"nível 2 {cv_km[1]:.0f} km, nível 3 {cv_km[2]:.0f} km em {len(cv_index)} zonas")
 
-    radars = sorted({(round(lat * 1e5), round(lon * 1e5), ms) for lat, lon, ms in h.radars})
+    # limites de velocidade: {"w": [[limite_frente, limite_trás, lat0E5, lon0E5, dlat, dlon, ...]]} (0 = sem passagem/sem dado)
+    sp_dir = os.path.join(out, "speed")
+    if os.path.isdir(sp_dir):
+        shutil.rmtree(sp_dir)
+    os.makedirs(sp_dir)
+    sp_tiles = defaultdict(list)
+    for f_, b_, pts in h.speeds:
+        enc = [f_, b_, round(pts[0][0] * 1e5), round(pts[0][1] * 1e5)]
+        for a, b in zip(pts, pts[1:]):
+            enc.append(round(b[0] * 1e5) - round(a[0] * 1e5))
+            enc.append(round(b[1] * 1e5) - round(a[1] * 1e5))
+        for key in {(int(la // TILE), int(lo // TILE)) for la, lo in pts}:
+            sp_tiles[key].append(enc)
+    sp_index = {}
+    for (ty, tx), ways in sp_tiles.items():
+        name = f"{ty}_{tx}"
+        with open(os.path.join(sp_dir, name + ".json"), "w", encoding="utf-8") as f:
+            json.dump({"w": ways}, f, separators=(",", ":"))
+        sp_index[name] = len(ways)
+    print(f"limites de velocidade: {len(h.speeds)} estradas em {len(sp_index)} zonas")
+
+    # controlos de velocidade média: falta saber onde ficam os nós de início e fim (segunda leitura)
+    need = {n for fr, to, _ in h.sections for n in (fr, to)}
+    where = {}
+    if need:
+        class Nodes(osmium.SimpleHandler):
+            def node(self, n):
+                if n.id in need:
+                    where[n.id] = (n.location.lat, n.location.lon)
+        Nodes().apply_file(src)
+    sections = []
+    for fr, to, ms in h.sections:
+        if fr in where and to in where:
+            a, b = where[fr], where[to]
+            sections.append([round(a[0] * 1e5), round(a[1] * 1e5), round(b[0] * 1e5), round(b[1] * 1e5), ms])
+    print(f"controlos de velocidade média: {len(sections)}")
+
+    # radares: {"r": [[latE5, lonE5, limite, tipo (0 normal, 1 velocidade média)]], "s": [[início lat, lon, fim lat, lon, limite]]}
+    radars = sorted({(round(lat * 1e5), round(lon * 1e5), ms, kind) for lat, lon, ms, kind in h.radars})
     with open(os.path.join(out, "radars.json"), "w", encoding="utf-8") as f:
-        json.dump({"r": [list(r) for r in radars]}, f, separators=(",", ":"))
+        json.dump({"r": [list(r) for r in radars], "s": sections}, f, separators=(",", ":"))
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
         json.dump({"tile": TILE, "built": time.strftime("%Y-%m-%d"), "total": sum(index.values()),
-                   "radars": len(radars), "tiles": index, "unpaved": un_index, "curvy": cv_index,
+                   "radars": len(radars), "tiles": index, "unpaved": un_index, "curvy": cv_index, "speed": sp_index, "sections": len(sections),
                    "unpaved_km": round(un_km)}, f, separators=(",", ":"))
     print(f"estradas de terra: {len(h.unpaved)} ({un_km:.0f} km) em {len(un_index)} zonas")
     print(f"zonas: {len(index)}, locais: {sum(index.values())}, radares: {len(radars)}, "

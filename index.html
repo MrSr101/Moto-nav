@@ -69,7 +69,8 @@
     <div class="status-text" id="status-text">A localizar…</div>
   </div>
   <div class="speed-pod">
-    <div class="pod-flags"><span class="rec-dot" id="rec-dot" title="A gravar a volta">● REC</span><span class="live-dot" id="live-dot" title="A partilhar a posição">📡</span></div>
+    <div class="limit-sign" id="limit-sign" title="Limite de velocidade"></div>
+    <div class="pod-flags"><span class="avg-badge" id="avg-badge" title="A tua média no controlo de velocidade média"></span><span class="rec-dot" id="rec-dot" title="A gravar a volta">● REC</span><span class="live-dot" id="live-dot" title="A partilhar a posição">📡</span></div>
     <div class="val hud-num" id="speed-val">--</div>
     <div class="unit">KM/H</div>
   </div>
@@ -230,7 +231,15 @@
   <div class="field-group">
     <label class="field-label">Radares no mapa</label>
     <div class="seg" id="radar-seg"><button data-v="route">Só os da rota</button><button data-v="all">Todos</button></div>
-    <div class="note mt">Os avisos por voz funcionam sempre, mesmo com os radares escondidos. Para marcar um radar teu, toca sem soltar num ponto do mapa.</div>
+    <label class="field-label mt">Avisar radares a</label>
+    <div class="seg" id="radar-warn-seg"><button data-v="300">300 m</button><button data-v="500">500 m</button><button data-v="1000">1 km</button></div>
+    <div class="note mt">A voz avisa à distância escolhida e outra vez a 100 m, com o limite. Nos controlos de velocidade média avisa antes, diz quando começa e acaba, e mostra a tua média (Ø) ao lado da velocidade. Funciona sempre, mesmo com os radares escondidos. Para marcar um radar teu, toca sem soltar num ponto do mapa.</div>
+  </div>
+
+  <div class="field-group">
+    <label class="field-label">Limite de velocidade</label>
+    <div class="seg" id="limit-seg"><button data-v="on">Mostrar</button><button data-v="off">Esconder</button></div>
+    <div class="note mt">Mostra o limite da estrada num sinal ao lado da velocidade. Se passares o limite, os km/h ficam a vermelho (sem avisos de voz). Os limites vêm do OpenStreetMap e podem faltar em algumas estradas.</div>
   </div>
 
   <div class="field-group">
@@ -333,6 +342,7 @@
 <script src="js/lean.js"></script>
 <script src="js/weather.js"></script>
 <script src="js/gmaps.js"></script>
+<script src="js/speedlimit.js"></script>
 <script src="js/fuel.js"></script>
 <script src="js/trips.js"></script>
 <script src="js/curvymap.js"></script>

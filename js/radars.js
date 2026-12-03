@@ -1,6 +1,8 @@
 /* radars.js — radares de velocidade.
    No mapa: só os que estão na rota ativa (ou todos, se escolheres "Todos" nas definições) e os teus.
-   Voz: avisa sempre a ~200 m, mesmo com os radares escondidos. */
+   Voz (sempre, mesmo com os radares escondidos): à distância escolhida nas Definições (300 m, 500 m
+   ou 1 km) e outra vez a 100 m. Controlos de velocidade média: avisa antes, diz quando começa,
+   mostra a tua média ao lado da velocidade e diz a média final quando acaba. */
 "use strict";
 (function (RC) {
   var S = RC.settings;
@@ -9,8 +11,8 @@
   var osm = [];                            // do OpenStreetMap
   var onRoute = null;                      // ids dos radares na rota ativa (null = sem rota)
   var layer = L.layerGroup().addTo(RC.map), manualLayer = L.layerGroup().addTo(RC.map);
-  var warned = {}, buckets = {};
-  var CELL = 0.01; // ~1 km
+  var warned = {}, buckets = {}, sections = [], secWarned = {}, active = null;
+  var CELL = 0.015; // ~1,5 km
 
   function bucketKey(lat, lon) { return Math.floor(lat / CELL) + ":" + Math.floor(lon / CELL); }
   function rebuildBuckets() {
@@ -29,7 +31,7 @@
     osm.forEach(function (r) {
       if (!showAll && !(onRoute && onRoute[r.id])) return;
       L.circleMarker([r.lat, r.lon], { radius: 5, color: "#fff", weight: 1, fillColor: "#F59E0B", fillOpacity: 0.9 })
-        .bindPopup("Radar" + (r.maxspeed ? " · limite " + r.maxspeed + " km/h" : "")).addTo(layer);
+        .bindPopup((r.kind === 1 ? "Radar de velocidade média" : "Radar") + (r.maxspeed ? " · limite " + r.maxspeed + " km/h" : "")).addTo(layer);
     });
   }
   function renderManual() {
@@ -55,23 +57,69 @@
     render();
   }
 
-  function check(latlng) {
+  function ahead(latlng, p, d) {
     var st = RC.state;
+    // só o que está à frente (não o que já passaste nem o da estrada ao lado)
+    return st.lastGoodHeading === null || st.lastSpeedKmh < 10 || d < 40 ||
+      Math.abs(RC.angleDiff(st.lastGoodHeading, RC.bearingOf(latlng, p))) <= 45;
+  }
+  function round50(d) { return d < 150 ? Math.round(d / 10) * 10 : Math.round(d / 50) * 50; }
+
+  function check(latlng) {
+    var far = S.radarWarn || 500;
     nearby(latlng).forEach(function (r) {
       var isManual = r.id.charAt(0) === "u";
       if (onRoute && !isManual && !onRoute[r.id]) return; // em rota, só os que estão nela
-      var d = RC.fastDist(latlng, [r.lat, r.lon]);
-      if (d < 200) {
-        // só os que estão à frente (não os que já passaste nem os da estrada ao lado)
-        if (st.lastGoodHeading !== null && st.lastSpeedKmh >= 10 && d > 25 &&
-            Math.abs(RC.angleDiff(st.lastGoodHeading, RC.bearingOf(latlng, [r.lat, r.lon]))) > 60) return;
-        if (warned[r.id]) return;
-        warned[r.id] = true;
-        RC.speak("Radar daqui a 200 metros" + (r.maxspeed ? ", o limite é " + r.maxspeed : "") + ".", { urgent: true });
-        RC.toast("📷 Radar a 200 m" + (r.maxspeed ? " · limite " + r.maxspeed + " km/h" : ""));
-      } else if (d > 500) warned[r.id] = false;
+      var p = [r.lat, r.lon], d = RC.fastDist(latlng, p), w = warned[r.id] || (warned[r.id] = {});
+      if (d > far + 300) { w.far = w.near = w.farSaid = false; return; }
+      if (!ahead(latlng, p, d)) return;
+      var what = r.kind === 1 ? "Radar de velocidade média" : "Radar", lim = r.maxspeed ? ", limite " + r.maxspeed : "";
+      if (!w.far && d <= far && d > 160) {
+        w.far = true;
+        RC.speak(what + " a " + RC.sayDist(round50(d)) + lim + ".", { urgent: true });
+        RC.toast("📷 " + what + " a " + RC.fmtDist(round50(d)) + (r.maxspeed ? " · " + r.maxspeed + " km/h" : ""), 5000);
+      } else if (!w.near && d <= 120) {
+        w.near = w.far = true;
+        RC.speak(what + " a " + RC.sayDist(round50(d)) + (w.farSaid ? "." : lim + "."), { urgent: true });
+      }
+      if (w.far) w.farSaid = true;
+    });
+    checkSections(latlng);
+  }
+
+  /* ---------- Controlo de velocidade média ---------- */
+  function checkSections(latlng) {
+    var st = RC.state, now = Date.now(), far = S.radarWarn || 500;
+    if (active) {
+      var step = RC.fastDist(active.last, latlng);
+      if (step < 500) active.dist += step;
+      active.last = latlng;
+      var secs = (now - active.t0) / 1000, avg = secs > 5 ? active.dist / secs * 3.6 : st.lastSpeedKmh;
+      st.sectionAvg = avg; st.sectionLimit = active.sec.ms;
+      var dEnd = RC.fastDist(latlng, active.sec.b);
+      if (dEnd < 60) {
+        RC.speak("Fim do controlo de velocidade média. A tua média foi de " + Math.round(avg) + (active.sec.ms && avg > active.sec.ms ? ", acima do limite." : "."), { urgent: true });
+        end();
+      } else if (active.dist > active.len * 1.8 + 2000 || secs > 7200) end(); // saíste do troço
+      return;
+    }
+    sections.forEach(function (sec, i) {
+      var dA = RC.fastDist(latlng, sec.a), w = secWarned[i] || (secWarned[i] = {});
+      if (dA > far + 300) { w.far = false; return; }
+      // a ir no sentido do controlo (do início para o fim)
+      var h = st.lastGoodHeading, toward = h === null || Math.abs(RC.angleDiff(h, RC.bearingOf(sec.a, sec.b))) < 70;
+      if (!toward) return;
+      if (!w.far && dA <= far && dA > 80 && ahead(latlng, sec.a, dA)) {
+        w.far = true;
+        RC.speak("Controlo de velocidade média a " + RC.sayDist(round50(dA)) + (sec.ms ? ", limite " + sec.ms : "") + ".", { urgent: true });
+      }
+      if (dA < 50) {
+        active = { sec: sec, t0: now, dist: 0, last: latlng, len: RC.fastDist(sec.a, sec.b) };
+        RC.speak("Início do controlo de velocidade média" + (sec.ms ? ", limite " + sec.ms : "") + ".", { urgent: true });
+      }
     });
   }
+  function end() { active = null; RC.state.sectionAvg = null; RC.state.sectionLimit = null; }
 
   function setOsm(list) { osm = list; rebuildBuckets(); if (onRoute) setRoute(RC.nav.coords()); else render(); }
 
@@ -95,7 +143,8 @@
   function init() {
     renderManual();
     RC.fetchJson("data/radars.json", null, 15000).then(function (d) {
-      var list = (d.r || []).map(function (r, i) { return { id: "d" + i, lat: r[0] / 1e5, lon: r[1] / 1e5, maxspeed: r[2] || 0 }; });
+      var list = (d.r || []).map(function (r, i) { return { id: "d" + i, lat: r[0] / 1e5, lon: r[1] / 1e5, maxspeed: r[2] || 0, kind: r[3] || 0 }; });
+      sections = (d.s || []).map(function (x) { return { a: [x[0] / 1e5, x[1] / 1e5], b: [x[2] / 1e5, x[3] / 1e5], ms: x[4] || 0 }; });
       if (!list.length) throw new Error("vazio");
       setOsm(list);
     }).catch(loadFromOverpass);
@@ -112,6 +161,7 @@
   RC.radars = {
     init: init, check: check, setRoute: setRoute, render: render,
     count: function () { return osm.length; },
+    sections: function () { return sections.length; },
     shown: function () { return layer.getLayers().length; }
   };
 })(window.RC);

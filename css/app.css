@@ -254,3 +254,13 @@
 .trip-main span { color: var(--muted); font-size: 12px; }
 .trip-btn { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 18px; }
 body.offline .status-pod::after { content: "sem rede"; margin-left: 8px; font-size: 11px; font-weight: 700; color: var(--warn); text-shadow: 0 0 3px var(--bg); }
+
+/* ---- limite de velocidade e média ---- */
+.limit-sign { position: absolute; left: -18px; top: -18px; width: 40px; height: 40px; border-radius: 50%; display: none; align-items: center; justify-content: center;
+  background: #fff; border: 5px solid #DC2626; color: #111; font-weight: 800; font-size: 15px; box-shadow: 0 2px 6px rgba(0,0,0,.4); font-family: "Space Grotesk", sans-serif; }
+.limit-sign.show { display: flex; }
+#speed-val.over { color: #EF4444; text-shadow: 0 0 8px rgba(239,68,68,.45); }
+.avg-badge { display: none; padding: 1px 7px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); color: var(--text); font-size: 12px; }
+.avg-badge.show { display: inline-block; }
+.avg-badge.over { color: #fff; background: #DC2626; border-color: #DC2626; }
+.field-label.mt { margin-top: 14px; }
