@@ -13,7 +13,8 @@
     "route-choices-sheet": "route-choices-scrim",
     "weather-sheet": "weather-sheet-scrim",
     "trip-sheet": "trip-sheet-scrim",
-    "trips-sheet": "trips-sheet-scrim"
+    "trips-sheet": "trips-sheet-scrim",
+    "arrival-sheet": "arrival-sheet-scrim"
   };
   function isOpen(id) { return $(id).classList.contains("open"); }
   function openPanel(id) {
@@ -182,12 +183,12 @@
       RC.fuel.render();
       $("btn-gpx-export").style.display = RC.nav.active() ? "" : "none";
       $("btn-refuel").style.display = RC.fuel.enabled() ? "" : "none";
-      $("btn-offline").lastChild.textContent = RC.nav.active() ? "Guardar mapa da rota" : "Guardar mapa desta zona";
+      RC.offmap.status();
       openPanel("trip-sheet");
     });
     $("btn-open-loop").addEventListener("click", function () { openPanel("loop-sheet"); });
     $("btn-trips").addEventListener("click", function () { openPanel("trips-sheet"); RC.trips.renderList(); });
-    $("btn-offline").addEventListener("click", function () { closePanel("trip-sheet"); RC.offline.save(); });
+    $("btn-offline").addEventListener("click", function () { RC.offmap.menu(); });
     $("btn-curvy").addEventListener("click", function () { RC.curvyMap.toggle(); });
     $("btn-live").addEventListener("click", function () { RC.live.toggle(); });
     $("btn-refuel").addEventListener("click", function () { RC.fuel.refuel(); });

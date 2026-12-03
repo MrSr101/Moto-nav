@@ -4,7 +4,8 @@
   var S = RC.settings;
 
   var map = L.map("map", {
-    zoomControl: false, attributionControl: false, preferCanvas: true,
+    // linhas em SVG com margem grande: acompanham o mapa ao arrastar e ao fazer zoom, sem atraso nem cortes
+    zoomControl: false, attributionControl: false, renderer: L.svg({ padding: 0.6 }),
     rotate: true, rotateControl: false, touchRotate: true, shiftKeyRotate: false, compassBearing: false
   }).setView([38.7223, -9.1393], 15);
   // um só mundo, e nunca tão afastado que se veja o planeta inteiro
@@ -23,7 +24,9 @@
     topo:  { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: true,
              attrib: "Mapa © Esri, HERE, Garmin, OpenStreetMap" },
     sat:   { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: false,
-             attrib: "Imagem © Esri, Maxar, Earthstar Geographics" }
+             attrib: "Imagem © Esri, Maxar, Earthstar Geographics" },
+    // mapa de Portugal guardado no telemóvel (offmap.js); não usa a internet
+    pt:    { url: "", sub: "", max: 14, invert: true, attrib: "Mapa © OpenStreetMap · Protomaps (guardado no telemóvel)" }
   };
   var FALLBACK_ORDER = ["osmfr", "esri", "topo"];
   var currentStyle = MAP_STYLES[S.mapStyle] ? S.mapStyle : "osmfr";
@@ -39,11 +42,19 @@
   RC.tileMaxZoom = function () { return MAP_STYLES[currentStyle].max; };
   RC.setMapStyle = function (key, isFallback) {
     var s = MAP_STYLES[key]; if (!s) return;
+    if (key === "pt") {
+      if (!RC.offmap || !RC.offmap.ready()) { RC.toast("O mapa sem rede ainda não está no telemóvel — vê o menu ☰.", 5000); key = currentStyle === "pt" ? "osmfr" : currentStyle; s = MAP_STYLES[key]; }
+    }
+    if (key === "pt") { if (map.hasLayer(tileLayer)) map.removeLayer(tileLayer); }
+    else if (!map.hasLayer(tileLayer)) tileLayer.addTo(map);
     if (!isFallback) triedStyles = {};
     currentStyle = key; triedStyles[key] = true; tileErrorCount = 0; tileLoadCount = 0;
-    tileLayer.options.subdomains = s.sub || "abc";
-    tileLayer.options.maxNativeZoom = s.max;
-    tileLayer.setUrl(s.url);
+    if (key !== "pt") {
+      tileLayer.options.subdomains = s.sub || "abc";
+      tileLayer.options.maxNativeZoom = s.max;
+      tileLayer.setUrl(s.url);
+    }
+    if (RC.offmap) RC.offmap.update();
     RC.$("map-attrib").innerHTML = s.attrib;
     var pane = map.getPane("tilePane"); if (pane) pane.classList.toggle("invertible", !!s.invert);
     document.querySelectorAll("#mapstyle-seg button").forEach(function (b) { b.classList.toggle("active", b.dataset.v === key); });
@@ -71,7 +82,15 @@
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "visible") map.invalidateSize();
   });
+  // os mapas da internet estão a falhar? (o mapa guardado entra por baixo — offmap.js)
+  var errTimes = [];
+  RC.tilesFailing = function () {
+    var now = Date.now();
+    errTimes = errTimes.filter(function (t) { return now - t < 30000; });
+    return errTimes.length >= 3 && now - lastTileAt > 15000;
+  };
   tileLayer.on("tileerror", function () {
+    errTimes.push(Date.now());
     tileErrorCount++;
     if (tileErrorCount > 6 && tileLoadCount < 2) {
       var next = FALLBACK_ORDER.find(function (k) { return !triedStyles[k]; });

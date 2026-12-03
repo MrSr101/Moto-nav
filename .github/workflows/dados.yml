@@ -5,7 +5,7 @@ name: Atualizar dados de Portugal
 on:
   push:
     branches: [main]
-    paths: ["tools/build_data.py", ".github/workflows/dados.yml"]
+    paths: ["tools/build_data.py", "tools/pt_region.geojson", ".github/workflows/dados.yml"]
   schedule:
     - cron: "23 3 1 * *"
   workflow_dispatch:
@@ -19,7 +19,7 @@ concurrency: dados
 jobs:
   dados:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +46,40 @@ jobs:
 
       - name: Gerar ficheiros
         run: python tools/build_data.py filtrado.osm.pbf data
+
+      # Mapa de Portugal para usar SEM REDE (mapa vetorial do Protomaps, até ao zoom 14).
+      # Fica num ramo à parte ("mapa"), substituído a cada atualização, para o histórico não crescer;
+      # a app descarrega-o de raw.githubusercontent.com aos bocados de 40 MB e guarda-o no telemóvel.
+      - name: Mapa de Portugal sem rede
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          BUILD=""
+          for i in $(seq 0 14); do
+            d=$(date -u -d "-$i day" +%Y%m%d)
+            if curl -sfI "https://build.protomaps.com/$d.pmtiles" >/dev/null; then BUILD=$d; break; fi
+          done
+          if [ -z "$BUILD" ]; then echo "Nenhum mapa Protomaps recente encontrado"; exit 0; fi
+          OLD=$(python3 -c "import json;print(json.load(open('data/map.json')).get('build',''))" 2>/dev/null || true)
+          if [ "$OLD" = "$BUILD" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then echo "Mapa já atualizado ($BUILD)"; exit 0; fi
+          go install github.com/protomaps/go-pmtiles@v1.31.2
+          ~/go/bin/go-pmtiles extract "https://build.protomaps.com/$BUILD.pmtiles" pt.pmtiles \
+            --region=tools/pt_region.geojson --maxzoom=14 --download-threads=8
+          SIZE=$(stat -c %s pt.pmtiles)
+          mkdir -p mapa-out
+          split -b 40m -d -a 2 pt.pmtiles mapa-out/pt.pmtiles.
+          N=$(ls mapa-out | wc -l)
+          cd mapa-out
+          git init -q -b mapa
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -q -m "Mapa de Portugal $BUILD"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" mapa
+          SHA=$(git rev-parse HEAD)
+          cd ..
+          python3 -c "import json;json.dump({'build':'$BUILD','sha':'$SHA','size':$SIZE,'chunks':$N,'chunk':41943040,'maxzoom':14,'repo':'${{ github.repository }}'},open('data/map.json','w'))"
+          echo "Mapa: $BUILD, $(($SIZE/1048576)) MB em $N partes"
 
       - name: Guardar no repositório e publicar
         env:

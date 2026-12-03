@@ -105,7 +105,7 @@
     viewLayer = L.polyline(line, { color: "#A78BFA", weight: 5, opacity: 0.9 }).addTo(RC.map);
     RC.ui.closeAll();
     RC.fitTemporarily(viewLayer.getBounds());
-    RC.toast("Volta de " + fmtDate(t.start) + " — toca em centrar para voltar a ti", 5000);
+    RC.toast((t.title || "Volta de " + fmtDate(t.start)) + " — toca em centrar para voltar a ti", 5000);
   }
   function renderList() {
     var el = RC.$("trips-list");
@@ -118,7 +118,7 @@
         var mov = Math.max(t.moving, 60), avg = t.km / (mov / 3600);
         var row = document.createElement("div");
         row.className = "trip-row";
-        row.innerHTML = "<div class='trip-main'><b>" + fmtDate(t.start) + "</b><span>" + t.km.toFixed(1).replace(".", ",") + " km · " + RC.fmtDur(t.moving) +
+        row.innerHTML = "<div class='trip-main'><b>" + fmtDate(t.start) + (t.dest ? " → " + RC.escHtml(t.dest) : "") + "</b><span>" + t.km.toFixed(1).replace(".", ",") + " km · " + RC.fmtDur(t.moving) +
           (t.moving >= 60 ? " · média " + Math.round(avg) : "") + " · máx " + Math.round(t.vmax) + " km/h" + (t.leanL || t.leanR ? " · incl. " + Math.round(t.leanL) + "°/" + Math.round(t.leanR) + "°" : "") + "</span></div>";
         [["🗺", "Ver no mapa", function () { showTrip(t); }],
          ["⤓", "GPX", function () { RC.download("volta-" + new Date(t.start).toISOString().slice(0, 10) + ".gpx", toGPX("Volta " + fmtDate(t.start), t.pts), "application/gpx+xml"); }],
@@ -137,6 +137,8 @@
     onPosition: onPosition, renderList: renderList, importGPX: importGPX, exportRoute: exportRoute, toGPX: toGPX, parseGPX: parseGPX,
     clearView: function () { if (viewLayer) { RC.map.removeLayer(viewLayer); viewLayer = null; } },
     current: function () { return cur; },
+    tag: function (label) { if (cur) cur.dest = label; },
+    showLine: function (pts, title) { showTrip({ pts: pts, start: Date.now(), title: title }); },
     _finish: function () { finish(); },
     init: function () {
       // volta que ficou a meio (app fechada): continua se foi há pouco, senão guarda-a

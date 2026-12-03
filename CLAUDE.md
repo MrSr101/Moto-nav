@@ -15,7 +15,7 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 | `js/curves.js` | `analyseCurves` (curvas e gravidade), `findSpikes`/`trimSpikes` (troços "ida e volta"), `curveSummary` |
 | `js/surface.js` | estradas de terra: compara a rota com `data/unpaved/` (troços ≥ 50 m); `settings.surface` = "paved" evita-as |
 | `js/routing.js` | OSRM (fila de 2 pedidos), portagens (classe `toll`), modos fast / curvy_tight / curvy / loop (estilos fast, curvy, dirt), folha de escolha de rotas |
-| `js/nav.js` | rota ativa: desenho, projeção, avisos por voz, recálculo (fast → destino; outros → volta a juntar-se à rota) |
+| `js/nav.js` | rota ativa: desenho, projeção, avisos por voz, recálculo (fast → destino; outros → volta a juntar-se à rota); resumo da chegada (`arrival-sheet`) |
 | `js/radars.js` | radares de `data/radars.json` (reserva: Overpass); no mapa só os da rota, ou todos se `radarShow = "all"`; voz à distância `radarWarn` e a 100 m; controlos de velocidade média (`s` no JSON) com média em tempo real |
 | `js/speedlimit.js` | limite da estrada (`data/speed/`, sentido pelo rumo), sinal ao lado da velocidade e km/h a vermelho; SEM voz (o David não quer) |
 | `js/poi.js` | pesquisa: base local `data/poi/` por zonas de 0,25°, categorias, sinónimos, Photon + Nominatim; Overpass só de reserva |
@@ -28,6 +28,7 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 | `js/trips.js` | grava voltas sozinho (IndexedDB `RC.db`), lista, GPX (exportar volta/rota, importar trilho/pontos) |
 | `js/curvymap.js` | camada "Estradas com curvas" (`data/curvy/`), desligada por omissão, liga no menu Viagem |
 | `js/offline.js` | "Guardar mapa" da rota/zona (máx. 3000 quadrados) + dados; o `sw.js` guarda tudo o que se vê |
+| `js/offmap.js` | mapa vetorial de TODO Portugal sem rede: `data/map.json` aponta para o ramo `mapa` (bocados de 40 MB em raw.githubusercontent.com); descarrega sozinho ao abrir (Wi-Fi; nos dados pergunta), guarda em IndexedDB e desenha com protomaps-leaflet quando não há rede, os mapas falham ou o estilo é "pt" |
 | `js/backup.js` | favoritos por link (`#fav=`), cópia de segurança em ficheiro |
 | `js/live.js` | posição ao vivo via ntfy.sh (`#ver=<canal>` abre o modo de ver) |
 | `js/crash.js` | deteção de queda: impacto > 4 g a > 25 km/h + parado 15 s → pergunta 60 s → alerta ntfy |
@@ -43,6 +44,11 @@ cada mês, ou quando o gerador muda, ou à mão no separador Actions. Formato de
 `{"r": [[nível, lat0E5, lon0E5, dlat, dlon, ...]]}` (método "curvature": peso pelo raio, janela de 2 km).
 Limites em `data/speed/<zona>.json`: `{"w": [[limite_frente, limite_trás, lat0E5, lon0E5, dlat, dlon, ...]]}`.
 Radares: `{"r": [[latE5, lonE5, limite, tipo 0/1 média]], "s": [[início lat, lon, fim lat, lon, limite]]}`. Não editar `data/` à mão.
+Mapa sem rede: o mesmo workflow extrai Portugal do build diário do Protomaps (`go-pmtiles extract`, zoom ≤ 14,
+`tools/pt_region.geojson`), divide-o e faz force-push para o ramo órfão `mapa` (o histórico não cresce).
+
+## Desempenho
+Linhas do mapa em SVG com `padding: 0.6` (não usar `preferCanvas`: as camadas atrasavam-se ao mover/zoom).
 
 ## Ecrã
 O David não quer o ecrã cheio: funções novas vão para o menu ☰ Viagem (`trip-sheet`) ou para as Definições,

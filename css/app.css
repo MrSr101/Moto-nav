@@ -264,3 +264,14 @@ body.offline .status-pod::after { content: "sem rede"; margin-left: 8px; font-si
 .avg-badge.show { display: inline-block; }
 .avg-badge.over { color: #fff; background: #DC2626; border-color: #DC2626; }
 .field-label.mt { margin-top: 14px; }
+
+/* ---- resumo da chegada ---- */
+.arrival-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.arrival-grid div { padding: 10px 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.arrival-grid b { display: block; font-family: "Space Grotesk", sans-serif; font-size: 24px; line-height: 1.1; }
+.arrival-grid span { font-size: 11px; font-weight: 700; letter-spacing: .05em; color: var(--muted); text-transform: uppercase; }
+.arrival-grid .wide { grid-column: 1 / span 2; }
+.arrival-grid .good b { color: var(--accent); }
+.arrival-grid .late b { color: var(--warn); }
+.arrival-btns { display: flex; gap: 10px; }
+.arrival-btns > * { flex: 1; margin: 0; }

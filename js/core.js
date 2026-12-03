@@ -157,8 +157,10 @@ window.RC = window.RC || {};
   var dbP = null;
   function db() {
     if (!dbP) dbP = new Promise(function (res, rej) {
-      var r = indexedDB.open("rotacurva", 1);
-      r.onupgradeneeded = function () { r.result.createObjectStore("trips"); r.result.createObjectStore("kv"); };
+      var r = indexedDB.open("rotacurva", 2);
+      r.onupgradeneeded = function () {
+        ["trips", "kv", "map"].forEach(function (n) { if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); });
+      };
       r.onsuccess = function () { res(r.result); };
       r.onerror = function () { dbP = null; rej(r.error); };
     });
@@ -177,7 +179,8 @@ window.RC = window.RC || {};
     get: function (store, key) { return tx(store, "readonly", function (s) { return s.get(key); }); },
     set: function (store, key, val) { return tx(store, "readwrite", function (s) { s.put(val, key); }); },
     del: function (store, key) { return tx(store, "readwrite", function (s) { s.delete(key); }); },
-    all: function (store) { return tx(store, "readonly", function (s) { return s.getAll(); }); }
+    all: function (store) { return tx(store, "readonly", function (s) { return s.getAll(); }); },
+    keys: function (store) { return tx(store, "readonly", function (s) { return s.getAllKeys(); }); }
   };
 
   /* ---------- Descarregar um ficheiro (GPX, cópia de segurança) ---------- */

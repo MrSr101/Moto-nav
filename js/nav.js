@@ -3,6 +3,8 @@
 "use strict";
 (function (RC) {
   var R = null; // rota ativa: { c (candidato), target, coords, meta, announced, ... }
+  // como está a correr a viagem (não se perde quando a rota é recalculada): para o resumo da chegada
+  var ride = null;
   var layers = [], passedLayer = null;
 
   function setChip(label, sub) {
@@ -63,6 +65,7 @@
     if (RC.radars) RC.radars.setRoute(c.coords);
     if (RC.state.lastLatLng) hud(project(RC.state.lastLatLng).along);
     if (silent) { RC.speak("Pronto, rota recalculada."); return; }
+    ride = { t0: Date.now(), km: 0, vmax: 0, leanL: 0, leanR: 0, last: null, pts: [], plan: c.duration, planKm: c.distance / 1000, label: target.label, loop: target.mode === "loop" };
     var msg = (intro ? intro + " " : "") + (target.mode === "loop" ? "Percurso circular de " : "Vamos lá. São ") +
       RC.sayDist(c.distance) + ", mais ou menos " + RC.sayDur(c.duration) + ".";
     if (c.fixed) msg += c.fixed === 1 ? " Corrigi um troço de ida e volta." : " Corrigi " + c.fixed + " troços de ida e volta.";
@@ -80,7 +83,7 @@
 
   function clear() {
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = []; passedLayer = null;
-    R = null;
+    R = null; ride = null;
     RC.clearPreview();
     if (RC.radars) RC.radars.setRoute(null);
     RC.weather.clear();
@@ -152,16 +155,50 @@
     }).catch(function () { if (R === mine) R.rerouting = false; });
   }
 
+  /* ---------- Chegada: como correu a viagem ---------- */
+  function arrived() {
+    if (RC.trips) RC.trips.tag(R.target.label);
+    if (!ride) { RC.speak("Chegaste ao destino."); RC.toast("🏁 Chegaste"); return; }
+    var secs = (Date.now() - ride.t0) / 1000, avg = secs > 30 ? ride.km / (secs / 3600) : 0, diff = Math.round((secs - ride.plan) / 60);
+    var vs = Math.abs(diff) < 2 ? "mesmo à hora prevista" : diff < 0 ? (-diff) + " min antes do previsto" : diff + " min depois do previsto";
+    var said = (ride.loop ? "Percurso concluído. " : "Chegaste ao destino. ") + "Foram " + RC.sayDist(ride.km * 1000) + " em " + RC.sayDur(secs) +
+      (avg ? ", média de " + Math.round(avg) + " à hora" : "") + ". " +
+      (Math.abs(diff) < 2 ? "Mesmo à hora prevista." : diff < 0 ? "Chegaste " + RC.sayDur(-diff * 60) + " antes do previsto." : "Chegaste " + RC.sayDur(diff * 60) + " depois do previsto.");
+    RC.speak(said);
+    RC.$("arrival-title").textContent = "🏁 " + (ride.loop ? "Volta concluída" : "Chegaste a " + ride.label);
+    var cells = [
+      ["Distância", ride.km.toFixed(1).replace(".", ",") + " km"],
+      ["Tempo", RC.fmtDur(secs)],
+      ["Média", avg ? Math.round(avg) + " km/h" : "—"],
+      ["Máxima", Math.round(ride.vmax) + " km/h"]
+    ];
+    if (ride.leanL || ride.leanR) cells.push(["Inclinação máx.", Math.round(ride.leanL) + "° esq · " + Math.round(ride.leanR) + "° dir", "wide"]);
+    cells.push(["Previsto: " + RC.fmtDur(ride.plan), vs, "wide " + (diff <= 1 ? "good" : "late")]);
+    RC.$("arrival-body").innerHTML = cells.map(function (c) { return '<div class="' + (c[2] || "") + '"><span>' + c[0] + "</span><b>" + c[1] + "</b></div>"; }).join("");
+    var pts = ride.pts.slice(), title = RC.$("arrival-title").textContent;
+    RC.$("btn-arrival-map").onclick = function () { if (pts.length > 1) RC.trips.showLine(pts, title); };
+    RC.$("btn-arrival-close").onclick = function () { RC.ui.close("arrival-sheet"); };
+    RC.ui.open("arrival-sheet");
+  }
+
   /* ---------- A cada posição do GPS ---------- */
   function onPosition(latlng) {
     if (!R) return;
     var p = project(latlng), along = p.along, st = RC.state;
     R.lastAlong = along;
 
-    if (!R.arrived && R.meta.total - along < 35 && p.d < 50) {
+    // estatísticas da viagem
+    if (ride && !R.arrived && st.lastAccuracy < 40) {
+      if (ride.last) { var dd = RC.fastDist(ride.last, latlng); if (dd < 800) ride.km += dd / 1000; }
+      ride.last = latlng;
+      if (!ride.pts.length || RC.fastDist(ride.pts[ride.pts.length - 1], latlng) > 25) ride.pts.push([latlng[0], latlng[1]]);
+      ride.vmax = Math.max(ride.vmax, st.lastSpeedKmh || 0);
+      var ln = RC.lean.value();
+      if (ln !== null && (st.lastSpeedKmh || 0) > 15) { ride.leanR = Math.max(ride.leanR, ln); ride.leanL = Math.max(ride.leanL, -ln); }
+    }
+    if (!R.arrived && R.meta.total - along < 35 && p.d < 50 && (!ride || !ride.loop || ride.km > 0.5)) {
       R.arrived = true;
-      RC.speak(R.target.mode === "loop" ? "Percurso concluído. Boa volta!" : "Chegaste ao destino.");
-      RC.toast("🏁 Chegaste");
+      arrived();
     }
     if (!R.arrived && !R.rerouting && p.d > 60 && st.lastAccuracy < 50) {
       if (++R.offStrikes >= 3) { reroute(latlng, along); return; }

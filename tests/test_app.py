@@ -192,6 +192,12 @@ def handle(rt):
     if url.endswith("leaflet.min.css"): return rt.fulfill(path=os.path.join(LIBS, "leaflet.css"), content_type="text/css")
     if url.endswith("leaflet.min.js"): return rt.fulfill(path=os.path.join(LIBS, "leaflet.js"), content_type="application/javascript")
     if "leaflet-rotate" in url: return rt.fulfill(path=os.path.join(LIBS, "leaflet-rotate.js"), content_type="application/javascript")
+    if "unpkg.com/pmtiles@" in url: return rt.fulfill(path=os.path.join(LIBS, "pmtiles.js"), content_type="application/javascript")
+    if "unpkg.com/protomaps-leaflet@" in url: return rt.fulfill(path=os.path.join(LIBS, "protomaps-leaflet.js"), content_type="application/javascript")
+    if "raw.githubusercontent.com" in url and "/pt.pmtiles." in url:
+        i = int(url.rsplit(".", 1)[1])
+        state["mapchunks"] = state.get("mapchunks", 0) + 1
+        return rt.fulfill(status=200, content_type="application/octet-stream", body=MAP_BYTES[i * MAP_CHUNK:(i + 1) * MAP_CHUNK])
     if "arcgisonline" in url or "openstreetmap.fr" in url: return rt.fulfill(status=200, content_type="image/png", body=TILE_PNG)
     if "app.test/" in url:
         name = url.split("app.test/")[1].split("?")[0] or "index.html"
@@ -200,6 +206,7 @@ def handle(rt):
         if name == "data/unpaved/%s.json" % TILE_KEY: return js(UNPAVED_TILE)
         if name == "data/curvy/%s.json" % TILE_KEY: return js(CURVY_TILE)
         if name == "data/speed/%s.json" % TILE_KEY: return js(SPEED_TILE)
+        if name == "data/map.json": return js(MAP_JSON)
         if name == "data/poi/%s.json" % TILE_KEY: return js(TILE)
         path = os.path.join(ROOT, name)
         if os.path.isfile(path):
@@ -207,6 +214,15 @@ def handle(rt):
             return rt.fulfill(path=path, content_type=ct)
         return rt.fulfill(status=404, body="")
     return rt.abort()
+
+# mapa vetorial minúsculo para o "mapa sem rede" (dividido em bocados de 100 bytes)
+import tempfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from make_test_map import main as _make_map
+_mp = os.path.join(tempfile.gettempdir(), "rc_test.pmtiles"); _make_map(_mp)
+MAP_BYTES = open(_mp, "rb").read(); MAP_CHUNK = 100
+MAP_JSON = {"build": "20261201", "sha": "abc123", "size": len(MAP_BYTES), "chunks": (len(MAP_BYTES) + MAP_CHUNK - 1) // MAP_CHUNK,
+            "chunk": MAP_CHUNK, "maxzoom": 2, "repo": "MrSr101/Moto-nav"}
 
 import base64, io
 from PIL import Image
@@ -222,7 +238,7 @@ def check(name, ok, info=""):
     results.append(ok)
     print(("PASS " if ok else "FAIL ") + name + ((" — " + str(info)) if info and not ok else ""))
 
-def drive(page, path, every=3, speed=14):
+def drive(page, path, every=3, speed=14, keep_arrival=False):
     """simula andar pela rota: chama a função do GPS com posições ao longo do caminho"""
     pts = path.pts[::every]
     for i in range(1, len(pts)):
@@ -230,6 +246,9 @@ def drive(page, path, every=3, speed=14):
         h = (math.degrees(math.atan2(x1 - x0, y1 - y0)) + 360) % 360
         p = ll(x1, y1)
         page.evaluate("([lat, lon, h, s]) => RC.onPosition({coords: {latitude: lat, longitude: lon, accuracy: 5, speed: s, heading: h}})", [p[0], p[1], h, speed])
+    # fecha o resumo da chegada (para não tapar o resto dos testes)
+    if not keep_arrival and page.evaluate("document.getElementById('arrival-sheet').classList.contains('open')"):
+        page.evaluate("RC.ui.close('arrival-sheet')")
 
 def visible_open(page, sel):
     return page.evaluate("(s) => document.querySelector(s).classList.contains('open')", sel)
@@ -297,7 +316,7 @@ with sync_playwright() as pw:
     page.wait_for_timeout(500)
     start_spoken = page.evaluate("window.__spoken")
     page.evaluate("window.__spoken = []")
-    drive(page, BASE)
+    drive(page, BASE, keep_arrival=True)
     spoken = page.evaluate("window.__spoken")
     check("anuncia curva à direita", any("direita" in s for s in spoken), spoken)
     check("anuncia o gancho (em cotovelo à esquerda)", any("cotovelo à esquerda" in s for s in spoken), spoken)
@@ -308,6 +327,10 @@ with sync_playwright() as pw:
     check("aviso de chuva (80%) no fim do caminho", any("80 por cento" in s for s in start_spoken), start_spoken)
     check("ícone do tempo no ecrã", page.locator("#wx-chip").is_visible())
     check("anuncia a chegada", any("Chegaste" in s for s in spoken), spoken)
+    check("diz como correu a viagem (km, tempo, previsto)", any("Foram" in s and "previsto" in s for s in spoken), spoken)
+    check("resumo da chegada no ecrã", visible_open(page, "#arrival-sheet") and "km" in page.locator("#arrival-body").inner_text(), page.locator("#arrival-body").inner_text())
+    page.screenshot(path=os.path.join(OUT, "chegada.png"))
+    page.click("#btn-arrival-close"); page.wait_for_timeout(200)
 
     # ---------- voltar com rota ativa: pede confirmação ----------
     page.go_back(); page.wait_for_timeout(300)
@@ -642,6 +665,20 @@ with sync_playwright() as pw:
     check("no sentido contrário usa o outro limite (50) e não fica vermelho a 40", page.locator("#limit-sign").inner_text() == "50" and "over" not in (page.get_attribute("#speed-val", "class") or ""))
     page.click("#btn-settings"); page.click('#limit-seg button[data-v="off"]'); page.go_back(); page.wait_for_timeout(200)
     check("esconder o limite nas Definições", not page.locator("#limit-sign").is_visible())
+
+    # ---------- mapa de Portugal sem rede (descarrega sozinho ao abrir) ----------
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(6500)
+    check("descarrega o mapa sem rede sozinho, aos bocados", page.evaluate("RC.offmap.ready()") and state.get("mapchunks", 0) >= MAP_JSON["chunks"], state.get("mapchunks"))
+    got = page.evaluate("RC.offmap.source.getBytes(50, 200).then(r => Array.from(new Uint8Array(r.data)))")
+    check("lê o mapa guardado entre bocados sem erros", bytes(got) == MAP_BYTES[50:250])
+    page.click("#btn-settings"); page.wait_for_timeout(200)
+    page.click('#mapstyle-seg button[data-v="pt"]'); page.wait_for_timeout(1500)
+    check("estilo 'Sem rede' desenha o mapa guardado", page.evaluate("Object.values(RC.map._layers).some(l => l.constructor && l.renderTile)") or page.locator(".leaflet-tile-pane canvas").count() > 0,
+          page.locator(".leaflet-tile-pane canvas").count())
+    page.click('#mapstyle-seg button[data-v="osmfr"]'); page.go_back(); page.wait_for_timeout(300)
+    page.click("#btn-plan-trip"); page.wait_for_timeout(200)
+    check("menu mostra o mapa sem rede pronto", "pronto" in page.locator("#btn-offline").inner_text().lower(), page.locator("#btn-offline").inner_text())
+    page.go_back()
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()
