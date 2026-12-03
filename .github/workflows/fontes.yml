@@ -1,0 +1,61 @@
+name: Fontes oficiais (portagens e radares)
+
+# Descarrega as fontes oficiais (IP/ArcGIS, IMT, ANSR) para um artefacto, para estudar e gerar os dados.
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/fontes.yml"]
+  workflow_dispatch:
+
+jobs:
+  fontes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Descarregar
+        run: |
+          set +e
+          mkdir -p f && cd f
+          UA="Mozilla/5.0 (RotaCurva; github.com/MrSr101/Moto-nav)"
+          g() { curl -sL -m 60 -A "$UA" "$1" -o "$2"; echo "$2: $(wc -c < "$2") bytes"; }
+          # mapa da IP (ArcGIS Instant App) -> web map -> camadas
+          g "https://infraestruturas.maps.arcgis.com/sharing/rest/content/items/5832f1981abe4dbd95f19d5c867123e6?f=json" app_item.json
+          g "https://infraestruturas.maps.arcgis.com/sharing/rest/content/items/5832f1981abe4dbd95f19d5c867123e6/data?f=json" app_data.json
+          WM=$(jq -r '.values.webmap // .map.itemId // empty' app_data.json); echo "webmap=$WM"
+          if [ -n "$WM" ]; then
+            g "https://infraestruturas.maps.arcgis.com/sharing/rest/content/items/$WM?f=json" webmap_item.json
+            g "https://infraestruturas.maps.arcgis.com/sharing/rest/content/items/$WM/data?f=json" webmap.json
+            i=0
+            for U in $(jq -r '.. | objects | select(has("url")) | .url' webmap.json | grep -i "server" | sort -u); do
+              i=$((i+1))
+              g "$U?f=json" layer_$i.json
+              # camada de elementos: tudo em GeoJSON (até 2000 de cada vez)
+              if echo "$U" | grep -Eq "/[0-9]+$"; then
+                for off in 0 2000 4000 6000; do
+                  g "$U/query?where=1%3D1&outFields=*&outSR=4326&f=geojson&resultOffset=$off&resultRecordCount=2000" layer_${i}_$off.geojson
+                done
+              else
+                for L in $(jq -r '.layers[]?.id' layer_$i.json); do
+                  g "$U/$L?f=json" layer_${i}_${L}.json
+                  for off in 0 2000 4000 6000; do
+                    g "$U/$L/query?where=1%3D1&outFields=*&outSR=4326&f=geojson&resultOffset=$off&resultRecordCount=2000" layer_${i}_${L}_$off.geojson
+                  done
+                done
+              fi
+              echo "$i $U" >> urls.txt
+            done
+          fi
+          # IMT: taxas de portagem
+          g "https://www.imt-ip.pt/rodoviario/infraestruturas-rodoviarias/rede-rodoviaria/taxas-de-portagem/" imt.html
+          grep -oiE 'href="[^"]+\.(pdf|xlsx?)"' imt.html | sed 's/href="//;s/"$//' | sort -u > imt_links.txt
+          n=0; while read L; do n=$((n+1)); case "$L" in http*) U="$L";; /*) U="https://www.imt-ip.pt$L";; *) U="https://www.imt-ip.pt/rodoviario/infraestruturas-rodoviarias/rede-rodoviaria/taxas-de-portagem/$L";; esac; g "$U" "imt_$n.$(echo $L | sed 's/.*\.//')"; echo "$n $U" >> imt_files.txt; done < imt_links.txt
+          # ANSR radares à vista e transitoagora
+          g "https://radaresavista.pt/" rav.html
+          g "https://radaresavista.pt/concelhos/" rav_concelhos.html
+          grep -oE '(src|href)="[^"]+"' rav.html rav_concelhos.html | sort -u > rav_links.txt
+          g "https://transitoagora.pt/radares" ta.html
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fontes
+          path: f/
