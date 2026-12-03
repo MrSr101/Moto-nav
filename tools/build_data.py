@@ -95,11 +95,12 @@ WINDOW_M = 2000
 LEVELS = (0.30, 0.50, 0.80)  # densidade de curvatura (curvatura / metro) para os níveis 1, 2, 3
 
 
-def curvy_sections(pts):
-    """pts: [(lat, lon)] de uma estrada contínua -> [(nível, [(lat, lon), ...])] dos troços sinuosos (>= 1 km)."""
+def curvy_density(pts):
+    """pts: [(lat, lon)] de uma estrada contínua -> (seg, cum, dens) com a densidade de curvatura de cada troço
+    numa janela de 2 km centrada nele, ou None se a estrada for curta."""
     import math
     if len(pts) < 3:
-        return []
+        return None
     c = math.cos(math.radians(pts[0][0]))
     xy = [(p[1] * c * 111320.0, p[0] * 111320.0) for p in pts]
     n = len(xy)
@@ -110,20 +111,15 @@ def curvy_sections(pts):
         area2 = abs((xy[i][0] - xy[i - 1][0]) * (xy[i + 1][1] - xy[i - 1][1]) - (xy[i + 1][0] - xy[i - 1][0]) * (xy[i][1] - xy[i - 1][1]))
         if area2 > 1e-6 and a > 1 and b > 1:
             rad[i] = a * b * cc / (2 * area2)
-    w = []
+    cum, cw = [0.0], [0.0]
     for i in range(n - 1):
         r = min(rad[i], rad[i + 1])
-        w.append(next((wt for lim, wt in RADIUS_WEIGHTS if r < lim), 0.0) * seg[i])
-    cum = [0.0]
-    cw = [0.0]
-    for i in range(n - 1):
         cum.append(cum[-1] + seg[i])
-        cw.append(cw[-1] + w[i])
+        cw.append(cw[-1] + next((wt for lim, wt in RADIUS_WEIGHTS if r < lim), 0.0) * seg[i])
     total = cum[-1]
     if total < 1000:
-        return []
-    # densidade numa janela de 2 km centrada em cada troço
-    lvl = []
+        return None
+    dens = []
     lo = hi = 0
     for i in range(n - 1):
         mid = (cum[i] + cum[i + 1]) / 2
@@ -132,8 +128,31 @@ def curvy_sections(pts):
             lo += 1
         while hi < n - 1 and cum[hi] < b:
             hi += 1
-        dens = (cw[hi] - cw[lo]) / max(1.0, cum[hi] - cum[lo])
-        lvl.append(3 if dens >= LEVELS[2] else 2 if dens >= LEVELS[1] else 1 if dens >= LEVELS[0] else 0)
+        dens.append((cw[hi] - cw[lo]) / max(1.0, cum[hi] - cum[lo]))
+    return seg, cum, dens
+
+
+def curvy_levels(all_dens):
+    """Limiares escolhidos a partir dos próprios dados: nível 1 = 12% de km mais sinuosos de Portugal,
+    nível 2 = 6%, nível 3 = 2,5% (com mínimos fixos, para nunca marcar estradas quase retas)."""
+    items = sorted(all_dens)  # (densidade, comprimento)
+    total = sum(l for _, l in items) or 1
+    out, acc, k = [], 0.0, len(items)
+    targets = [0.88, 0.94, 0.975]
+    for d, l in items:
+        acc += l
+        while targets and acc / total >= targets[0]:
+            out.append(d)
+            targets.pop(0)
+    while len(out) < 3:
+        out.append(float("inf"))
+    floors = (0.30, 0.50, 0.80)
+    return tuple(max(o, f) for o, f in zip(out, floors))
+
+
+def curvy_sections(pts, seg, cum, dens, levels):
+    n = len(pts)
+    lvl = [3 if d >= levels[2] else 2 if d >= levels[1] else 1 if d >= levels[0] else 0 for d in dens]
     out = []
     i = 0
     while i < n - 1:
@@ -144,7 +163,7 @@ def curvy_sections(pts):
         while j + 1 < n - 1 and lvl[j + 1]:
             j += 1
         length = cum[j + 1] - cum[i]
-        if length >= 1000:
+        if length >= 1500:
             lv = round(sum(lvl[k] * seg[k] for k in range(i, j + 1)) / length)
             out.append((max(1, lv), simplify(pts[i:j + 2], 5)))
         i = j + 1
@@ -366,8 +385,17 @@ def main(src, out):
     cv_tiles = defaultdict(list)
     cv_km = [0.0, 0.0, 0.0]
     chains = chain_roads(h.roads)
+    analysed = []
+    all_dens = []
     for pts in chains:
-        for lv, sec in curvy_sections(pts):
+        r = curvy_density(pts)
+        if r:
+            analysed.append((pts,) + r)
+            all_dens.extend(zip(r[2], r[0]))
+    levels = curvy_levels(all_dens) if all_dens else LEVELS
+    print("limiares de curvatura (níveis 1, 2, 3):", ", ".join(f"{x:.2f}" for x in levels))
+    for pts, seg, cum, dens in analysed:
+        for lv, sec in curvy_sections(pts, seg, cum, dens, levels):
             enc = [lv, round(sec[0][0] * 1e5), round(sec[0][1] * 1e5)]
             for a, b in zip(sec, sec[1:]):
                 enc.append(round(b[0] * 1e5) - round(a[0] * 1e5))
