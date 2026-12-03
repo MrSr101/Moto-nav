@@ -188,3 +188,32 @@
 .wx-row { display: grid; grid-template-columns: 52px 1fr 62px 58px 48px; gap: 6px; align-items: center; font-size: 13px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
 .wx-wet { color: var(--warn); font-weight: 600; }
 @media (max-height: 500px) { .wx-chip { top: 64px; } }
+
+/* ---- comandos grandes para usar com luvas ---- */
+.recenter { width: 72px; height: 72px; border-radius: 22px; bottom: 100px; }
+.recenter svg { width: 32px; height: 32px; }
+.compass { position: absolute; z-index: 20; right: 14px; bottom: 184px; width: 58px; height: 58px; border-radius: 50%; }
+.compass svg { width: 30px; height: 30px; transition: transform .2s; }
+.plan-btn { width: 60px; height: 60px; bottom: 100px; }
+.chip-x { width: 60px; height: 60px; font-size: 26px; }
+/* com rota: destino em cima, distância/tempo por baixo, botão de cancelar à direita */
+.search-chip.has-route { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; padding: 8px 10px 8px 16px; }
+.search-chip.has-route #search-label { grid-column: 1; grid-row: 1; font-weight: 600; }
+.search-chip.has-route #search-sub { grid-column: 1; grid-row: 2; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-chip.has-route .chip-x { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
+/* indicadores por baixo da barra de cima (a altura dela muda, por isso vem de --top-h) */
+.lean-gauge, .wx-chip { top: calc(var(--top-h, 76px) + 8px); }
+/* barra de baixo: sem fundo, só os números, grandes e com contorno para se lerem sobre o mapa */
+.status-pod { flex: 0 1 auto; background: none; border: none; box-shadow: none; backdrop-filter: none; padding: 4px 6px; gap: 18px; }
+.status-pod .status-text, .route-metric .n, .route-metric .u { text-shadow: 0 0 3px var(--bg), 0 0 6px var(--bg), 0 0 10px var(--bg), 0 1px 2px var(--bg); }
+.status-pod .status-text { color: var(--text); }
+.route-metric { text-align: left; }
+.route-metric .n { font-size: 38px; line-height: 1; font-weight: 700; }
+.route-metric .u { font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--text); opacity: .85; margin-top: 2px; }
+.route-divider { display: none; }
+@media (orientation: landscape) {
+  .recenter { width: 64px; height: 64px; bottom: 76px; }
+  .compass { right: auto; left: 14px; bottom: 76px; width: 52px; height: 52px; }
+  .plan-btn { width: 52px; height: 52px; right: 14px; left: auto; bottom: 150px; }
+  .route-metric .n { font-size: 30px; }
+}

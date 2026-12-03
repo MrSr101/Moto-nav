@@ -73,8 +73,25 @@
     }));
   }
 
+  // ponto de estrada de terra mais perto de p (até radiusM), para os percursos "Terra" passarem por lá
+  function nearestDirt(p, radiusM) {
+    return RC.poi.index().then(function (idx) {
+      if (!idx || !idx.unpaved) return null;
+      var k = Math.floor(p[0] / idx.tile) + "_" + Math.floor(p[1] / idx.tile);
+      if (!idx.unpaved[k]) return null;
+      return loadTile(k).then(function (grid) {
+        var n = Math.ceil(radiusM / 20), cy = Math.floor(p[0] / CELL), cx = Math.floor(p[1] / CELL), best = null, bd = radiusM;
+        for (var dy = -n; dy <= n; dy++) for (var dx = -n; dx <= n; dx++) {
+          var list = grid[(cy + dy) + ":" + (cx + dx)];
+          if (list) for (var i = 0; i < list.length; i++) { var d = RC.fastDist(p, list[i]); if (d < bd) { bd = d; best = list[i]; } }
+        }
+        return best;
+      });
+    }).catch(function () { return null; });
+  }
+
   RC.surface = {
-    analyse: analyse, annotate: annotate, total: total,
+    analyse: analyse, annotate: annotate, total: total, nearestDirt: nearestDirt,
     avoid: function () { return RC.settings.surface !== "any"; },
     text: function (m) { return m >= 50 ? " · ⚠ " + RC.fmtDist(m) + " de terra" : ""; }
   };

@@ -5,7 +5,7 @@
 
   var map = L.map("map", {
     zoomControl: false, attributionControl: false, preferCanvas: true,
-    rotate: true, rotateControl: false, touchRotate: false, shiftKeyRotate: false, compassBearing: false
+    rotate: true, rotateControl: false, touchRotate: true, shiftKeyRotate: false, compassBearing: false
   }).setView([38.7223, -9.1393], 15);
   RC.map = map;
   RC.mapCanRotate = !window.__rotateFailed && typeof map.setBearing === "function";
@@ -61,6 +61,13 @@
   }
   RC.programmatic = programmatic;
   map.on("dragstart zoomstart", function () { if (suppress <= 0) RC.follow.on = false; });
+  // rodar com dois dedos: deixa de seguir (o botão de centrar volta a seguir e a rodar sozinho)
+  map.on("rotate", function () {
+    if (suppress <= 0) RC.follow.on = false;
+    var b = RC.mapCanRotate ? map.getBearing() : 0, n = RC.$("compass-needle");
+    if (n) n.style.transform = "rotate(" + (-b) + "deg)"; // a agulha aponta sempre para norte
+    RC.updateMarkerHeading();
+  });
   RC.followLatLng = function (latlng, zoom) { programmatic(function () { map.setView(latlng, zoom, { animate: true }); }); };
   // o plugin roda o mapa no sentido contrário ao rumo: para pôr o rumo H para cima, bearing = 360 - H
   RC.setMapBearing = function (headingDeg) {
@@ -83,7 +90,16 @@
   };
   RC.recenter = function () {
     RC.follow.on = true;
+    var h = RC.state.lastGoodHeading;
+    RC.setMapBearing(S.headingUp && h !== null ? h : 0);
     if (marker) RC.followLatLng(marker.getLatLng(), Math.max(map.getZoom(), 16));
+  };
+  // a seta aponta para o rumo real em qualquer rotação do mapa (ecrã = rumo + rotação do mapa)
+  RC.updateMarkerHeading = function () {
+    var h = RC.state.lastGoodHeading;
+    if (h === null) return;
+    var b = RC.mapCanRotate ? map.getBearing() : 0;
+    RC.rotateMarker(((h + b) % 360 + 360) % 360);
   };
 
   /* ---------- Marcador da mota ---------- */
@@ -116,5 +132,10 @@
   };
 
   window.addEventListener("resize", function () { map.invalidateSize(); });
+  // altura da barra de cima → CSS (--top-h), para o inclinómetro e o tempo nunca ficarem por cima do destino
+  var topbar = document.querySelector(".topbar");
+  function setTopH() { document.documentElement.style.setProperty("--top-h", topbar.getBoundingClientRect().height + "px"); }
+  if (window.ResizeObserver) new ResizeObserver(setTopH).observe(topbar);
+  setTopH();
   window.addEventListener("orientationchange", function () { setTimeout(function () { map.invalidateSize(); }, 300); });
 })(window.RC);

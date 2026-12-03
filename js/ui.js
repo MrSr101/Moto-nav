@@ -176,10 +176,11 @@
     document.querySelectorAll("#loop-dist-row button").forEach(function (b) { b.addEventListener("click", function () { setLoopKm(+b.dataset.km); }); });
     slider.addEventListener("input", function (e) { setLoopKm(+e.target.value); });
     $("btn-plan-trip").addEventListener("click", function () { openPanel("loop-sheet"); });
+    seg("loop-style-seg", function (v) { return v === (S.loopStyle || "fast"); }, function (v) { S.loopStyle = v; });
     $("btn-confirm-loop").addEventListener("click", function () {
       closePanel("loop-sheet");
       if (!RC.state.lastLatLng) { RC.toast("Espera pela localização GPS antes de criar um percurso."); return; }
-      RC.requestLoop(RC.state.lastLatLng, loopKm);
+      RC.requestLoop(RC.state.lastLatLng, loopKm, S.loopStyle || "fast");
     });
 
     // tocar no mapa: fecha o painel aberto, senão escolhe esse ponto como destino
@@ -209,9 +210,16 @@
     window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", function () { if (S.theme === "auto") applyTheme(); });
     applyTheme();
     seg("mapstyle-seg", function (v) { return v === S.mapStyle; }, function (v) { S.mapStyle = v; RC.setMapStyle(v); });
-    seg("headingup-seg", function (v) { return (v === "on") === S.headingUp; }, function (v) {
-      S.headingUp = v === "on";
-      if (!S.headingUp) { RC.setMapBearing(0); RC.rotateMarker(RC.state.lastGoodHeading || 0); }
+    function setHeadingUp(on) {
+      S.headingUp = on;
+      if (!on) { RC.setMapBearing(0); RC.updateMarkerHeading(); }
+      else RC.recenter();
+    }
+    var paintHeading = seg("headingup-seg", function (v) { return (v === "on") === S.headingUp; }, function (v) { setHeadingUp(v === "on"); });
+    // bússola: um toque alterna entre norte para cima e mapa sempre à frente
+    $("btn-compass").addEventListener("click", function () {
+      setHeadingUp(!S.headingUp); RC.saveSettings(); paintHeading();
+      RC.toast(S.headingUp ? "Mapa sempre à frente" : "Norte para cima", 1800);
     });
     seg("voice-seg", function (v) { return (v === "on") === S.voiceOn; }, function (v) { S.voiceOn = v === "on"; });
     seg("radar-seg", function (v) { return v === S.radarShow; }, function (v) { S.radarShow = v; RC.radars.render(); });
@@ -224,21 +232,6 @@
     $("pin-size").addEventListener("input", function (e) { S.pinSize = +e.target.value; RC.saveSettings(); RC.refreshMarkerStyle(); });
     highlightSwatch();
     RC.refreshMarkerStyle();
-
-    // importar link do Google Maps (origem e destino; o caminho é calculado pela app)
-    $("btn-import-gmaps").addEventListener("click", function () {
-      var link = window.prompt("Cola aqui o link do Google Maps (com origem e destino):", "");
-      if (!link) return;
-      var m = link.trim().match(/\/maps\/dir\/([^\/@]+)\/([^\/@]+)/);
-      if (!m) { RC.toast('Não encontrei origem e destino nesse link. Tem de ser um link de "Direções", com dois locais. Os links curtos (maps.app.goo.gl) abre-os primeiro no navegador e copia o endereço completo.', 9000); return; }
-      var o = decodeURIComponent(m[1].replace(/\+/g, " ")), d = decodeURIComponent(m[2].replace(/\+/g, " "));
-      RC.toast("A importar rota…", 5000);
-      Promise.all([RC.geocodeOne(o), RC.geocodeOne(d)]).then(function (res) {
-        if (!res[0] || !res[1]) { RC.toast('Não consegui localizar "' + (res[0] ? d : o) + '" — tenta um nome mais específico.'); return; }
-        closePanel("drawer");
-        RC.requestRoute(res[0].latlng, res[1].latlng, res[1].label, "fast");
-      });
-    });
 
     // botão voltar
     history.replaceState({ rc: 0 }, "");

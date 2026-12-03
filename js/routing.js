@@ -190,35 +190,58 @@
   var DIR_NAMES = ["norte", "nordeste", "este", "sudeste", "sul", "sudoeste", "oeste", "noroeste"];
   function dirName(b) { return DIR_NAMES[Math.round(((b % 360) + 360) % 360 / 45) % 8]; }
 
-  /* Percurso circular: três tentativas em direções diferentes (a 120° umas das outras).
+  /* Percurso circular, em três estilos:
+     - "fast": estradas boas, sem terra (3 direções, mais 3 se alguma tiver terra);
+     - "curvy": experimenta 6 direções e fica com as 3 com mais curvas, sem terra;
+     - "dirt": procura estradas de terra (off-road) — os pontos de passagem "agarram-se" à terra mais próxima.
      Os pontos ficam num círculo que passa pela tua posição, com o tamanho certo para a distância pedida. */
-  function planLoop(origin, targetKm) {
-    var b0 = Math.random() * 360;
-    function one(dir, km, attempt) {
+  function planLoop(origin, targetKm, style) {
+    style = style || "fast";
+    var b0 = Math.random() * 360, dirt = style === "dirt";
+    function circle(dir, km) {
       var rho = km / (2 * Math.PI * 1.3); // estradas ~30% mais compridas do que a linha reta
       var c = RC.destPoint(origin, rho, dir);
-      var pts = [origin, RC.destPoint(c, rho, dir + 270), RC.destPoint(c, rho, dir), RC.destPoint(c, rho, dir + 90), origin];
-      return safe(osrmRoutes(pts)).then(function (rs) {
+      var pts = [RC.destPoint(c, rho, dir + 270), RC.destPoint(c, rho, dir), RC.destPoint(c, rho, dir + 90)];
+      if (!dirt) return Promise.resolve(pts);
+      var r = Math.max(800, Math.min(4000, rho * 400));
+      return Promise.all(pts.map(function (p) { return RC.surface.nearestDirt(p, r).then(function (q) { return q || p; }); }));
+    }
+    function one(dir, km, attempt) {
+      return circle(dir, km).then(function (mid) {
+        return safe(osrmRoutes([origin].concat(mid, [origin])));
+      }).then(function (rs) {
         if (!rs.length) return null;
         var ratio = rs[0].distance / 1000 / targetKm;
         if (attempt === 0 && (ratio > 1.3 || ratio < 0.75)) {
           return one(dir, km / ratio, 1).then(function (c2) { return c2 || withDir(candidate(rs[0]), dir); });
         }
         return withDir(candidate(rs[0]), dir);
-      }).then(function (c) { return c ? RC.surface.annotate([c]).then(function (l) { return l[0]; }) : null; });
+      }).then(function (c) {
+        if (!c || c.unpaved) return c;
+        return RC.surface.annotate([c]).then(function (l) { return l[0]; });
+      });
     }
     function withDir(c, dir) { c.dir = dir; return c; }
     function finish(res) {
-      var ok = distinct(res.filter(Boolean).sort(function (a, b) { return (RC.surface.avoid() ? a.unpavedM - b.unpavedM : 0); }), 3);
+      var list = res.filter(Boolean);
+      if (dirt) list.sort(function (a, b) { return b.unpavedM - a.unpavedM; });
+      else {
+        var clean = list.filter(function (c) { return c.unpavedM < 100; });
+        if (clean.length) list = clean.concat(list.filter(function (c) { return c.unpavedM >= 100; }).sort(function (a, b) { return a.unpavedM - b.unpavedM; }));
+        if (style === "curvy") list = list.slice(0, Math.max(3, clean.length)).sort(function (a, b) { return (a.unpavedM >= 100) - (b.unpavedM >= 100) || b.meta.curveScore - a.meta.curveScore; });
+      }
+      var ok = distinct(list, 3);
       ok.forEach(function (c) {
         c.title = "Para " + dirName(c.dir);
-        c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta) + RC.surface.text(c.unpavedM);
+        c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta) +
+          (dirt ? (c.unpavedM >= 50 ? " · 🟫 " + RC.fmtDist(c.unpavedM) + " de terra" : " · sem terra por perto") : RC.surface.text(c.unpavedM));
       });
       return ok;
     }
-    return Promise.all([0, 120, 240].map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (res) {
+    var first = style === "fast" ? [0, 120, 240] : [0, 60, 120, 180, 240, 300];
+    return Promise.all(first.map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (res) {
       var clean = res.filter(function (c) { return c && c.unpavedM < 100; });
-      if (!RC.surface.avoid() || clean.length >= 3) return finish(res);
+      if (style !== "fast" || clean.length >= 3) return finish(res);
       // alguns têm terra: experimenta mais três direções e fica com os que têm menos
       return Promise.all([60, 180, 300].map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (more) { return finish(res.concat(more)); });
     });
@@ -253,11 +276,12 @@
       else showChoices(list, target);
     }).catch(function () { failed("Erro ao calcular a rota. Verifica a ligação à internet."); });
   };
-  RC.requestLoop = function (origin, km) {
+  RC.requestLoop = function (origin, km, style) {
     RC.$("search-label").textContent = "A gerar percursos…";
-    planLoop(origin, km).then(function (list) {
+    if (style !== "fast") RC.toast(style === "dirt" ? "À procura de estradas de terra…" : "À procura das voltas com mais curvas…", 6000);
+    planLoop(origin, km, style).then(function (list) {
       if (!list.length) return failed("Não foi possível gerar o percurso circular.");
-      var target = { dest: null, label: "Percurso circular", mode: "loop" };
+      var target = { dest: null, label: style === "dirt" ? "Volta de terra" : style === "curvy" ? "Volta com curvas" : "Percurso circular", mode: "loop", dirtWanted: style === "dirt" };
       if (list.length === 1) RC.nav.start(list[0], target);
       else showChoices(list, target);
     }).catch(function () { failed("Erro ao gerar o percurso. Verifica a ligação à internet."); });

@@ -1,11 +1,11 @@
 // v4 — a app vem SEMPRE da rede primeiro, para cada versão nova chegar logo ao telemóvel;
 // o cache só serve sem rede. A base de dados (data/) vem do cache primeiro e atualiza em fundo.
-const CACHE = "motonav-shell-v5";
+const CACHE = "motonav-shell-v6";
 const DATA = "motonav-data-v1";
 const SHELL = [
   "./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./css/app.css",
   "./js/core.js", "./js/voice.js", "./js/map.js", "./js/curves.js", "./js/surface.js", "./js/routing.js", "./js/nav.js",
-  "./js/radars.js", "./js/poi.js", "./js/favorites.js", "./js/lean.js", "./js/weather.js", "./js/ui.js", "./js/main.js"
+  "./js/radars.js", "./js/poi.js", "./js/favorites.js", "./js/lean.js", "./js/weather.js", "./js/gmaps.js", "./js/ui.js", "./js/main.js"
 ];
 
 self.addEventListener("install", (e) => {

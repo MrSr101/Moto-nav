@@ -78,6 +78,8 @@ def osrm_body(url):
         return [R_WIGGLY] if len(state["osrm"]) % 2 else [R_TOO_LONG]
     if state["mode"] == "loop":
         return [[R1, R2, R3][len(state["osrm"]) % 3]]
+    if state["mode"] == "loopdirt":
+        return [[R_DIRT, R1, R2, R3][len(state["osrm"]) % 4]]
     if state["mode"] == "dirt":
         return [R_DIRT] if n_pts == 2 else [R_PAVED]
     if state["mode"] == "spiky":
@@ -110,8 +112,8 @@ def weather_body(url):
         last = i == len(lats) - 1
         hours = [now + h * 3600 for h in range(72)]
         out.append({"hourly": {"time": hours, "temperature_2m": [12 + i for _ in hours], "precipitation_probability": [80 if last else 10 for _ in hours],
-                               "precipitation": [1.2 if last else 0 for _ in hours], "weather_code": [61 if last else 1 for _ in hours],
-                               "wind_speed_10m": [15 for _ in hours], "wind_gusts_10m": [30 for _ in hours]},
+                               "precipitation": [1.2 if last else 0 for _ in hours], "weather_code": [61 if last else 0 for _ in hours],
+                               "wind_speed_10m": [15 for _ in hours], "wind_gusts_10m": [30 for _ in hours], "is_day": [0 for _ in hours]},
                     "daily": {"time": [now // 86400 * 86400 + d * 86400 for d in range(3)], "weather_code": [61, 3, 0], "temperature_2m_max": [17, 16, 18],
                               "temperature_2m_min": [9, 8, 10], "precipitation_probability_max": [80, 20, 0], "wind_gusts_10m_max": [45, 30, 20]}})
     return out if len(out) > 1 else out[0]
@@ -364,6 +366,66 @@ with sync_playwright() as pw:
     deg = int(page.locator("#lean-deg").inner_text().rstrip("°"))
     check("inclinómetro: telemóvel em qualquer posição, 72 km/h a 20°/s ≈ 45°", 40 <= deg <= 48, deg)
     page.screenshot(path=os.path.join(OUT, "inclinacao.png"))
+
+    # ---------- percurso circular de terra ----------
+    page.evaluate("RC.nav.clear()")
+    state["mode"] = "loopdirt"; state["osrm"] = []
+    page.click("#btn-plan-trip"); page.wait_for_timeout(200)
+    page.click('#loop-style-seg button[data-v="dirt"]')
+    page.click("#btn-confirm-loop"); page.wait_for_timeout(3500)
+    subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
+    check("volta de terra: a com mais terra primeiro", bool(subs) and "de terra" in subs[0], subs)
+    page.go_back(); page.wait_for_timeout(300)
+    state["osrm"] = []
+    page.click("#btn-plan-trip"); page.wait_for_timeout(200)
+    page.click('#loop-style-seg button[data-v="fast"]')
+    page.click("#btn-confirm-loop"); page.wait_for_timeout(3500)
+    subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
+    check("volta rápida: sem terra nas primeiras", bool(subs) and "terra" not in subs[0], subs)
+    page.go_back(); page.wait_for_timeout(300)
+
+    # ---------- noite: lua em vez de sol; ecrã para luvas ----------
+    state["mode"] = "single"
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Destino com um nome bastante comprido para testar')" % json.dumps(ll(0, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]')
+    page.click("#btn-confirm-route"); page.wait_for_timeout(2000)
+    pins = " ".join(page.locator(".wx-pin").all_inner_texts())
+    check("de noite mostra a lua, não o sol", "🌙" in pins and "☀" not in pins, pins)
+    check("resumo diz o tempo à chegada", any("Quando chegares" in t for t in page.evaluate("window.__spoken")), page.evaluate("window.__spoken"))
+    box = lambda sel: page.locator(sel).bounding_box()
+    check("botão de centrar grande (≥ 70 px)", box("#btn-recenter")["width"] >= 70, box("#btn-recenter"))
+    check("botão de cancelar grande (≥ 58 px)", box("#chip-x")["width"] >= 58, box("#chip-x"))
+    fs = page.evaluate("parseFloat(getComputedStyle(document.querySelector('.route-metric .n')).fontSize)")
+    check("km e tempo restantes em letra grande", fs >= 34, fs)
+    check("sem barra de fundo nos números", page.evaluate("getComputedStyle(document.getElementById('status-pod')).backgroundColor") in ("rgba(0, 0, 0, 0)", "transparent"))
+    top_bottom = box(".topbar")["y"] + box(".topbar")["height"]
+    check("inclinómetro não tapa o destino", box("#lean-gauge")["y"] >= top_bottom - 1, (box("#lean-gauge"), top_bottom))
+    check("tempo não tapa o destino", box("#wx-chip")["y"] >= top_bottom - 1)
+    check("nome do destino visível com rota", box("#search-label")["width"] > 100, box("#search-label"))
+    page.screenshot(path=os.path.join(OUT, "luvas.png"))
+    page.click("#btn-compass"); page.wait_for_timeout(200)
+    check("bússola alterna para norte para cima", page.evaluate("RC.settings.headingUp") is False)
+    page.click("#btn-compass"); page.wait_for_timeout(200)
+    check("e volta a sempre à frente", page.evaluate("RC.settings.headingUp") is True)
+    check("rodar com dois dedos ativo", page.evaluate("RC.map.options.touchRotate === true"))
+    page.evaluate("RC.nav.clear()")
+
+    # ---------- Google Maps ----------
+    P = lambda t: page.evaluate("(t) => RC.gmaps.parse(t)", t)
+    r = P("https://www.google.com/maps/dir/Lisboa/Sintra/@38.7,-9.2,11z")
+    check("link de direções → rota", r and r["kind"] == "route" and r["to"] == "Sintra", r)
+    r = P("https://www.google.com/maps/place/Caf%C3%A9+Central/@38.70,-9.10,17z/data=!3m1!4b1!4m6!3m5!8m2!3d38.7123!4d-9.1456")
+    check("link de sítio → nome e coordenadas exatas", r and r["name"] == "Café Central" and r["latlng"] == [38.7123, -9.1456], r)
+    r = P("Café Teste\nRua X 10, Oeiras\nhttps://maps.app.goo.gl/abc123")
+    check("texto de partilha → nome e morada", r and r["name"] == "Café Teste" and "Rua X" in r["address"], r)
+    check("só link curto → explica o que fazer", P("https://maps.app.goo.gl/abc123")["kind"] == "short")
+    page.goto("https://app.test/index.html?title=Caf%C3%A9+Teste&text=Caf%C3%A9+Teste%0ARua+X+10%2C+Oeiras%0Ahttps%3A%2F%2Fmaps.app.goo.gl%2Fabc")
+    page.wait_for_timeout(2500)
+    favs = page.evaluate("localStorage.getItem('motonav_favorites_v1')") or ""
+    check("partilha do Google Maps guarda nos favoritos", "Café Teste" in favs, favs)
+    check("e abre o painel para ir lá", visible_open(page, "#route-sheet"))
+    check("endereço limpo depois da partilha", "?" not in page.url, page.url)
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

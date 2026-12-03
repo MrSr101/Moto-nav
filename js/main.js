@@ -21,7 +21,6 @@
     RC.lean.onGps(moving ? raw : null, st.lastSpeedKmh);
 
     var rotate = st.lastGoodHeading !== null && S.headingUp && RC.mapCanRotate;
-    if (st.lastGoodHeading !== null) RC.rotateMarker(rotate ? 0 : st.lastGoodHeading);
 
     var dot = RC.$("gps-dot"); if (dot) dot.classList.add("ok");
     if (RC.nav.active()) RC.nav.onPosition(latlng);
@@ -35,6 +34,7 @@
         RC.followLatLng(RC.nav.active() ? RC.lookAheadCenter(latlng, st.lastGoodHeading, zoom) : latlng, zoom);
       } else RC.followLatLng(latlng, zoom);
     }
+    RC.updateMarkerHeading();
   }
 
   function onPositionError(err) {
@@ -60,6 +60,7 @@
     RC.radars.init();
     RC.lean.init();
     RC.weather.init();
+    RC.gmaps.init();
 
     if (!window.isSecureContext) RC.showErr("Esta página não está em HTTPS — a localização e os sensores não vão funcionar.");
     if ("geolocation" in navigator) navigator.geolocation.watchPosition(onPosition, onPositionError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });

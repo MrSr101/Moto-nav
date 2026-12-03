@@ -77,7 +77,16 @@
     save();
   }
 
+  // acrescenta (ou atualiza, se já existir no mesmo sítio) um favorito
+  function add(name, latlng) {
+    var ex = findFor({ latlng: latlng });
+    if (ex) ex.name = name;
+    else favorites.push({ id: "f" + Date.now(), name: name, lat: latlng[0], lon: latlng[1] });
+    save();
+  }
+
   RC.favorites = {
+    add: add,
     init: function () {
       layer = L.layerGroup().addTo(RC.map);
       RC.$("btn-fav-toggle").addEventListener("click", toggle);

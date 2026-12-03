@@ -14,7 +14,12 @@
     80: ["🌦️", "aguaceiros fracos"], 81: ["🌧️", "aguaceiros"], 82: ["⛈️", "aguaceiros fortes"], 85: ["🌨️", "aguaceiros de neve"], 86: ["🌨️", "aguaceiros de neve fortes"],
     95: ["⛈️", "trovoada"], 96: ["⛈️", "trovoada com granizo"], 99: ["⛈️", "trovoada com granizo forte"]
   };
-  function wmo(code) { return WMO[code] || ["🌡️", "tempo incerto"]; }
+  // de noite não há sol: céu limpo passa a lua
+  function wmo(code, night) {
+    var w = WMO[code] || ["🌡️", "tempo incerto"];
+    if (night && code <= 2) return [code === 2 ? "☁️" : "🌙", code === 0 ? "noite limpa" : code === 1 ? "noite com poucas nuvens" : "noite parcialmente nublada"];
+    return w;
+  }
   function hhmm(t) { var d = new Date(t * 1000); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
   function hourWord(t) { var h = new Date(t * 1000).getHours(); return h === 1 ? "à uma hora" : h === 0 ? "à meia-noite" : h === 12 ? "ao meio-dia" : "às " + h + " horas"; }
 
@@ -33,7 +38,7 @@
   function fetchFor(points) {
     var url = "https://api.open-meteo.com/v1/forecast?latitude=" + points.map(function (s) { return s.p[0].toFixed(3); }).join(",") +
       "&longitude=" + points.map(function (s) { return s.p[1].toFixed(3); }).join(",") +
-      "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m" +
+      "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,is_day" +
       "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max" +
       "&timezone=auto&timeformat=unixtime&forecast_days=3";
     return RC.fetchJson(url, null, 12000).then(function (d) { return Array.isArray(d) ? d : [d]; });
@@ -44,7 +49,8 @@
     for (var i = 0; i < h.time.length; i++) { var dd = Math.abs(h.time[i] - t); if (dd < bd) { bd = dd; best = i; } }
     return {
       t: h.time[best], temp: h.temperature_2m[best], prob: h.precipitation_probability[best] || 0, mm: h.precipitation[best] || 0,
-      code: h.weather_code[best], wind: h.wind_speed_10m[best], gust: h.wind_gusts_10m[best]
+      code: h.weather_code[best], wind: h.wind_speed_10m[best], gust: h.wind_gusts_10m[best],
+      night: h.is_day ? h.is_day[best] === 0 : false
     };
   }
   function dayOf(daily, t) {
@@ -69,8 +75,9 @@
     var windy = pts.slice().sort(function (a, b) { return b.w.gust - a.w.gust; })[0];
     if (windy.w.gust >= 50) parts.push("Cuidado com rajadas de vento até " + Math.round(windy.w.gust) + " quilómetros por hora.");
     if (pts.some(function (s) { return s.w.code === 45 || s.w.code === 48; })) parts.push("Pode haver nevoeiro.");
-    var d = res.day, when = d.i === 0 ? "hoje" : d.i === 1 ? "amanhã" : "depois de amanhã";
-    parts.push((loop ? "Por aqui, " : "Em " + label + ", ") + when + ": " + wmo(d.code)[1] + ", máxima de " + Math.round(d.max) +
+    var d = res.day, when = d.i === 0 ? "hoje" : d.i === 1 ? "amanhã" : "depois de amanhã", arr = pts[pts.length - 1].w;
+    parts.push((loop ? "Quando voltares" : "Quando chegares a " + label) + ", " + hourWord(arr.t) + ": " + wmo(arr.code, arr.night)[1] + ", " + Math.round(arr.temp) + " graus.");
+    parts.push("Para o dia de " + when + (loop ? "" : " no destino") + ": " + wmo(d.code)[1] + ", máxima de " + Math.round(d.max) +
       " e mínima de " + Math.round(d.min) + " graus" + (d.prob >= 20 ? ", " + d.prob + " por cento de probabilidade de chuva" : "") + ".");
     return parts.join(" ");
   }
@@ -79,20 +86,21 @@
   function render(res, label, loop) {
     layer.clearLayers();
     res.points.forEach(function (s, i) {
-      var w = s.w, ic = wmo(w.code);
+      var w = s.w, ic = wmo(w.code, w.night);
       if (i > 0 && i < res.points.length - 1 && res.points.length > 6 && i % 2) return; // não encher o mapa
       L.marker(s.p, { interactive: true, icon: L.divIcon({ className: "", html: '<div class="wx-pin">' + ic[0] + "<b>" + Math.round(w.temp) + "°</b></div>", iconSize: [58, 26], iconAnchor: [29, 34] }) })
         .bindPopup("<b>" + hhmm(w.t) + "</b> · " + ic[1] + "<br>" + Math.round(w.temp) + "° · chuva " + w.prob + "% · vento " + Math.round(w.wind) + " km/h (rajadas " + Math.round(w.gust) + ")")
         .addTo(layer);
     });
-    var d = res.day, dic = wmo(d.code), chip = RC.$("wx-chip");
-    chip.innerHTML = dic[0] + " <b>" + Math.round(d.max) + "°</b><small>" + Math.round(d.min) + "°</small>";
+    // ícone do canto: o tempo à hora de chegada (de noite mostra a lua), com a máxima e mínima do dia
+    var d = res.day, dic = wmo(d.code), arr = res.points[res.points.length - 1].w, aic = wmo(arr.code, arr.night), chip = RC.$("wx-chip");
+    chip.innerHTML = aic[0] + " <b>" + Math.round(arr.temp) + "°</b><small>" + Math.round(d.min) + "–" + Math.round(d.max) + "°</small>";
     chip.classList.add("show");
     var html = '<div class="wx-day"><span class="wx-big">' + dic[0] + "</span><div><b>" + RC.escHtml(loop ? "Aqui" : label) + "</b> · " + (d.i === 0 ? "hoje" : d.i === 1 ? "amanhã" : "depois de amanhã") +
       "<br>" + dic[1] + " · " + Math.round(d.min) + "° a " + Math.round(d.max) + "° · chuva " + d.prob + "% · rajadas " + Math.round(d.gust) + " km/h</div></div>";
     html += '<div class="wx-rows">';
     res.points.forEach(function (s) {
-      var w = s.w, ic = wmo(w.code);
+      var w = s.w, ic = wmo(w.code, w.night);
       html += '<div class="wx-row"><span class="hud-num">' + hhmm(w.t) + '</span><span>' + (s.along < 100 ? "Partida" : RC.fmtDist(s.along)) + "</span><span>" + ic[0] + " " + Math.round(w.temp) + "°</span>" +
         '<span class="' + (w.prob >= 40 ? "wx-wet" : "") + '">💧 ' + w.prob + "%</span><span>💨 " + Math.round(w.gust) + "</span></div>";
     });

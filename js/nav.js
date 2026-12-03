@@ -65,7 +65,7 @@
       RC.sayDist(c.distance) + ", mais ou menos " + RC.sayDur(c.duration) + ".";
     if (c.fixed) msg += c.fixed === 1 ? " Corrigi um troço de ida e volta." : " Corrigi " + c.fixed + " troços de ida e volta.";
     if (R.spikes.length) msg += " Há um sítio em que a rota volta para trás. Aviso-te quando lá chegares.";
-    if (c.unpavedM >= 50) msg += RC.surface.avoid()
+    if (c.unpavedM >= 50) msg += RC.surface.avoid() && !target.dirtWanted
       ? " Não deu para evitar " + RC.sayDist(c.unpavedM) + " de estrada de terra. Aviso-te antes."
       : " Tem " + RC.sayDist(c.unpavedM) + " de estrada de terra.";
     if (c.toll && c.toll.km >= 0.3) msg += RC.settings.tollPref === "with"
