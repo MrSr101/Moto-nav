@@ -222,3 +222,35 @@
 #map.leaflet-container { background: var(--bg); }
 .fav-edit { color: var(--muted); font-size: 17px; }
 .fav-list-item .nm { cursor: pointer; }
+
+/* ---- menu Viagem ---- */
+.menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.menu-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 76px; padding: 12px 14px; border-radius: 16px;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--text); font-family: inherit; font-size: 14px; font-weight: 600; text-align: left; }
+.menu-tile span { font-size: 22px; }
+.menu-tile.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.num-input { width: 110px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); font-family: inherit; font-size: 15px; text-align: right; }
+/* indicadores pequenos por cima da velocidade (só aparecem quando ativos) */
+.speed-pod { position: relative; }
+.pod-flags { position: absolute; top: -18px; right: 0; display: flex; gap: 6px; font-size: 11px; font-weight: 700; }
+.rec-dot, .live-dot { display: none; padding: 1px 6px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); }
+.rec-dot { color: #EF4444; }
+.rec-dot.show, .live-dot.show { display: inline-block; }
+/* pergunta discreta (abasteceste? estás bem?) */
+.ask-bar { position: absolute; z-index: 40; left: 14px; right: 14px; bottom: 190px; display: none; align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; flex-wrap: wrap; }
+.ask-bar.show { display: flex; }
+.ask-bar span { flex: 1; min-width: 140px; }
+.ask-bar button { min-height: 48px; padding: 0 16px; border-radius: 12px; border: none; background: var(--accent); color: #062420; font-weight: 700; font-family: inherit; font-size: 14px; }
+.ask-bar button + button { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
+.viewer-bar { position: absolute; z-index: 30; left: 14px; right: 14px; top: calc(var(--top-h, 76px) + 8px); display: none; align-items: center; gap: 10px; padding: 8px 12px; font-size: 13px; }
+.viewer-bar.show { display: flex; }
+.viewer-bar span { flex: 1; }
+.viewer-bar button { min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-family: inherit; }
+.live-pin { font-size: 26px; filter: drop-shadow(0 2px 4px rgba(0,0,0,.5)); }
+/* voltas gravadas */
+.trips-list { max-height: 55vh; overflow-y: auto; }
+.trip-row { display: flex; align-items: center; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.trip-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.trip-main span { color: var(--muted); font-size: 12px; }
+.trip-btn { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 18px; }
+body.offline .status-pod::after { content: "sem rede"; margin-left: 8px; font-size: 11px; font-weight: 700; color: var(--warn); text-shadow: 0 0 3px var(--bg); }

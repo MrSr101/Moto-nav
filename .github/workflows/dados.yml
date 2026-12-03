@@ -39,6 +39,7 @@ jobs:
             nwr/natural=peak,beach,waterfall n/highway=speed_camera n/enforcement=maxspeed \
             w/surface=unpaved,dirt,gravel,fine_gravel,compacted,ground,earth,grass,sand,mud,pebblestone,rock,woodchips,shells,soil \
             w/tracktype=grade2,grade3,grade4,grade5 \
+            w/highway=trunk,primary,secondary,tertiary,unclassified \
             -o filtrado.osm.pbf --overwrite
 
       - name: Gerar ficheiros

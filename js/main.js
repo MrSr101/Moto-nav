@@ -26,6 +26,9 @@
     if (RC.nav.active()) RC.nav.onPosition(latlng);
     else { var t = RC.$("status-text"); if (t) t.innerHTML = "<b>GPS ativo</b> · precisão ±" + Math.round(c.accuracy) + " m"; }
     RC.radars.check(latlng);
+    RC.fuel.onPosition(latlng, st.lastSpeedKmh, st.lastAccuracy);
+    RC.trips.onPosition(latlng, st.lastSpeedKmh, st.lastAccuracy);
+    RC.crash.onSpeed(st.lastSpeedKmh);
 
     if (RC.follow.on) {
       var zoom = Math.max(RC.map.getZoom(), RC.nav.active() ? 17 : 16);
@@ -61,6 +64,9 @@
     RC.lean.init();
     RC.weather.init();
     RC.gmaps.init();
+    [RC.fuel, RC.trips, RC.curvyMap, RC.offline, RC.backup, RC.live, RC.crash].forEach(function (m) {
+      try { m.init(); } catch (e) { RC.showErr(e.message); } // uma função nova com problemas não deita a app abaixo
+    });
 
     if (!window.isSecureContext) RC.showErr("Esta página não está em HTTPS — a localização e os sensores não vão funcionar.");
     if ("geolocation" in navigator) navigator.geolocation.watchPosition(onPosition, onPositionError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });

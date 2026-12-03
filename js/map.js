@@ -31,6 +31,12 @@
   var tileLayer = L.tileLayer(st0.url, { subdomains: st0.sub || "abc", maxZoom: 20, maxNativeZoom: st0.max, updateWhenZooming: false, updateWhenIdle: false, keepBuffer: 4, noWrap: true }).addTo(map);
   var tileErrorCount = 0, tileLoadCount = 0, triedStyles = {};
 
+  // URL de um quadrado do mapa atual (para guardar mapas sem rede); mesmo subdomínio que o Leaflet usa
+  RC.tileUrl = function (z, x, y) {
+    var st = MAP_STYLES[currentStyle], sub = st.sub || "abc";
+    return st.url.replace("{s}", sub[Math.abs(x + y) % sub.length]).replace("{z}", z).replace("{x}", x).replace("{y}", y);
+  };
+  RC.tileMaxZoom = function () { return MAP_STYLES[currentStyle].max; };
   RC.setMapStyle = function (key, isFallback) {
     var s = MAP_STYLES[key]; if (!s) return;
     if (!isFallback) triedStyles = {};
@@ -114,6 +120,7 @@
   };
   RC.recenter = function () {
     RC.follow.on = true;
+    if (RC.trips) RC.trips.clearView();
     var h = RC.state.lastGoodHeading;
     RC.setMapBearing(S.headingUp && h !== null ? h : 0);
     if (marker) RC.followLatLng(marker.getLatLng(), Math.max(map.getZoom(), 16));

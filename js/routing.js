@@ -78,7 +78,8 @@
     return {
       raw: raw, coords: t.coords, meta: meta,
       distance: raw.distance * ratio, duration: raw.duration * ratio,
-      toll: estimateToll(raw), fixed: t.fixed, remaining: t.remaining
+      toll: estimateToll(raw), fixed: t.fixed, remaining: t.remaining,
+      turns: RC.turns.build(raw, coords, t.cuts)
     };
   }
   // junta os caminhos de vários pedidos e marca os troços de terra de cada um
@@ -344,6 +345,23 @@
       if (list.length === 1) RC.nav.start(list[0], target);
       else showChoices(list, target);
     }).catch(function () { failed("Erro ao gerar o percurso. Verifica a ligação à internet."); });
+  };
+  // percurso já desenhado (GPX denso): segue-o tal e qual, com as curvas e a terra analisadas
+  RC.candidateFromCoords = function (coords) {
+    var meta = RC.analyseCurves(coords, null);
+    var c = { raw: null, coords: coords, meta: meta, distance: meta.total, duration: meta.total / (55 / 3.6),
+      toll: { km: 0, amount: 0 }, fixed: 0, remaining: [], turns: [] };
+    return RC.surface.annotate([c]).then(function (l) { return l[0]; });
+  };
+  // caminho que passa por vários pontos (máx. 25, o limite do servidor)
+  RC.routeThrough = function (points) {
+    var pts = points;
+    if (pts.length > 25) {
+      pts = [];
+      for (var i = 0; i < 24; i++) pts.push(points[Math.round(i * (points.length - 1) / 24)]);
+      pts.push(points[points.length - 1]);
+    }
+    return osrmRoutes(pts).then(function (rs) { return rs.length ? RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; }) : null; });
   };
   // recálculo em viagem: um só caminho, sem perguntas
   RC.quickRoute = function (points) {

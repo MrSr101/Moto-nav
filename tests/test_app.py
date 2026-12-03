@@ -77,6 +77,8 @@ def osrm_body(url):
         return [R1]
     if state["mode"] == "single":
         return [R1]
+    if state["mode"] == "turns":
+        return [R_TURNS]
     if state["mode"] == "tight":
         if n_pts == 2: return [R_STRAIGHT]
         return [R_WIGGLY] if len(state["osrm"]) % 2 else [R_TOO_LONG]
@@ -105,7 +107,23 @@ R_PAVED = route(STRAIGHT, shift_x=2700, speed=12.0)   # alternativa toda em alca
 _a, _b = ll(2000, 1000), ll(2000, 1800)
 _ea = [round(_a[0] * 1e5), round(_a[1] * 1e5)]; _eb = [round(_b[0] * 1e5), round(_b[1] * 1e5)]
 UNPAVED_TILE = {"w": [[_ea[0], _ea[1], _eb[0] - _ea[0], _eb[1] - _ea[1]]]}
-INDEX = {"tile": 0.25, "built": "2026-12-01", "total": 5, "radars": 2, "tiles": {TILE_KEY: 5}, "unpaved": {TILE_KEY: 1}}
+INDEX = {"tile": 0.25, "built": "2026-12-01", "total": 5, "radars": 2, "tiles": {TILE_KEY: 5}, "unpaved": {TILE_KEY: 1}, "curvy": {TILE_KEY: 1}}
+_c0 = ll(1000, -1000); _cpts = [ll(1000 + 30 * math.sin(i / 3.0), -1000 + i * 20) for i in range(60)]
+_enc = [3, round(_cpts[0][0] * 1e5), round(_cpts[0][1] * 1e5)]
+for _a, _b in zip(_cpts, _cpts[1:]):
+    _enc += [round(_b[0] * 1e5) - round(_a[0] * 1e5), round(_b[1] * 1e5) - round(_a[1] * 1e5)]
+CURVY_TILE = {"r": [_enc]}
+# passos da OSRM com uma viragem à direita e uma rotunda, para as indicações
+def with_turns(r):
+    g = r["geometry"]["coordinates"]
+    r = json.loads(json.dumps(r))
+    r["legs"][0]["steps"] = [
+        {"distance": 600, "name": "", "maneuver": {"type": "depart", "location": g[0]}, "intersections": [{"classes": []}]},
+        {"distance": 500, "name": "Rua Nova", "maneuver": {"type": "turn", "modifier": "right", "location": g[60]}, "intersections": [{"classes": []}]},
+        {"distance": 500, "name": "", "ref": "N247", "maneuver": {"type": "roundabout", "modifier": "right", "exit": 2, "location": g[200]}, "intersections": [{"classes": []}]},
+        {"distance": 0, "name": "", "maneuver": {"type": "arrive", "location": g[-1]}, "intersections": [{"classes": []}]}]
+    return r
+R_TURNS = with_turns(R1)
 
 import time as _time
 def weather_body(url):
@@ -139,6 +157,14 @@ def handle(rt):
     if "overpass" in url:
         state["overpass"] += 1
         return js({"elements": []})
+    if "ntfy.sh" in url:
+        if rt.request.method == "POST":
+            state.setdefault("ntfy", []).append((url, rt.request.post_data))
+            return js({"id": "x", "event": "message"})
+        if "/sse" in url:
+            msg = json.dumps({"lat": LAT0 + 0.01, "lon": LON0 + 0.01, "v": 87, "t": int(_time.time()) - 5, "dest": "Sintra", "km": 12.5, "eta": int(_time.time()) + 900})
+            body = "event: open\ndata: {}\n\nevent: message\ndata: " + json.dumps({"event": "message", "time": int(_time.time()), "message": msg}) + "\n\n"
+            return rt.fulfill(status=200, headers={"Content-Type": "text/event-stream", "Access-Control-Allow-Origin": "*"}, body=body)
     if "api.open-meteo.com" in url:
         state["weather"] = state.get("weather", 0) + 1
         return js(weather_body(url))
@@ -167,6 +193,7 @@ def handle(rt):
         if name == "data/index.json": return js(INDEX)
         if name == "data/radars.json": return js(RADARS)
         if name == "data/unpaved/%s.json" % TILE_KEY: return js(UNPAVED_TILE)
+        if name == "data/curvy/%s.json" % TILE_KEY: return js(CURVY_TILE)
         if name == "data/poi/%s.json" % TILE_KEY: return js(TILE)
         path = os.path.join(ROOT, name)
         if os.path.isfile(path):
@@ -368,7 +395,7 @@ with sync_playwright() as pw:
 
     # ---------- percurso circular: 3 direções ----------
     state["mode"] = "loop"
-    page.click("#btn-plan-trip"); page.wait_for_timeout(200)
+    page.click("#btn-plan-trip"); page.wait_for_timeout(150); page.click("#btn-open-loop"); page.wait_for_timeout(200)
     page.click("#btn-confirm-loop"); page.wait_for_timeout(2500)
     opts = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
     check("percurso circular oferece direções", len(opts) >= 1 and all(o.startswith("Para ") for o in opts), opts)
@@ -389,14 +416,14 @@ with sync_playwright() as pw:
     # ---------- percurso circular de terra ----------
     page.evaluate("RC.nav.clear()")
     state["mode"] = "loopdirt"; state["osrm"] = []
-    page.click("#btn-plan-trip"); page.wait_for_timeout(200)
+    page.click("#btn-plan-trip"); page.wait_for_timeout(150); page.click("#btn-open-loop"); page.wait_for_timeout(200)
     page.click('#loop-style-seg button[data-v="dirt"]')
     page.click("#btn-confirm-loop"); page.wait_for_timeout(3500)
     subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
     check("volta de terra: a com mais terra primeiro", bool(subs) and "de terra" in subs[0], subs)
     page.go_back(); page.wait_for_timeout(300)
     state["osrm"] = []
-    page.click("#btn-plan-trip"); page.wait_for_timeout(200)
+    page.click("#btn-plan-trip"); page.wait_for_timeout(150); page.click("#btn-open-loop"); page.wait_for_timeout(200)
     page.click('#loop-style-seg button[data-v="fast"]')
     page.click("#btn-confirm-loop"); page.wait_for_timeout(3500)
     subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
@@ -481,6 +508,111 @@ with sync_playwright() as pw:
     check("partilha do Google Maps guarda nos favoritos", "Café Teste" in favs, favs)
     check("e abre o painel para ir lá", visible_open(page, "#route-sheet"))
     check("endereço limpo depois da partilha", "?" not in page.url, page.url)
+
+    # ---------- funções novas ----------
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("window.__spoken = []")
+
+    # indicações de direção
+    tl = page.evaluate("(c) => RC.turns.build(%s, c, [])" % json.dumps(R_TURNS), [[p[1], p[0]] for p in R1["geometry"]["coordinates"]])
+    check("indicações: viragem e rotunda", len(tl) == 2 and tl[0]["say"] == "Vira à direita para a Rua Nova" and tl[1]["say"].startswith("Na rotunda, sai na segunda saída"), tl)
+    tl2 = page.evaluate("(c) => RC.turns.build(%s, c, [{from: 500, to: 700}])" % json.dumps(R_TURNS), [[p[1], p[0]] for p in R1["geometry"]["coordinates"]])
+    check("indicação dentro de troço cortado é ignorada", len(tl2) == 1, tl2)
+    state["mode"] = "turns"
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Teste viragens')" % json.dumps(ll(0, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]')
+    page.click("#btn-confirm-route"); page.wait_for_timeout(2000)
+    if visible_open(page, "#route-choices-sheet"): page.locator("#route-choices-list .sheet-opt").first.click(); page.wait_for_timeout(300)
+    page.evaluate("window.__spoken = []")
+    drive(page, BASE, every=2)
+    sp = page.evaluate("window.__spoken")
+    check("diz 'daqui a … vira à direita' e depois 'Vira à direita'", any(t.startswith("Daqui a") and "vira à direita" in t for t in sp) and any(t.startswith("Vira à direita") for t in sp), sp)
+    check("diz a saída da rotunda", any("segunda saída" in t for t in sp), sp)
+    page.evaluate("RC.nav.clear()"); state["mode"] = "single"
+
+    # menu Viagem
+    page.click("#btn-plan-trip"); page.wait_for_timeout(300)
+    check("menu Viagem abre com as opções", visible_open(page, "#trip-sheet") and page.locator(".menu-tile:visible").count() >= 6)
+    check("sem rota, não mostra 'Rota em GPX'", not page.locator("#btn-gpx-export").is_visible())
+    page.screenshot(path=os.path.join(OUT, "menu.png"))
+
+    # estradas com curvas
+    page.click("#btn-curvy"); page.wait_for_timeout(800)
+    check("camada de estradas com curvas desenha as estradas", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && l.options.color === '#DC2626').length") >= 1)
+    page.click("#btn-curvy"); page.wait_for_timeout(200)
+    page.go_back(); page.wait_for_timeout(300)
+
+    # autonomia
+    page.click("#btn-settings"); page.wait_for_timeout(200)
+    page.fill("#tank-km", "200"); page.dispatch_event("#tank-km", "change")
+    page.go_back(); page.wait_for_timeout(200)
+    page.evaluate("localStorage.setItem('motonav_fuel_v1', JSON.stringify({km: 145, warned: []}))")
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("RC.state.lastGoodHeading = 45; RC.fuel.onPosition(%s, 50, 5); RC.fuel.onPosition(%s, 50, 5)" % (json.dumps(ll(0, 0)), json.dumps(ll(0, 100))))
+    page.wait_for_timeout(800)
+    sp = page.evaluate("window.__spoken")
+    check("autonomia: avisa aos 60 km e diz a bomba mais próxima", any("autonomia" in t and "Galp Perto" in t for t in sp), sp)
+    page.evaluate("RC.fuel.refuel()")
+    check("atestar repõe a autonomia", page.evaluate("Math.round(RC.fuel.left())") == 200)
+
+    # gravar voltas + GPX
+    page.evaluate("RC.settings.recordTrips = true")
+    for i in range(40):
+        pnt = ll(0, i * 60)
+        page.evaluate("([la, lo]) => RC.trips.onPosition([la, lo], 45, 5)", pnt)
+    check("grava a volta (indicador REC)", page.locator("#rec-dot").is_visible())
+    page.evaluate("(() => { const t = RC.trips.current(); t.pts.forEach((p, i) => p[2] -= 400 - i * 10); })()")
+    page.evaluate("RC.trips.onPosition(%s, 0, 5)" % json.dumps(ll(0, 2400)))
+    page.evaluate("RC.trips._finish()"); page.wait_for_timeout(500)
+    page.click("#btn-plan-trip"); page.wait_for_timeout(200); page.click("#btn-trips"); page.wait_for_timeout(600)
+    rows = page.locator(".trip-row").all_inner_texts()
+    check("volta aparece na lista com km", len(rows) == 1 and "2,4 km" in rows[0], rows)
+    page.screenshot(path=os.path.join(OUT, "voltas.png"))
+    page.go_back(); page.wait_for_timeout(300)
+    gpx = page.evaluate("RC.trips.toGPX('x', [[38.7, -9.1, 1700000000], [38.71, -9.11, 1700000060]])")
+    g = page.evaluate("(t) => RC.trips.parseGPX(t)", gpx)
+    check("GPX: exporta e volta a ler", len(g["track"]) == 2 and g["name"] == "x", g)
+
+    # cópia de segurança por link
+    page.evaluate("localStorage.removeItem('motonav_favorites_v1')")
+    code = page.evaluate("RC.backup.encode(JSON.stringify([['Casa da Avó', 3870000, -914000]]))")
+    page.once("dialog", lambda d: d.accept())
+    page.goto("https://app.test/index.html#fav=" + code); page.wait_for_timeout(2000)
+    check("link de favoritos junta os favoritos no outro telemóvel", "Casa da Avó" in (page.evaluate("localStorage.getItem('motonav_favorites_v1')") or ""))
+
+    # partilhar posição ao vivo
+    page.evaluate("RC.state.lastLatLng = %s; RC.state.lastSpeedKmh = 60" % json.dumps(ll(0, 0)))
+    page.evaluate("navigator.share = undefined")
+    page.click("#btn-plan-trip"); page.wait_for_timeout(200); page.click("#btn-live"); page.wait_for_timeout(800)
+    posts = state.get("ntfy", [])
+    check("partilha ao vivo publica a posição", any('"v":60' in (b or "") and "priority=min" in u for u, b in posts), posts[-2:])
+    check("indicador de partilha visível", page.locator("#live-dot").is_visible())
+    page.click("#btn-live"); page.go_back(); page.wait_for_timeout(200)
+    page.goto("https://app.test/index.html#ver=rc-abcdefgh12345678"); page.wait_for_timeout(2500)
+    check("quem tem o link vê a mota no mapa", page.locator(".live-pin").count() == 1 and "87 km/h" in page.locator("#viewer-bar").inner_text(), page.locator("#viewer-bar").inner_text())
+
+    # deteção de queda
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.click("#btn-settings"); page.click('#crash-seg button[data-v="on"]'); page.go_back(); page.wait_for_timeout(200)
+    shake = "(g) => { const e = new Event('devicemotion'); e.accelerationIncludingGravity = {x: 0, y: 0, z: g * 9.81}; window.dispatchEvent(e); }"
+    page.evaluate("RC.crash.onSpeed(70)")
+    page.evaluate(shake, 1.3)  # travagem forte: não conta
+    page.evaluate("RC.state.lastSpeedKmh = 0")
+    page.wait_for_timeout(500)
+    check("travagem forte não é queda", not page.locator("#ask-bar").is_visible())
+    page.evaluate("RC.crash.onSpeed(70)")
+    page.evaluate(shake, 6)
+    page.evaluate("RC.state.lastSpeedKmh = 0")
+    page.wait_for_timeout(15800)
+    check("impacto + parado 15 s → pergunta se estás bem", page.locator("#ask-bar").is_visible() and "queda" in page.locator("#ask-bar").inner_text())
+    page.locator("#ask-bar button").first.click()
+    check("'Estou bem' cancela o alerta", not page.locator("#ask-bar").is_visible())
+
+    # mapa offline: lista de quadrados da rota
+    n = page.evaluate("(c) => RC.offline.routeTiles(c, 16).length", [[p[1], p[0]] for p in R1["geometry"]["coordinates"]])
+    check("guardar mapa da rota: número razoável de quadrados", 30 < n < 600, n)
+    check("endereço de quadrado bem formado", page.evaluate("RC.tileUrl(15, 15500, 12400)").count("/15/") == 1)
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

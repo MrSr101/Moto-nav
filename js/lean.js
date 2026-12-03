@@ -114,6 +114,7 @@
 
   RC.lean = {
     onGps: onGps,
+    value: function () { return running ? lean : null; }, // positivo = direita
     init: function () {
       RC.$("btn-lean-enable").addEventListener("click", function () {
         DeviceMotionEvent.requestPermission().then(function (st) {

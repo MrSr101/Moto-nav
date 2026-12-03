@@ -162,9 +162,9 @@
      Devolve { coords, removedM, fixed, remaining }. */
   RC.trimSpikes = function (coords) {
     var spikes = RC.findSpikes(coords);
-    if (!spikes.length) return { coords: coords, removedM: 0, fixed: 0, remaining: [] };
+    if (!spikes.length) return { coords: coords, removedM: 0, fixed: 0, remaining: [], cuts: [] };
     var cum = RC.cumDist(coords), total = cum[cum.length - 1];
-    var out = [], removed = 0, fixed = 0, remaining = [], idx = 0;
+    var out = [], removed = 0, fixed = 0, remaining = [], idx = 0, cuts = [];
     spikes.forEach(function (s) {
       if (s.from < 150 || s.to > total - 150) { remaining.push(s); return; }
       var a = idx; while (a < cum.length - 1 && cum[a + 1] <= s.from) a++;
@@ -172,6 +172,7 @@
       for (var k = idx; k <= a; k++) out.push(coords[k]);
       idx = b;
       removed += cum[b] - cum[a];
+      cuts.push({ from: cum[a], to: cum[b] });
       fixed++;
     });
     for (var k2 = idx; k2 < coords.length; k2++) out.push(coords[k2]);
@@ -180,6 +181,6 @@
       var newCum = RC.cumDist(out), newTotal = newCum[newCum.length - 1];
       remaining = remaining.map(function (s) { return s.from < 150 ? s : { from: newTotal - (total - s.from), to: newTotal - (total - s.to), len: s.len }; });
     }
-    return { coords: out, removedM: removed, fixed: fixed, remaining: remaining };
+    return { coords: out, removedM: removed, fixed: fixed, remaining: remaining, cuts: cuts };
   };
 })(window.RC);

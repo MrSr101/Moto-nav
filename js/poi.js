@@ -241,6 +241,9 @@
                    : "Base de dados de Portugal ainda não disponível — a pesquisa usa a internet (mais lenta).";
       });
     },
+    // linhas da base local à volta de um ponto (para a autonomia procurar bombas)
+    rowsNear: function (center, ring) { return loadIndex().then(function (idx) { return idx ? rowsAround(center, ring) : []; }); },
+    typeLabel: typeLabel,
     preload: function () { return loadIndex().then(function (idx) { if (idx) rowsAround(RC.refPoint(), 1); }); }
   };
 })(window.RC);

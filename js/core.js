@@ -152,6 +152,73 @@ window.RC = window.RC || {};
     }, function (e) { clearTimeout(timer); throw e; });
   };
 
+  /* ---------- Guardar coisas grandes (voltas gravadas) ----------
+     IndexedDB: cabe muito mais do que no localStorage. RC.db.get/set/del/all("trips", ...) */
+  var dbP = null;
+  function db() {
+    if (!dbP) dbP = new Promise(function (res, rej) {
+      var r = indexedDB.open("rotacurva", 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore("trips"); r.result.createObjectStore("kv"); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { dbP = null; rej(r.error); };
+    });
+    return dbP;
+  }
+  function tx(store, mode, fn) {
+    return db().then(function (d) {
+      return new Promise(function (res, rej) {
+        var t = d.transaction(store, mode), out = fn(t.objectStore(store));
+        t.oncomplete = function () { res(out && "result" in out ? out.result : undefined); };
+        t.onerror = function () { rej(t.error); };
+      });
+    });
+  }
+  RC.db = {
+    get: function (store, key) { return tx(store, "readonly", function (s) { return s.get(key); }); },
+    set: function (store, key, val) { return tx(store, "readwrite", function (s) { s.put(val, key); }); },
+    del: function (store, key) { return tx(store, "readwrite", function (s) { s.delete(key); }); },
+    all: function (store) { return tx(store, "readonly", function (s) { return s.getAll(); }); }
+  };
+
+  /* ---------- Descarregar um ficheiro (GPX, cópia de segurança) ---------- */
+  RC.download = function (name, text, type) {
+    var url = URL.createObjectURL(new Blob([text], { type: type || "application/octet-stream" }));
+    var a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1000);
+  };
+  // escolher um ficheiro do telemóvel; devolve o texto
+  RC.pickFile = function (accept) {
+    return new Promise(function (res) {
+      var i = document.createElement("input");
+      i.type = "file"; i.accept = accept || "";
+      i.onchange = function () {
+        var f = i.files && i.files[0];
+        if (!f) return res(null);
+        var r = new FileReader();
+        r.onload = function () { res({ name: f.name, text: String(r.result) }); };
+        r.readAsText(f);
+      };
+      i.click();
+    });
+  };
+
+  /* ---------- Pergunta discreta com botões (não bloqueia o ecrã) ----------
+     RC.ask("Abasteceste?", [["Sim", fn], ["Não"]], 20000) */
+  RC.ask = function (text, buttons, ms) {
+    var el = document.getElementById("ask-bar");
+    el.innerHTML = "<span>" + RC.escHtml(text) + "</span>";
+    buttons.forEach(function (b) {
+      var btn = document.createElement("button");
+      btn.textContent = b[0];
+      btn.addEventListener("click", function () { el.classList.remove("show"); if (b[1]) b[1](); });
+      el.appendChild(btn);
+    });
+    el.classList.add("show");
+    clearTimeout(el._t);
+    el._t = setTimeout(function () { el.classList.remove("show"); }, ms || 20000);
+  };
+
   // ponto de referência para pesquisas: a tua posição, ou o centro do mapa se ainda não houver GPS
   RC.refPoint = function () {
     if (RC.state.lastLatLng) return RC.state.lastLatLng;

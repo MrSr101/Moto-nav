@@ -1,32 +1,93 @@
-// v4 — a app vem SEMPRE da rede primeiro, para cada versão nova chegar logo ao telemóvel;
-// o cache só serve sem rede. A base de dados (data/) vem do cache primeiro e atualiza em fundo.
-const CACHE = "motonav-shell-v8";
+// v9 — para a app funcionar sem rede:
+// - a app vem da rede primeiro (cada versão nova chega logo) e fica guardada para quando não houver rede;
+// - as bibliotecas (Leaflet, letra) ficam guardadas para sempre (têm versão fixa);
+// - os quadrados do mapa que vês (ou que guardas no menu Viagem) ficam guardados e servem sem rede;
+// - a base de dados (data/) vem do cache primeiro e atualiza em fundo.
+const CACHE = "motonav-shell-v9";
 const DATA = "motonav-data-v1";
+const LIBS = "motonav-libs-v1";
+const TILES = "motonav-tiles-v1";
+const KEEP = [CACHE, DATA, LIBS, TILES];
+const MAX_TILES = 30000; // ~300–600 MB no máximo; os mais antigos saem primeiro
+
 const SHELL = [
   "./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./css/app.css",
-  "./js/core.js", "./js/voice.js", "./js/map.js", "./js/curves.js", "./js/surface.js", "./js/routing.js", "./js/nav.js",
-  "./js/radars.js", "./js/poi.js", "./js/favorites.js", "./js/lean.js", "./js/weather.js", "./js/gmaps.js", "./js/ui.js", "./js/main.js"
+  "./js/core.js", "./js/voice.js", "./js/map.js", "./js/curves.js", "./js/surface.js", "./js/turns.js", "./js/routing.js",
+  "./js/nav.js", "./js/radars.js", "./js/poi.js", "./js/favorites.js", "./js/lean.js", "./js/weather.js", "./js/gmaps.js",
+  "./js/fuel.js", "./js/trips.js", "./js/curvymap.js", "./js/offline.js", "./js/backup.js", "./js/live.js", "./js/crash.js",
+  "./js/ui.js", "./js/main.js"
 ];
+const LIB_URLS = [
+  "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css",
+  "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
+  "https://unpkg.com/leaflet-rotate@0.6.2/dist/leaflet-rotate.js"
+];
+const LIB_HOSTS = ["cdnjs.cloudflare.com", "unpkg.com", "fonts.googleapis.com", "fonts.gstatic.com"];
+const TILE_HOSTS = ["tile.openstreetmap.fr", "server.arcgisonline.com"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}));
+  e.waitUntil(Promise.all([
+    caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}),
+    caches.open(LIBS).then((c) => c.addAll(LIB_URLS)).catch(() => {})
+  ]));
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== DATA).map((k) => caches.delete(k)))));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => KEEP.indexOf(k) === -1).map((k) => caches.delete(k)))));
   self.clients.claim();
 });
 
+let puts = 0;
+function trimTiles() {
+  caches.open(TILES).then((c) => c.keys().then((keys) => {
+    const extra = keys.length - MAX_TILES;
+    for (let i = 0; i < extra; i++) c.delete(keys[i]);
+  }));
+}
+const corsOk = {}; // por servidor: aceita pedidos CORS? (sem CORS não se pode guardar sem gastar espaço enorme)
+
+function tile(req, host) {
+  return caches.open(TILES).then((c) => c.match(req.url).then((hit) => {
+    if (hit) return hit;
+    const plain = () => fetch(req);
+    if (corsOk[host] === false) return plain();
+    return fetch(req.url, { mode: "cors", credentials: "omit" }).then((resp) => {
+      corsOk[host] = true;
+      if (resp.ok) {
+        c.put(req.url, resp.clone());
+        if (++puts % 300 === 0) trimTiles();
+      }
+      return resp;
+    }, () => {
+      if (corsOk[host] === undefined) corsOk[host] = false;
+      return plain();
+    });
+  }));
+}
+
 self.addEventListener("fetch", (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin) return; // mapas, rotas, pesquisas: rede
+  const req = e.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+
+  if (TILE_HOSTS.indexOf(url.hostname) !== -1) { e.respondWith(tile(req, url.hostname)); return; }
+
+  if (LIB_HOSTS.indexOf(url.hostname) !== -1) {
+    e.respondWith(caches.open(LIBS).then((c) => c.match(req).then((hit) => hit || fetch(req).then((resp) => {
+      if (resp.ok || resp.type === "opaque") c.put(req, resp.clone());
+      return resp;
+    }))));
+    return;
+  }
+
+  if (url.origin !== location.origin) return; // rotas, pesquisas, tempo: sempre da rede
 
   if (url.pathname.includes("/data/")) {
     // índice: rede primeiro (diz se há dados novos). zonas: cache primeiro, atualiza em fundo.
     const isIndex = url.pathname.endsWith("/index.json");
-    e.respondWith(caches.open(DATA).then((c) => c.match(e.request).then((hit) => {
-      const net = fetch(e.request).then((resp) => { if (resp.ok) c.put(e.request, resp.clone()); return resp; });
+    e.respondWith(caches.open(DATA).then((c) => c.match(req).then((hit) => {
+      const net = fetch(req).then((resp) => { if (resp.ok) c.put(req, resp.clone()); return resp; });
       if (isIndex) return net.catch(() => hit || Response.error());
       if (hit) { net.catch(() => {}); return hit; }
       return net;
@@ -35,12 +96,11 @@ self.addEventListener("fetch", (e) => {
   }
 
   e.respondWith(
-    fetch(e.request)
+    fetch(req)
       .then((resp) => {
-        const copy = resp.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+        if (resp.ok && !url.search) { const copy = resp.clone(); caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {}); }
         return resp;
       })
-      .catch(() => caches.match(e.request).then((cached) => cached || caches.match("./index.html")))
+      .catch(() => caches.match(req, { ignoreSearch: true }).then((cached) => cached || caches.match("./index.html")))
   );
 });

@@ -8,6 +8,7 @@ Saída (pasta data/):
   data/poi/<lat>_<lon>.json -> locais de cada zona de 0,25° x 0,25° (~25 km)
   data/radars.json         -> radares de velocidade
   data/unpaved/<lat>_<lon>.json -> estradas de terra/gravilha por onde o OSRM (carro) pode mandar a rota
+  data/curvy/<lat>_<lon>.json   -> troços de estrada com muitas curvas (nível 1 a 3), para a camada "Estradas com curvas"
 
 Formato de cada zona:  {"t": ["amenity=fuel", ...], "p": [[latE5, lonE5, tipo, "nome", "marca"], ...]}
   latE5/lonE5 = coordenadas x 100000 (inteiros, para poupar espaço); "marca" só aparece se for útil.
@@ -87,6 +88,112 @@ def simplify(pts, tol_m):
     return [p for p, kp in zip(pts, keep) if kp]
 
 
+# Estradas sinuosas (método do projeto "curvature" de Adam Franco): cada troço pesa conforme o raio da curva
+CURVY_CLASSES = {"trunk", "primary", "secondary", "tertiary", "unclassified"}
+RADIUS_WEIGHTS = ((30, 2.0), (60, 1.6), (100, 1.3), (175, 1.0))  # raio < X m -> peso
+WINDOW_M = 2000
+LEVELS = (0.30, 0.50, 0.80)  # densidade de curvatura (curvatura / metro) para os níveis 1, 2, 3
+
+
+def curvy_sections(pts):
+    """pts: [(lat, lon)] de uma estrada contínua -> [(nível, [(lat, lon), ...])] dos troços sinuosos (>= 1 km)."""
+    import math
+    if len(pts) < 3:
+        return []
+    c = math.cos(math.radians(pts[0][0]))
+    xy = [(p[1] * c * 111320.0, p[0] * 111320.0) for p in pts]
+    n = len(xy)
+    seg = [math.hypot(xy[i + 1][0] - xy[i][0], xy[i + 1][1] - xy[i][1]) for i in range(n - 1)]
+    rad = [float("inf")] * n
+    for i in range(1, n - 1):
+        a, b, cc = seg[i - 1], seg[i], math.hypot(xy[i + 1][0] - xy[i - 1][0], xy[i + 1][1] - xy[i - 1][1])
+        area2 = abs((xy[i][0] - xy[i - 1][0]) * (xy[i + 1][1] - xy[i - 1][1]) - (xy[i + 1][0] - xy[i - 1][0]) * (xy[i][1] - xy[i - 1][1]))
+        if area2 > 1e-6 and a > 1 and b > 1:
+            rad[i] = a * b * cc / (2 * area2)
+    w = []
+    for i in range(n - 1):
+        r = min(rad[i], rad[i + 1])
+        w.append(next((wt for lim, wt in RADIUS_WEIGHTS if r < lim), 0.0) * seg[i])
+    cum = [0.0]
+    cw = [0.0]
+    for i in range(n - 1):
+        cum.append(cum[-1] + seg[i])
+        cw.append(cw[-1] + w[i])
+    total = cum[-1]
+    if total < 1000:
+        return []
+    # densidade numa janela de 2 km centrada em cada troço
+    lvl = []
+    lo = hi = 0
+    for i in range(n - 1):
+        mid = (cum[i] + cum[i + 1]) / 2
+        a, b = max(0.0, mid - WINDOW_M / 2), min(total, mid + WINDOW_M / 2)
+        while lo < n - 1 and cum[lo + 1] <= a:
+            lo += 1
+        while hi < n - 1 and cum[hi] < b:
+            hi += 1
+        dens = (cw[hi] - cw[lo]) / max(1.0, cum[hi] - cum[lo])
+        lvl.append(3 if dens >= LEVELS[2] else 2 if dens >= LEVELS[1] else 1 if dens >= LEVELS[0] else 0)
+    out = []
+    i = 0
+    while i < n - 1:
+        if not lvl[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n - 1 and lvl[j + 1]:
+            j += 1
+        length = cum[j + 1] - cum[i]
+        if length >= 1000:
+            lv = round(sum(lvl[k] * seg[k] for k in range(i, j + 1)) / length)
+            out.append((max(1, lv), simplify(pts[i:j + 2], 5)))
+        i = j + 1
+    return out
+
+
+def chain_roads(roads):
+    """Junta os bocados de estrada do OSM (que são cortados em cada cruzamento) em estradas contínuas.
+    roads: [(ids, pts, key)] -> [[(lat, lon), ...]]"""
+    ends = defaultdict(list)
+    for i, (ids, pts, key) in enumerate(roads):
+        ends[ids[0]].append(i)
+        ends[ids[-1]].append(i)
+    used = [False] * len(roads)
+
+    def pick(node, key):
+        cands = [j for j in ends[node] if not used[j]]
+        same = [j for j in cands if key and roads[j][2] == key]
+        if same:
+            return same[0]
+        return cands[0] if len(cands) == 1 and len(ends[node]) == 2 else None
+
+    chains = []
+    for i in range(len(roads)):
+        if used[i]:
+            continue
+        used[i] = True
+        ids, pts, key = list(roads[i][0]), list(roads[i][1]), roads[i][2]
+        for forward in (True, False):
+            while True:
+                node = ids[-1] if forward else ids[0]
+                j = pick(node, key)
+                if j is None:
+                    break
+                used[j] = True
+                jids, jpts = list(roads[j][0]), list(roads[j][1])
+                if (jids[0] == node) != forward:
+                    jids.reverse()
+                    jpts.reverse()
+                if forward:
+                    ids += jids[1:]
+                    pts += jpts[1:]
+                else:
+                    ids = jids[:-1] + ids
+                    pts = jpts[:-1] + pts
+        chains.append(pts)
+    return chains
+
+
 KEYS = ("amenity", "shop", "tourism", "leisure", "craft", "historic", "natural")
 NATURAL_OK = {"peak", "beach", "waterfall"}
 LEISURE_OK = {"stadium", "sports_centre", "park", "golf_course", "marina", "water_park", "fitness_centre",
@@ -115,6 +222,7 @@ class Collector(osmium.SimpleHandler):
         self.pois = []      # (lat, lon, tipo, nome, marca)
         self.radars = []    # (lat, lon, limite)
         self.unpaved = []   # [(lat, lon), ...] por estrada
+        self.roads = []     # (ids dos nós, pontos, nome/ref) das estradas para a camada de curvas
 
     def add(self, tags, lat, lon):
         if tags.get("highway") == "speed_camera" or tags.get("enforcement") == "maxspeed":
@@ -150,6 +258,16 @@ class Collector(osmium.SimpleHandler):
                     pass
             if len(pts) >= 2:
                 self.unpaved.append(simplify(pts, 4))
+        if w.tags.get("highway") in CURVY_CLASSES and not is_unpaved(w.tags):
+            ids, pts = [], []
+            for nd in w.nodes:
+                try:
+                    pts.append((nd.lat, nd.lon))
+                    ids.append(nd.ref)
+                except osmium.InvalidLocationError:
+                    pass
+            if len(pts) >= 2:
+                self.roads.append((ids, pts, w.tags.get("ref") or w.tags.get("name") or ""))
         # áreas fechadas são tratadas em area(); aqui só linhas abertas com etiquetas úteis
         if w.is_closed():
             return
@@ -240,12 +358,38 @@ def main(src, out):
             json.dump({"w": ways}, f, separators=(",", ":"))
         un_index[name] = len(ways)
 
+    # estradas sinuosas
+    cv_dir = os.path.join(out, "curvy")
+    if os.path.isdir(cv_dir):
+        shutil.rmtree(cv_dir)
+    os.makedirs(cv_dir)
+    cv_tiles = defaultdict(list)
+    cv_km = [0.0, 0.0, 0.0]
+    chains = chain_roads(h.roads)
+    for pts in chains:
+        for lv, sec in curvy_sections(pts):
+            enc = [lv, round(sec[0][0] * 1e5), round(sec[0][1] * 1e5)]
+            for a, b in zip(sec, sec[1:]):
+                enc.append(round(b[0] * 1e5) - round(a[0] * 1e5))
+                enc.append(round(b[1] * 1e5) - round(a[1] * 1e5))
+                cv_km[lv - 1] += ((b[0] - a[0]) ** 2 + ((b[1] - a[1]) * 0.78) ** 2) ** 0.5 * 111.32
+            for key in {(int(la // TILE), int(lo // TILE)) for la, lo in sec}:
+                cv_tiles[key].append(enc)
+    cv_index = {}
+    for (ty, tx), secs in cv_tiles.items():
+        name = f"{ty}_{tx}"
+        with open(os.path.join(cv_dir, name + ".json"), "w", encoding="utf-8") as f:
+            json.dump({"r": secs}, f, separators=(",", ":"))
+        cv_index[name] = len(secs)
+    print(f"estradas: {len(h.roads)} bocados -> {len(chains)} estradas; sinuosas: nível 1 {cv_km[0]:.0f} km, "
+          f"nível 2 {cv_km[1]:.0f} km, nível 3 {cv_km[2]:.0f} km em {len(cv_index)} zonas")
+
     radars = sorted({(round(lat * 1e5), round(lon * 1e5), ms) for lat, lon, ms in h.radars})
     with open(os.path.join(out, "radars.json"), "w", encoding="utf-8") as f:
         json.dump({"r": [list(r) for r in radars]}, f, separators=(",", ":"))
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
         json.dump({"tile": TILE, "built": time.strftime("%Y-%m-%d"), "total": sum(index.values()),
-                   "radars": len(radars), "tiles": index, "unpaved": un_index,
+                   "radars": len(radars), "tiles": index, "unpaved": un_index, "curvy": cv_index,
                    "unpaved_km": round(un_km)}, f, separators=(",", ":"))
     print(f"estradas de terra: {len(h.unpaved)} ({un_km:.0f} km) em {len(un_index)} zonas")
     print(f"zonas: {len(index)}, locais: {sum(index.values())}, radares: {len(radars)}, "

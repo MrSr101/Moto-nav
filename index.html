@@ -44,8 +44,8 @@
   <svg viewBox="0 0 24 24" id="compass-needle"><path d="M12 2 L16 12 L12 10.5 L8 12 Z" fill="#EF4444"/><path d="M12 22 L8 12 L12 13.5 L16 12 Z" fill="currentColor" opacity=".55"/></svg>
 </button>
 
-<button class="icon-btn plan-btn chip" id="btn-plan-trip" aria-label="Planear viagem">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 2.1l4 4-4 4"/><path d="M3 12.6v-2a4 4 0 0 1 4-4h14"/><path d="M7 21.9l-4-4 4-4"/><path d="M21 11.4v2a4 4 0 0 1-4 4H3"/></svg>
+<button class="icon-btn plan-btn chip" id="btn-plan-trip" aria-label="Menu Viagem">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
 </button>
 
 <div class="lean-gauge chip" id="lean-gauge">
@@ -69,12 +69,15 @@
     <div class="status-text" id="status-text">A localizar…</div>
   </div>
   <div class="speed-pod">
+    <div class="pod-flags"><span class="rec-dot" id="rec-dot" title="A gravar a volta">● REC</span><span class="live-dot" id="live-dot" title="A partilhar a posição">📡</span></div>
     <div class="val hud-num" id="speed-val">--</div>
     <div class="unit">KM/H</div>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
+<div class="ask-bar chip" id="ask-bar"></div>
+<div class="viewer-bar chip" id="viewer-bar"><span>📡 À espera da posição…</span><button>Fechar</button></div>
 
 <!-- Pesquisa -->
 <div class="search-overlay" id="search-overlay">
@@ -145,6 +148,32 @@
   <div class="note mt">Previsão Open-Meteo à hora a que vais passar em cada sítio.</div>
 </div>
 
+<!-- Menu Viagem -->
+<div class="sheet-scrim" id="trip-sheet-scrim"></div>
+<div class="sheet" id="trip-sheet">
+  <div class="sheet-handle"></div>
+  <h3>Viagem</h3>
+  <div class="menu-grid">
+    <button class="menu-tile" id="btn-open-loop"><span>🔁</span>Percurso circular</button>
+    <button class="menu-tile" id="btn-trips"><span>⏺</span>Voltas gravadas</button>
+    <button class="menu-tile" id="btn-offline"><span>🗺️</span>Guardar mapa sem rede</button>
+    <button class="menu-tile" id="btn-curvy"><span>〰️</span>Estradas com curvas</button>
+    <button class="menu-tile" id="btn-live"><span>📡</span>Partilhar posição</button>
+    <button class="menu-tile" id="btn-refuel"><span>⛽</span>Atestei</button>
+    <button class="menu-tile" id="btn-gpx-import"><span>📂</span>Abrir GPX</button>
+    <button class="menu-tile" id="btn-gpx-export"><span>⤓</span>Rota em GPX</button>
+  </div>
+  <div class="note mt" id="fuel-status"></div>
+</div>
+
+<!-- Voltas gravadas -->
+<div class="sheet-scrim" id="trips-sheet-scrim"></div>
+<div class="sheet" id="trips-sheet">
+  <div class="sheet-handle"></div>
+  <h3>Voltas gravadas</h3>
+  <div id="trips-list" class="trips-list"></div>
+</div>
+
 <!-- Percurso circular -->
 <div class="sheet-scrim" id="loop-sheet-scrim"></div>
 <div class="sheet" id="loop-sheet">
@@ -211,6 +240,26 @@
   </div>
 
   <div class="field-group">
+    <label class="field-label">Autonomia do depósito</label>
+    <div class="sheet-row"><span>Km com um depósito cheio</span><input type="number" id="tank-km" class="num-input" inputmode="numeric" min="0" max="1500" placeholder="ex.: 250"></div>
+    <div class="note">A app conta os km que fazes e avisa quando faltarem 60, 30 e 15 km, com a bomba mais próxima. Deixa vazio para desligar.</div>
+  </div>
+
+  <div class="field-group">
+    <label class="field-label">Gravar voltas</label>
+    <div class="seg" id="record-seg"><button data-v="on">Automático</button><button data-v="off">Desligado</button></div>
+    <div class="note mt">Começa a gravar sozinha acima de 15 km/h e fecha a volta depois de 10 minutos parado. Vês as voltas no menu ☰.</div>
+  </div>
+
+  <div class="field-group">
+    <label class="field-label">Deteção de queda</label>
+    <div class="seg" id="crash-seg"><button data-v="on">Ligada</button><button data-v="off">Desligada</button></div>
+    <button class="btn-secondary" id="btn-crash-contact" style="margin-top:10px">📨 Enviar ligação de alertas a um contacto</button>
+    <button class="btn-secondary" id="btn-crash-test" style="margin-top:8px">🔔 Enviar alerta de teste</button>
+    <div class="note mt">Só dispara com um impacto forte a mais de 25 km/h seguido de 15 s parado, por isso paragens normais não contam. Depois pergunta "Estás bem?" durante 1 minuto e, se ninguém responder, envia a tua localização ao contacto (que recebe na app gratuita ntfy).</div>
+  </div>
+
+  <div class="field-group">
     <label class="field-label">Cor das curvas</label>
     <div class="curve-legend">
       <div style="background:#2563EB"></div><div style="background:#16A34A"></div>
@@ -256,6 +305,14 @@
     <div class="note mt">Mais rápido: no Google Maps abre o sítio ou as direções, toca em Partilhar e escolhe "Rota Curva". Os sítios vão para os favoritos e as direções viram rota. (A app tem de estar instalada no ecrã inicial.)</div>
   </div>
 
+  <div class="field-group">
+    <label class="field-label">Passar para outro telemóvel</label>
+    <button class="btn-secondary" id="btn-fav-share">★ Enviar favoritos por link</button>
+    <button class="btn-secondary" id="btn-backup-save" style="margin-top:8px">💾 Guardar cópia de segurança</button>
+    <button class="btn-secondary" id="btn-backup-restore" style="margin-top:8px">📂 Restaurar cópia</button>
+    <div class="note mt">O link leva os favoritos dentro dele: abre-o no outro telemóvel e confirma. A cópia de segurança é um ficheiro com favoritos, radares marcados e definições.</div>
+  </div>
+
   <div class="note" id="data-status">Base de dados de Portugal: a verificar…</div>
 </div>
 
@@ -267,6 +324,7 @@
 <script src="js/map.js"></script>
 <script src="js/curves.js"></script>
 <script src="js/surface.js"></script>
+<script src="js/turns.js"></script>
 <script src="js/routing.js"></script>
 <script src="js/nav.js"></script>
 <script src="js/radars.js"></script>
@@ -275,6 +333,13 @@
 <script src="js/lean.js"></script>
 <script src="js/weather.js"></script>
 <script src="js/gmaps.js"></script>
+<script src="js/fuel.js"></script>
+<script src="js/trips.js"></script>
+<script src="js/curvymap.js"></script>
+<script src="js/offline.js"></script>
+<script src="js/backup.js"></script>
+<script src="js/live.js"></script>
+<script src="js/crash.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
 </body>

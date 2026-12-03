@@ -39,7 +39,7 @@
     var url = "https://api.open-meteo.com/v1/forecast?latitude=" + points.map(function (s) { return s.p[0].toFixed(3); }).join(",") +
       "&longitude=" + points.map(function (s) { return s.p[1].toFixed(3); }).join(",") +
       "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,is_day" +
-      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max" +
+      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max,sunset" +
       "&timezone=auto&timeformat=unixtime&forecast_days=3";
     return RC.fetchJson(url, null, 12000).then(function (d) { return Array.isArray(d) ? d : [d]; });
   }
@@ -58,7 +58,8 @@
     while (i < daily.time.length - 1 && daily.time[i + 1] <= t) i++;
     return {
       i: i, code: daily.weather_code[i], max: daily.temperature_2m_max[i], min: daily.temperature_2m_min[i],
-      prob: daily.precipitation_probability_max[i] || 0, gust: daily.wind_gusts_10m_max[i]
+      prob: daily.precipitation_probability_max[i] || 0, gust: daily.wind_gusts_10m_max[i],
+      sunset: daily.sunset ? daily.sunset[i] : null
     };
   }
 
@@ -79,6 +80,9 @@
     parts.push((loop ? "Quando voltares" : "Quando chegares a " + label) + ", " + hourWord(arr.t) + ": " + wmo(arr.code, arr.night)[1] + ", " + Math.round(arr.temp) + " graus.");
     parts.push("Para o dia de " + when + (loop ? "" : " no destino") + ": " + wmo(d.code)[1] + ", máxima de " + Math.round(d.max) +
       " e mínima de " + Math.round(d.min) + " graus" + (d.prob >= 20 ? ", " + d.prob + " por cento de probabilidade de chuva" : "") + ".");
+    // vais apanhar a noite pelo caminho?
+    var now = Date.now() / 1000;
+    if (d.sunset && now < d.sunset && arr.t + 1800 > d.sunset) parts.push("Atenção, o sol põe-se " + hourWord(d.sunset).replace(/ horas$/, "") + (new Date(d.sunset * 1000).getMinutes() ? " e " + new Date(d.sunset * 1000).getMinutes() : "") + ", vais chegar já de noite.");
     return parts.join(" ");
   }
 
@@ -124,9 +128,38 @@
 
   function clear() { seq++; last = null; if (layer) layer.clearLayers(); RC.$("wx-chip").classList.remove("show"); }
 
+  /* Em viagens longas: de 30 em 30 minutos volta a ver o tempo no caminho que falta e avisa
+     se vier chuva na próxima hora (só uma vez por cada aviso). */
+  var alerted = {};
+  function refresh() {
+    var p = RC.nav.progress();
+    if (!p || !navigator.onLine) return;
+    var remainS = p.info.duration * (1 - p.along / Math.max(1, p.total));
+    if (remainS < 30 * 60) return;
+    var k = 0; while (k < p.cum.length - 1 && p.cum[k] < p.along) k++;
+    var coords = p.coords.slice(k), cum = RC.cumDist(coords), total = cum[cum.length - 1];
+    var my = ++seq, pts = samples(coords, cum, total, remainS);
+    fetchFor(pts).then(function (list) {
+      if (my !== seq) return;
+      pts.forEach(function (s, i) { s.w = atHour(list[i].hourly, s.eta); });
+      var res = { points: pts, day: dayOf(list[list.length - 1].daily, pts[pts.length - 1].eta) };
+      last = res; render(res, p.target.label, p.target.mode === "loop");
+      var now = Date.now() / 1000;
+      var wet = pts.find(function (s) { return s.w.prob >= 50 && s.eta - now < 3600; });
+      if (wet && !alerted[wet.w.t]) {
+        alerted[wet.w.t] = true;
+        var mins = Math.max(5, Math.round((wet.eta - now) / 300) * 5);
+        RC.speak("Atenção, " + (wet.w.code >= 95 ? "trovoada" : "chuva") + " provável daqui a cerca de " + mins + " minutos, " + wet.w.prob + " por cento.");
+      }
+      var gust = pts.find(function (s) { return s.w.gust >= 60 && s.eta - now < 3600; });
+      if (gust && !alerted["g" + gust.w.t]) { alerted["g" + gust.w.t] = true; RC.speak("Cuidado, rajadas de vento até " + Math.round(gust.w.gust) + " quilómetros por hora na próxima hora."); }
+    }).catch(function () {});
+  }
+
   RC.weather = {
-    forRoute: forRoute, clear: clear,
+    forRoute: forRoute, clear: clear, refresh: refresh,
     init: function () {
+      setInterval(refresh, 30 * 60000);
       layer = L.layerGroup().addTo(RC.map);
       RC.$("wx-chip").addEventListener("click", function () { if (last) RC.ui.open("weather-sheet"); });
       RC.$("btn-wx-say").addEventListener("click", function () { if (last) RC.speak(RC.$("wx-body").dataset.say || ""); });

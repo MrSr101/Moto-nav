@@ -53,11 +53,13 @@
     RC.clearPreview();
     R = {
       c: c, target: target, coords: c.coords, meta: c.meta, info: { distance: c.distance, duration: c.duration },
+      turns: c.turns || [], turnFar: {}, turnNear: {},
       announced: {}, spikes: c.remaining || [], spikeWarned: {}, dirt: c.unpaved || [], dirtWarned: {}, passedIdx: 0, lastIdx: 0,
       arrived: false, offStrikes: 0, rerouting: false
     };
     draw(silent);
-    setChip(target.label, RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + RC.tollText(c.toll) + RC.surface.text(c.unpavedM || 0));
+    R.subDefault = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + RC.tollText(c.toll) + RC.surface.text(c.unpavedM || 0);
+    setChip(target.label, R.subDefault);
     if (RC.radars) RC.radars.setRoute(c.coords);
     if (RC.state.lastLatLng) hud(project(RC.state.lastLatLng).along);
     if (silent) { RC.speak("Pronto, rota recalculada."); return; }
@@ -136,7 +138,10 @@
         if (!c) return null;
         var coords = c.coords.concat(rest.slice(1));
         var meta = RC.analyseCurves(coords, c.raw);
-        return RC.surface.annotate([{ coords: coords, meta: meta, distance: c.distance + restLen, duration: c.duration + restDur, toll: c.toll, fixed: 0, remaining: [] }])
+        var newLen = meta.total - restLen, oldTurns = mine.turns.filter(function (tn) { return tn.along > cum[k] + 5; })
+          .map(function (tn) { return { along: tn.along - cum[k] + newLen, say: tn.say, icon: tn.icon, name: tn.name }; });
+        return RC.surface.annotate([{ coords: coords, meta: meta, distance: c.distance + restLen, duration: c.duration + restDur, toll: c.toll, fixed: 0, remaining: [],
+          turns: (c.turns || []).concat(oldTurns) }])
           .then(function (l) { return l[0]; });
       });
     }
@@ -151,6 +156,7 @@
   function onPosition(latlng) {
     if (!R) return;
     var p = project(latlng), along = p.along, st = RC.state;
+    R.lastAlong = along;
 
     if (!R.arrived && R.meta.total - along < 35 && p.d < 50) {
       R.arrived = true;
@@ -178,6 +184,31 @@
         RC.speak((ahead > 60 ? "Daqui a " + RC.sayDist(Math.round(ahead / 50) * 50) + ", a" : "A") + " estrada passa a ser de terra durante " + RC.sayDist(d.len) + ". Vai com calma.", { urgent: true });
       }
     });
+    // indicações de direção: uma vez mais cedo ("daqui a 400 metros…") e outra mesmo antes
+    var farDist = Math.max(350, (st.lastSpeedKmh || 0) / 3.6 * 20), nearDist = Math.max(70, (st.lastSpeedKmh || 0) / 3.6 * 5);
+    var next = null;
+    for (var t = 0; t < R.turns.length; t++) {
+      var tn = R.turns[t], ta = tn.along - along;
+      if (ta < -15) { R.turnNear[t] = R.turnFar[t] = true; continue; }
+      if (!next) next = { tn: tn, ahead: ta };
+      if (spoken) break;
+      if (!R.turnNear[t] && ta <= nearDist) {
+        R.turnNear[t] = R.turnFar[t] = true; spoken = true;
+        var txt = tn.say, nx2 = R.turns[t + 1];
+        if (nx2 && nx2.along - tn.along < 150) { txt += ", e logo a seguir, " + nx2.say.charAt(0).toLowerCase() + nx2.say.slice(1); R.turnFar[t + 1] = true; }
+        RC.speak(txt + ".", { urgent: true });
+        // as curvas no próprio cruzamento já não se anunciam
+        R.meta.events.forEach(function (e, k2) { if (Math.abs(e.distAlong - tn.along) < 60) R.announced[k2] = true; });
+      } else if (!R.turnFar[t] && ta <= farDist && ta > nearDist * 2) {
+        R.turnFar[t] = true; spoken = true;
+        RC.speak("Daqui a " + RC.sayDist(Math.round(ta / 50) * 50) + ", " + tn.say.charAt(0).toLowerCase() + tn.say.slice(1) + ".");
+      }
+      break;
+    }
+    // próxima indicação no ecrã, na linha por baixo do destino
+    RC.$("search-sub").textContent = next && next.ahead < 5000
+      ? next.tn.icon + " " + RC.fmtDist(Math.max(0, next.ahead)) + (next.tn.name ? " · " + next.tn.name : "")
+      : R.subDefault;
     var ev = R.meta.events;
     for (var i = 0; i < ev.length && !spoken; i++) {
       if (R.announced[i]) continue;
@@ -200,6 +231,8 @@
   RC.nav = {
     start: start, clear: clear, onPosition: onPosition,
     active: function () { return !!R; },
-    coords: function () { return R ? R.coords : null; }
+    coords: function () { return R ? R.coords : null; },
+    // para outros módulos (autonomia, tempo, partilha): distância percorrida na rota e o que falta
+    progress: function () { return R ? { along: R.lastAlong || 0, total: R.meta.total, cum: R.meta.cum, coords: R.coords, info: R.info, target: R.target } : null; }
   };
 })(window.RC);

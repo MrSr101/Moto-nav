@@ -22,6 +22,14 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 | `js/lean.js` | inclinómetro: sen θ = v·ω/g (giroscópio projetado na gravidade aparente); reserva pelo rumo do GPS |
 | `js/weather.js` | Open-Meteo ao longo da rota (hora prevista de passagem), ícones no mapa, painel e resumo falado com o dia no destino |
 | `js/gmaps.js` | importar do Google Maps (links e "Partilhar → Rota Curva" via `share_target` no manifest): direções → rota, sítios → favoritos |
+| `js/turns.js` | indicações de direção a partir dos passos da OSRM (viragens, rotundas, saídas); ignora as que caem em troços cortados |
+| `js/fuel.js` | autonomia do depósito (`settings.tankKm`): conta km, avisa aos 60/30/15 km com a bomba mais próxima, pergunta se atestaste |
+| `js/trips.js` | grava voltas sozinho (IndexedDB `RC.db`), lista, GPX (exportar volta/rota, importar trilho/pontos) |
+| `js/curvymap.js` | camada "Estradas com curvas" (`data/curvy/`), desligada por omissão, liga no menu Viagem |
+| `js/offline.js` | "Guardar mapa" da rota/zona (máx. 3000 quadrados) + dados; o `sw.js` guarda tudo o que se vê |
+| `js/backup.js` | favoritos por link (`#fav=`), cópia de segurança em ficheiro |
+| `js/live.js` | posição ao vivo via ntfy.sh (`#ver=<canal>` abre o modo de ver) |
+| `js/crash.js` | deteção de queda: impacto > 4 g a > 25 km/h + parado 15 s → pergunta 60 s → alerta ntfy |
 | `js/ui.js` | painéis (`RC.ui.open/close`), pesquisa, definições, botão voltar do Android (entrada extra no histórico) |
 | `js/main.js` | arranque e GPS (`RC.onPosition`) |
 | `sw.js` | app: rede primeiro; `data/`: cache primeiro. Ao acrescentar um ficheiro JS, pô-lo na lista `SHELL` e subir a versão do cache |
@@ -30,7 +38,12 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 `tools/build_data.py` + `.github/workflows/dados.yml` geram `data/` a partir do OpenStreetMap (Geofabrik) no dia 1 de
 cada mês, ou quando o gerador muda, ou à mão no separador Actions. Formato de cada zona:
 `{"t": [tipos], "p": [[latE5, lonE5, índiceTipo, nome, marca?]]}`. Estradas de terra em `data/unpaved/<zona>.json`:
-`{"w": [[lat0E5, lon0E5, dlat, dlon, ...]]}`. Não editar `data/` à mão.
+`{"w": [[lat0E5, lon0E5, dlat, dlon, ...]]}`. Estradas sinuosas em `data/curvy/<zona>.json`:
+`{"r": [[nível, lat0E5, lon0E5, dlat, dlon, ...]]}` (método "curvature": peso pelo raio, janela de 2 km). Não editar `data/` à mão.
+
+## Ecrã
+O David não quer o ecrã cheio: funções novas vão para o menu ☰ Viagem (`trip-sheet`) ou para as Definições,
+nunca botões novos a flutuar no mapa.
 
 ## Testes
 `python tests/test_app.py` (Playwright, tudo simulado, sem internet). Precisa das bibliotecas em `tests/libs/`

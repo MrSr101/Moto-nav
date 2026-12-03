@@ -11,7 +11,9 @@
     "route-sheet": "route-sheet-scrim",
     "loop-sheet": "loop-sheet-scrim",
     "route-choices-sheet": "route-choices-scrim",
-    "weather-sheet": "weather-sheet-scrim"
+    "weather-sheet": "weather-sheet-scrim",
+    "trip-sheet": "trip-sheet-scrim",
+    "trips-sheet": "trips-sheet-scrim"
   };
   function isOpen(id) { return $(id).classList.contains("open"); }
   function openPanel(id) {
@@ -175,7 +177,23 @@
     }
     document.querySelectorAll("#loop-dist-row button").forEach(function (b) { b.addEventListener("click", function () { setLoopKm(+b.dataset.km); }); });
     slider.addEventListener("input", function (e) { setLoopKm(+e.target.value); });
-    $("btn-plan-trip").addEventListener("click", function () { openPanel("loop-sheet"); });
+    // menu Viagem: tudo o que não é preciso o tempo todo fica aqui, para o ecrã não encher
+    $("btn-plan-trip").addEventListener("click", function () {
+      RC.fuel.render();
+      $("btn-gpx-export").style.display = RC.nav.active() ? "" : "none";
+      $("btn-refuel").style.display = RC.fuel.enabled() ? "" : "none";
+      $("btn-offline").lastChild.textContent = RC.nav.active() ? "Guardar mapa da rota" : "Guardar mapa desta zona";
+      openPanel("trip-sheet");
+    });
+    $("btn-open-loop").addEventListener("click", function () { openPanel("loop-sheet"); });
+    $("btn-trips").addEventListener("click", function () { openPanel("trips-sheet"); RC.trips.renderList(); });
+    $("btn-offline").addEventListener("click", function () { closePanel("trip-sheet"); RC.offline.save(); });
+    $("btn-curvy").addEventListener("click", function () { RC.curvyMap.toggle(); });
+    $("btn-live").addEventListener("click", function () { RC.live.toggle(); });
+    $("btn-refuel").addEventListener("click", function () { RC.fuel.refuel(); });
+    $("btn-gpx-import").addEventListener("click", function () { RC.trips.importGPX(); });
+    $("btn-gpx-export").addEventListener("click", function () { RC.trips.exportRoute(); });
+    seg("record-seg", function (v) { return (v === "on") === (S.recordTrips !== false); }, function (v) { S.recordTrips = v === "on"; });
     seg("loop-style-seg", function (v) { return v === (S.loopStyle || "fast"); }, function (v) { S.loopStyle = v; });
     $("btn-confirm-loop").addEventListener("click", function () {
       closePanel("loop-sheet");
