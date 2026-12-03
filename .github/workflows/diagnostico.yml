@@ -49,3 +49,11 @@ jobs:
           q "{\"locations\":[$E,$F],\"costing\":\"motorcycle\",\"costing_options\":{\"motorcycle\":{\"use_tolls\":1}},\"directions_options\":{\"units\":\"km\"}}" | jq -c '{err: .error, km: .trip.summary.length, has_toll: .trip.summary.has_toll}'
           echo "== CORS Valhalla"
           curl -s -G -D - -o /dev/null -H "Origin: https://mrsr101.github.io" "$V" --data-urlencode "json={\"locations\":[$A,$B],\"costing\":\"auto\"}" | grep -i "access-control"
+      - name: Portagens no OSM (Amadora / Odivelas)
+        run: |
+          set +e
+          Q='[out:json][timeout:60];way["highway"]["toll"](38.74,-9.29,38.86,-9.15);out tags;'
+          curl -s --data-urlencode "data=$Q" https://overpass-api.de/api/interpreter > t.json || curl -s --data-urlencode "data=$Q" https://overpass.kumi.systems/api/interpreter > t.json
+          jq -r '.elements[] | [.id, .tags.highway, (.tags.ref // "-"), (.tags.name // "-"), .tags.toll, (.tags["toll:motorcycle"] // "-"), (.tags["toll:motorcar"] // "-")] | @tsv' t.json | sort -k3 | head -150
+          echo "== resumo por ref/toll"
+          jq -r '.elements[] | "\(.tags.ref // .tags.name // "?") toll=\(.tags.toll)"' t.json | sort | uniq -c | sort -rn | head -40
