@@ -30,7 +30,10 @@ jobs:
           pip install -q osmium
 
       - name: Descarregar Portugal (OpenStreetMap, Geofabrik)
-        run: curl -sSfL --retry 3 -o pt.osm.pbf https://download.geofabrik.de/europe/portugal-latest.osm.pbf
+        # se a Geofabrik estiver em baixo, usa a cópia da OpenStreetMap France
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 20 -o pt.osm.pbf https://download.geofabrik.de/europe/portugal-latest.osm.pbf \
+            || curl -sSfL --retry 5 --retry-all-errors --retry-delay 20 -o pt.osm.pbf https://download.openstreetmap.fr/extracts/europe/portugal-latest.osm.pbf
 
       - name: Filtrar só o que a app usa
         run: |
