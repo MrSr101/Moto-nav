@@ -43,13 +43,15 @@
   }
 
   /* opts.urgent: avisos de estrada (curvas, radares) interrompem um resumo comprido que esteja a ser lido */
-  // calar já (cancelar a rota, sair da app)
+  // calar já (cancelar a rota, ou sair da app quando NÃO há viagem a decorrer)
   RC.stopSpeech = function () {
     speakingLong = false;
     if ("speechSynthesis" in window && window.speechSynthesis.cancel) window.speechSynthesis.cancel();
   };
-  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") RC.stopSpeech(); });
-  window.addEventListener("pagehide", function () { RC.stopSpeech(); });
+  // a meio de uma viagem continua a falar: podes ter saído sem querer ou estar numa chamada
+  function leaving() { if (!(RC.nav && RC.nav.active())) RC.stopSpeech(); }
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") leaving(); });
+  window.addEventListener("pagehide", leaving);
 
   RC.speak = function (text, opts) {
     if (!RC.settings.voiceOn || !("speechSynthesis" in window) || !text) return;

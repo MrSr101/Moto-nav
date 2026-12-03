@@ -298,10 +298,14 @@ class Collector(osmium.SimpleHandler):
         self.unpaved = []   # [(lat, lon), ...] por estrada
         self.roads = []     # (ids dos nós, pontos, nome/ref) das estradas para a camada de curvas
         self.tolls = []     # pontos das estradas com portagem (a OSRM pública não diz onde há portagens)
+        self.tollpts = []   # sítios onde se paga: praças (barrier=toll_booth) e pórticos (highway=toll_gantry)
         self.speeds = []    # (limite no sentido do desenho, limite no sentido contrário, pontos)
         self.sections = []  # (nó de início, nó de fim, limite) dos controlos de velocidade média
 
     def add(self, tags, lat, lon):
+        if tags.get("barrier") == "toll_booth" or tags.get("highway") == "toll_gantry":
+            self.tollpts.append((lat, lon))
+            return
         if tags.get("highway") == "speed_camera" or tags.get("enforcement") in ("maxspeed", "average_speed"):
             ms = parse_speed(tags.get("maxspeed", "")) or 0
             avg = tags.get("enforcement") == "average_speed" or tags.get("speed_camera") in ("average", "average_speed", "section")
@@ -327,6 +331,11 @@ class Collector(osmium.SimpleHandler):
     def way(self, w):
         if not w.tags:
             return
+        if w.tags.get("barrier") == "toll_booth" or w.tags.get("highway") == "toll_gantry":
+            try:
+                self.tollpts.append((w.nodes[0].lat, w.nodes[0].lon))
+            except (osmium.InvalidLocationError, IndexError):
+                pass
         if is_toll(w.tags):
             pts = []
             for nd in w.nodes:
@@ -576,13 +585,19 @@ def main(src, out):
             json.dump({"w": ways}, f, separators=(",", ":"))
         tl_index[name] = len(ways)
     print(f"portagens: {len(h.tolls)} troços ({tl_km:.0f} km de faixa) em {len(tl_index)} zonas")
+    # onde se paga mesmo: num sistema aberto (A9 CREL, A16...) há troços com portagem entre dois nós sem praça
+    # nenhuma pelo meio; a app só conta a portagem se a rota passar por uma praça ou pórtico
+    tpts = sorted({(round(lat * 1e5), round(lon * 1e5)) for lat, lon in h.tollpts})
+    with open(os.path.join(tl_dir, "points.json"), "w", encoding="utf-8") as f:
+        json.dump({"p": [list(p) for p in tpts]}, f, separators=(",", ":"))
+    print(f"praças e pórticos de portagem: {len(tpts)}")
 
     radars = sorted({(round(lat * 1e5), round(lon * 1e5), ms, kind, dr) for lat, lon, ms, kind, dr in h.radars})
     with open(os.path.join(out, "radars.json"), "w", encoding="utf-8") as f:
         json.dump({"r": [list(r) for r in radars], "s": sections}, f, separators=(",", ":"))
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
         json.dump({"tile": TILE, "built": time.strftime("%Y-%m-%d"), "total": sum(index.values()),
-                   "radars": len(radars), "tiles": index, "unpaved": un_index, "curvy": cv_index, "speed": sp_index, "toll": tl_index, "sections": len(sections),
+                   "radars": len(radars), "tiles": index, "unpaved": un_index, "curvy": cv_index, "speed": sp_index, "toll": tl_index, "tollpts": len(tpts), "sections": len(sections),
                    "unpaved_km": round(un_km)}, f, separators=(",", ":"))
     print(f"estradas de terra: {len(h.unpaved)} ({un_km:.0f} km) em {len(un_index)} zonas")
     print(f"zonas: {len(index)}, locais: {sum(index.values())}, radares: {len(radars)}, "

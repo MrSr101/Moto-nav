@@ -26,7 +26,9 @@
   var pane = null, renderer = null;
   function routePane() {
     if (!pane) {
-      pane = RC.map.createPane("routePane");
+      // tem de ficar dentro da camada que roda e se desloca com o mapa (leaflet-rotate): fora dela a linha
+      // ficava parada no ecrã, longe da estrada, e parecia que não havia rota
+      pane = RC.map.createPane("routePane", RC.map.getPane("rotatePane") || undefined);
       pane.style.zIndex = 350;
       pane.classList.add("route-pane");
       renderer = L.svg({ pane: "routePane", padding: 0.6 });
@@ -98,15 +100,65 @@
     if (c.unpavedM >= 50) msg += RC.surface.avoid() && !target.dirtWanted
       ? " Não deu para evitar " + RC.sayDist(c.unpavedM) + " de estrada de terra. Aviso-te antes."
       : " Tem " + RC.sayDist(c.unpavedM) + " de estrada de terra.";
-    if (c.toll && c.toll.km >= 0.3) msg += RC.settings.tollPref === "with"
-      ? " A portagem deve rondar os " + c.toll.amount.toFixed(2).replace(".", ",") + " euros."
-      : " Não deu para evitar todas as portagens.";
+    if (c.toll && c.toll.km >= 0.3) msg += (RC.settings.tollPref === "with" ? "" : " Não deu para evitar todas as portagens.") +
+      " A portagem deve rondar os " + c.toll.amount.toFixed(2).replace(".", ",") + " euros.";
     RC.speak(msg);
+    askNotify();
     // meteorologia ao longo do caminho, dita a seguir ao resumo da rota
     RC.weather.forRoute(R.coords, R.meta.cum, R.meta.total, c.duration, target.label, target.mode === "loop", true);
   }
 
+  /* ---------- Sair da app a meio da viagem (chamada, sem querer) ----------
+     A voz continua (não se cala ao sair), fica uma notificação "toca para voltar ao mapa" e, ao voltar,
+     o mapa volta a seguir-te e a app diz a próxima indicação. */
+  var hiddenAt = 0;
+  function askNotify() {
+    if (!("Notification" in window) || Notification.permission !== "default" || RC.load("motonav_notify_asked", false)) return;
+    RC.save("motonav_notify_asked", true);
+    RC.ask("🔔 Se saíres da app a meio da viagem (uma chamada, por exemplo), mostro uma notificação para voltares ao mapa com um toque?", [
+      ["Sim", function () { try { Notification.requestPermission(); } catch (e) {} }], ["Não"]], 30000);
+  }
+  function notifText() {
+    var sub = RC.$("search-sub").textContent;
+    return (R.target.label ? "Para " + R.target.label + " · " : "") + sub;
+  }
+  function showNotif() {
+    if (!R || !("Notification" in window) || Notification.permission !== "granted" || !navigator.serviceWorker) return;
+    navigator.serviceWorker.getRegistration().then(function (reg) {
+      if (reg && R) reg.showNotification("🏍️ Rota Curva — a navegar", {
+        body: notifText() + "\nToca para voltar ao mapa.", tag: "nav", renotify: false, silent: true,
+        requireInteraction: true, icon: "icon-192.png", badge: "icon-192.png", data: { url: location.href.split("#")[0] }
+      });
+    }).catch(function () {});
+  }
+  function hideNotif() {
+    if (!navigator.serviceWorker) return;
+    navigator.serviceWorker.getRegistration().then(function (reg) {
+      if (reg && reg.getNotifications) reg.getNotifications({ tag: "nav" }).then(function (l) { l.forEach(function (n) { n.close(); }); });
+    }).catch(function () {});
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") {
+      if (R) { hiddenAt = Date.now(); showNotif(); }
+      return;
+    }
+    hideNotif();
+    var away = hiddenAt ? Date.now() - hiddenAt : 0;
+    hiddenAt = 0;
+    if (!R) return;
+    // de volta ao mapa: segue-te outra vez e, se estiveste fora um bocado, diz por onde vais
+    RC.follow.on = true;
+    if (RC.state.lastLatLng) RC.followLatLng(RC.state.lastLatLng);
+    if (away > 10000) {
+      var n = R.next;
+      if (n && n.ahead < 3000) RC.speak("Continuamos. Daqui a " + RC.sayDist(Math.max(20, Math.round(n.ahead / 50) * 50)) + ", " + n.tn.say.charAt(0).toLowerCase() + n.tn.say.slice(1) + ".", { urgent: true });
+      else RC.speak("Continuamos. Faltam " + RC.sayDist(Math.max(0, R.meta.total - (R.lastAlong || 0))) + ".", { urgent: true });
+    }
+  });
+  RC.navBackground = { showNotif: showNotif, hideNotif: hideNotif }; // para os testes
+
   function clear(keepVoice) {
+    hideNotif();
     if (!keepVoice) RC.stopSpeech(); // cancelaste: cala logo o que estava a dizer
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = []; passedLayer = null;
     R = null; ride = null;
@@ -285,6 +337,7 @@
       break;
     }
     // próxima indicação no ecrã, na linha por baixo do destino
+    R.next = next;
     RC.$("search-sub").textContent = next && next.ahead < 5000
       ? next.tn.icon + " " + RC.fmtDist(Math.max(0, next.ahead)) + (next.tn.name ? " · " + next.tn.name : "")
       : R.subDefault;

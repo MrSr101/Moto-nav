@@ -10,12 +10,12 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 | Ficheiro | O que faz |
 |---|---|
 | `js/core.js` | definições (`RC.settings`, localStorage `motonav_settings_v1`), estado do GPS (`RC.state`), geometria (`haversine`, `fastDist`, `resample`, `SpatialGrid`, `overlap`), `toast`, `fetchJson` com tempo limite |
-| `js/voice.js` | `RC.speak(texto, {urgent})`, escolha da voz mais natural (pt-PT primeiro), `sayDist`/`sayDur` para falar números |
+| `js/voice.js` | `RC.speak(texto, {urgent})`, escolha da voz mais natural (pt-PT primeiro), `sayDist`/`sayDur` para falar números; `RC.stopSpeech` ao cancelar; ao sair da app só se cala se NÃO houver viagem |
 | `js/map.js` | mapa (rodar com dois dedos, bússola), estilos (`osmfr` por omissão; NUNCA usar tile.openstreetmap.org), seguir/rodar (bearing = 360 − rumo), marcador |
 | `js/curves.js` | `analyseCurves` (curvas e gravidade), `findSpikes`/`trimSpikes` (troços "ida e volta"), `curveSummary` |
-| `js/surface.js` | terra (`data/unpaved/`, troços ≥ 50 m, inclui caminhos `track` com acesso) e portagens (`data/toll/`, ≥ 250 m) de cada rota; `settings.surface` = "paved" evita terra; `nearestDirt` para off-road |
+| `js/surface.js` | terra (`data/unpaved/`, troços ≥ 50 m, inclui caminhos `track` com acesso) e portagens (`data/toll/`, ≥ 250 m, mesmo sentido; só contam se a rota passar numa praça/pórtico de `data/toll/points.json` ou tiver ≥ 15 km — sistema aberto; a Valhalla sem portagem manda) de cada rota; `settings.surface` = "paved" evita terra; `nearestDirt` para off-road |
 | `js/routing.js` | OSRM (fila de 2 pedidos; a pública NÃO exclui nem marca portagens) + Valhalla FOSSGIS de mota (1 pedido/s: `use_tolls`, `use_trails`, `shortest`, `exclude_unpaved`), convertido para o formato OSRM (`vToOsrm`); modos fast / shortest / curvy_tight / curvy / offroad / loop; "Com portagens" só paga se poupar > 5 min ou 10%; escolha de rotas minimizável |
-| `js/nav.js` | rota ativa: desenho, projeção, avisos por voz, recálculo (fast/shortest → destino; outros → volta a juntar-se à rota); chegada (fim da rota, perto do destino, ou parado 8 s perto) → resumo (`arrival-sheet`) e a rota termina 5 s depois |
+| `js/nav.js` | rota ativa: desenho, projeção, avisos por voz, recálculo (fast/shortest → destino; outros → volta a juntar-se à rota); chegada (fim da rota, perto do destino, ou parado 8 s perto) → resumo (`arrival-sheet`) e a rota termina 5 s depois; sair da app a meio → notificação "toca para voltar" (o `sw.js` foca a app) e, ao voltar, segue-te e diz a próxima indicação |
 | `js/radars.js` | radares de `data/radars.json` (reserva: Overpass); no mapa só os da rota, ou todos se `radarShow = "all"`; voz à distância `radarWarn` e a 100 m, só no teu sentido (`direction` do OSM ou, nos pares, o da direita); controlos de velocidade média (`s` no JSON) com média em tempo real |
 | `js/speedlimit.js` | limite da estrada (`data/speed/`, sentido pelo rumo), sinal ao lado da velocidade e km/h a vermelho; SEM voz (o David não quer) |
 | `js/poi.js` | pesquisa: base local `data/poi/` por zonas de 0,25°, categorias, sinónimos, Photon + Nominatim; Overpass só de reserva |
@@ -43,13 +43,14 @@ cada mês, ou quando o gerador muda, ou à mão no separador Actions. Formato de
 `{"w": [[lat0E5, lon0E5, dlat, dlon, ...]]}`. Estradas sinuosas em `data/curvy/<zona>.json`:
 `{"r": [[nível, lat0E5, lon0E5, dlat, dlon, ...]]}` (método "curvature": peso pelo raio, janela de 2 km).
 Limites em `data/speed/<zona>.json`: `{"w": [[limite_frente, limite_trás, lat0E5, lon0E5, dlat, dlon, ...]]}`.
-Portagens em `data/toll/<zona>.json` (mesmo formato da terra). Radares: `{"r": [[latE5, lonE5, limite, tipo 0/1 média, sentido° ou -1]], "s": [[início lat, lon, fim lat, lon, limite]]}`. Não editar `data/` à mão.
+Portagens em `data/toll/<zona>.json` (mesmo formato da terra) e praças/pórticos em `data/toll/points.json` (`{"p": [[latE5, lonE5]]}`). Radares: `{"r": [[latE5, lonE5, limite, tipo 0/1 média, sentido° ou -1]], "s": [[início lat, lon, fim lat, lon, limite]]}`. Não editar `data/` à mão.
 Mapa sem rede: o mesmo workflow extrai Portugal do build diário do Protomaps (`go-pmtiles extract`, zoom ≤ 14,
 `tools/pt_region.geojson`), divide-o e faz force-push para o ramo órfão `mapa` (o histórico não cresce).
 
 ## Desempenho e aspeto
 Linhas do mapa em SVG com `padding: 0.6` (não usar `preferCanvas`: as camadas atrasavam-se ao mover/zoom).
-A rota ativa vai no pane `routePane` (z 350, entre o mapa e os marcadores) com `mix-blend-mode` (screen no escuro,
+A rota ativa vai no pane `routePane` (z 350, entre o mapa e os marcadores), criado DENTRO do `rotatePane` do
+leaflet-rotate (fora dele a linha não acompanha o mapa e desaparece), com `mix-blend-mode` (screen no escuro,
 multiply no claro) e largura que acompanha o zoom: o David quer que pareça parte do mapa e não uma linha por cima.
 
 ## Ecrã

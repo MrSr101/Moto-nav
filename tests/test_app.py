@@ -235,6 +235,7 @@ def handle(rt):
         if name == "data/speed/%s.json" % TILE_KEY: return js(SPEED_TILE)
         if name == "data/map.json": return js(MAP_JSON)
         if name == "data/toll/%s.json" % TILE_KEY: return js(TOLL_TILE)
+        if name == "data/toll/points.json": return js({"p": state.get("tollpts", [])})
         if name == "data/poi/%s.json" % TILE_KEY: return js(TILE)
         path = os.path.join(ROOT, name)
         if os.path.isfile(path):
@@ -280,6 +281,7 @@ def valhalla_trip(path, shift_x=0.0, speed=14.0, toll=False):
 INIT = """
 window.RC = { valhallaGap: 30 };
 window.__spoken = [];
+Object.defineProperty(document, 'visibilityState', { get: () => window.__vis || 'visible', configurable: true });
 Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u) => window.__spoken.push(u.text), getVoices: () => [], cancel: () => { window.__cancels = (window.__cancels || 0) + 1; }, onvoiceschanged: null }, configurable: true });
 """
 
@@ -797,6 +799,26 @@ with sync_playwright() as pw:
         page.go_back(); page.wait_for_timeout(300)
     page.evaluate("RC.settings.tollPref = 'without'")
 
+    # ---------- portagem só conta se passar numa praça ou pórtico (A9/A16 entre dois nós não se paga) ----------
+    INDEX["tollpts"] = 1
+    for pts, expect in (([[round(ll(-5000, -5000)[0] * 1e5), round(ll(-5000, -5000)[1] * 1e5)]], False),
+                        ([[round(ll(7000, 1500)[0] * 1e5), round(ll(7000, 1500)[1] * 1e5)]], True)):
+        state["tollpts"] = pts
+        page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+        page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(7000, 0)))
+        state["mode"] = "tollrule2"
+        page.evaluate("RC.ui.chooseDest(%s, 'Teste portagem')" % json.dumps(ll(7000, 3000)))
+        page.click('#route-sheet .sheet-opt[data-mode="fast"]'); page.click('#toll-seg button[data-v="with"]')
+        page.click("#btn-confirm-route"); page.wait_for_timeout(2500)
+        subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
+        chip = page.inner_text("#search-sub") if page.evaluate("RC.nav.active()") else ""
+        txt = " ".join(subs) + " " + chip
+        check("portagem " + ("com praça no caminho: mostra o valor em €" if expect else "sem praça nem pórtico no caminho: não conta"),
+              ("€ de portagem" in txt) == expect, txt)
+        page.evaluate("RC.nav.clear()"); page.goto("https://app.test/index.html"); page.wait_for_timeout(800)
+    del INDEX["tollpts"]; state["tollpts"] = []
+    page.evaluate("RC.settings.tollPref = 'without'; RC.saveSettings()")
+
     # ---------- off-road ----------
     state["mode"] = "offroad"
     page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(2400, 0)))
@@ -840,7 +862,29 @@ with sync_playwright() as pw:
     w2 = page.evaluate("Math.max(...[...document.querySelectorAll('.route-pane path')].map(p => parseFloat(p.getAttribute('stroke-width'))))")
     check("a largura da rota acompanha o zoom (como uma estrada)", w2 < w1, (w1, w2))
     page.screenshot(path=os.path.join(OUT, "rota_pintada.png"))
+    # a rota tem de acompanhar o mapa quando roda e se desloca (antes ficava parada e "desaparecia")
+    page.evaluate("RC.map.setZoom(16, {animate: false}); RC.map.setBearing(70); RC.map.panBy([180, -120], {animate: false})"); page.wait_for_timeout(500)
+    seen = page.evaluate("""() => {
+      const pane = document.querySelector('.route-pane');
+      const inRot = !!pane && !!pane.closest('.leaflet-rotate-pane');
+      const box = [...pane.querySelectorAll('path')].map(p => p.getBoundingClientRect());
+      const c = RC.nav.coords(), m = document.getElementById('map').getBoundingClientRect();
+      const hits = [0.2, 0.5, 0.8].map(f => { const q = c[Math.floor(c.length * f)];
+        const pt = RC.map.latLngToContainerPoint(q); const x = pt.x + m.left, y = pt.y + m.top;
+        return x < 0 || y < 0 || x > innerWidth || y > innerHeight ? null : box.some(b => x > b.left - 12 && x < b.right + 12 && y > b.top - 12 && y < b.bottom + 12); });
+      return [inRot, hits];
+    }""")
+    check("rota acompanha o mapa ao rodar e mover (fica em cima da estrada)", seen[0] and any(h is True for h in seen[1]) and not any(h is False for h in seen[1]), seen)
+    page.screenshot(path=os.path.join(OUT, "rota_rodada.png"))
+    page.evaluate("RC.map.setBearing(0)")
+    # sair da app a meio da viagem: continua a falar
+    page.evaluate("window.__cancels = 0; window.__vis = 'hidden'; document.dispatchEvent(new Event('visibilitychange'))")
+    check("sair da app a meio da viagem não cala a voz", page.evaluate("window.__cancels") == 0)
+    page.evaluate("window.__spoken = []; const r = Date.now; Date.now = () => r() + 20000; window.__vis = 'visible'; document.dispatchEvent(new Event('visibilitychange')); Date.now = r")
+    check("ao voltar à app diz por onde vais", any(t.startswith("Continuamos") for t in page.evaluate("window.__spoken")), page.evaluate("window.__spoken"))
     page.evaluate("RC.nav.clear()")
+    page.evaluate("window.__cancels = 0; window.__vis = 'hidden'; document.dispatchEvent(new Event('visibilitychange')); window.__vis = 'visible'")
+    check("sair da app sem viagem cala a voz", page.evaluate("window.__cancels") > 0)
 
     # ---------- sem alternativas sem sentido; calar ao cancelar ----------
     state["mode"] = "silly"

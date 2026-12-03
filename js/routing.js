@@ -142,7 +142,8 @@
   }
   RC.tollText = function (t) {
     if (!t || t.km < 0.3) return "";
-    return S.tollPref === "with" ? " · ~€" + t.amount.toFixed(2).replace(".", ",") + " portagem" : " · ⚠ " + t.km.toFixed(1).replace(".", ",") + " km com portagem";
+    // diz sempre o valor (estimado), seja qual for a preferência
+    return " · " + (S.tollPref === "with" ? "" : "⚠ ") + "~" + t.amount.toFixed(2).replace(".", ",") + " € de portagem";
   };
 
   /* ---------- Candidatos ----------
@@ -156,6 +157,7 @@
       raw: raw, coords: t.coords, meta: meta,
       distance: raw.distance * ratio, duration: raw.duration * ratio,
       toll: estimateToll(raw), fixed: t.fixed, remaining: t.remaining,
+      tollSure: raw.engine === "valhalla", // a Valhalla sabe de cada troço se tem portagem: vale mais do que a nossa comparação
       turns: RC.turns.build(raw, coords, t.cuts)
     };
   }

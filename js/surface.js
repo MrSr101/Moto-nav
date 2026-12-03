@@ -33,11 +33,19 @@
     return p;
   }
 
-  function nearUnpaved(grid, q) {
+  // h: rumo da rota nesse ponto (graus). Se vier, o troço tem de ir no mesmo sentido (ou no contrário):
+  // assim uma rua que passa por baixo ou ao lado de uma autoestrada, ou um nó, não conta como sendo ela
+  function nearUnpaved(grid, q, h) {
     var cy = Math.floor(q[0] / CELL), cx = Math.floor(q[1] / CELL);
     for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
       var list = grid[(cy + dy) + ":" + (cx + dx)];
-      if (list) for (var i = 0; i < list.length; i++) if (RC.segNear(q, list[i][0], list[i][1]).d < 9) return true;
+      if (list) for (var i = 0; i < list.length; i++) {
+        var a = list[i][0], b = list[i][1];
+        if (RC.segNear(q, a, b).d >= 9) continue;
+        if (h == null || RC.fastDist(a, b) < 8) return true;
+        var diff = Math.abs(RC.angleDiff(h, RC.bearingOf(a, b)));
+        if (diff < 30 || diff > 150) return true;
+      }
     }
     return false;
   }
@@ -59,7 +67,8 @@
         var runs = [], start = -1, lastHit = -1;
         P.forEach(function (q, i) {
           var k = Math.floor(q[0] / size) + "_" + Math.floor(q[1] / size);
-          var hit = byKey[k] ? nearUnpaved(byKey[k], q) : false;
+          var h = kind === "toll" ? RC.bearingOf(P[Math.max(0, i - 1)], P[Math.min(P.length - 1, i + 1)]) : null;
+          var hit = byKey[k] ? nearUnpaved(byKey[k], q, h) : false;
           if (hit) { if (start < 0 || i - lastHit > 3) { if (start >= 0) push(); start = i; } lastHit = i; }
         });
         if (start >= 0) push();
@@ -74,14 +83,43 @@
 
   function total(runs) { return runs.reduce(function (s, r) { return s + r.len; }, 0); }
 
+  /* Praças e pórticos de portagem (data/toll/points.json). Nas autoestradas de sistema aberto (A9 CREL,
+     A16, A8 perto de Lisboa…) a estrada toda está marcada com portagem, mas entre dois nós sem praça pelo
+     meio não se paga nada. Por isso a portagem só conta se a rota passar numa praça ou num pórtico. */
+  var tollPts = null;
+  function tollPoints() {
+    if (tollPts) return tollPts;
+    tollPts = RC.poi.index().then(function (idx) {
+      if (!idx || !idx.tollpts) return null; // dados antigos, sem praças: fica como antes
+      return RC.fetchJson("data/toll/points.json", null, 20000).then(function (d) {
+        return RC.SpatialGrid((d.p || []).map(function (p) { return [p[0] / 1e5, p[1] / 1e5]; }), 200);
+      });
+    }).catch(function () { tollPts = null; return null; });
+    return tollPts;
+  }
+  // a linha passa (a menos de 25 m) numa praça ou pórtico? null = não se sabe
+  function passesTollPoint(coords) {
+    return tollPoints().then(function (grid) {
+      if (!grid) return null;
+      var P = RC.resample(coords, 20);
+      for (var i = 0; i < P.length; i++) if (grid.near(P[i], 25)) return true;
+      return false;
+    });
+  }
+
   // junta a cada candidato os troços de terra (c.unpaved, c.unpavedM) e de portagem (c.tollRuns, c.toll)
   function annotate(cands) {
     return Promise.all(cands.map(function (c) {
       var a = analyse(c.coords).then(function (runs) { c.unpaved = runs; c.unpavedM = total(runs); })
         .catch(function () { c.unpaved = []; c.unpavedM = 0; });
-      var b = analyse(c.coords, "toll", 250).then(function (runs) {
-        c.tollRuns = runs;
+      var b = Promise.all([analyse(c.coords, "toll", 250), passesTollPoint(c.coords)]).then(function (r) {
+        var runs = r[0], paysAt = r[1];
+        // a Valhalla diz que não há portagem: acredita nela (a nossa comparação pode enganar-se num nó ou numa paralela)
+        if (c.tollSure && (!c.toll || c.toll.km < 0.3)) runs = [];
         var km = Math.max(c.toll ? c.toll.km : 0, total(runs) / 1000);
+        // estrada com portagem mas sem passar em praça nem pórtico (e pouco caminho nela): não se paga
+        if (paysAt === false && km < 15) { runs = []; km = 0; }
+        c.tollRuns = runs;
         c.toll = { km: km, amount: km * 0.08 }; // ~0,08 €/km; motas com Via Verde pagam menos (classe 5)
       }).catch(function () { c.tollRuns = []; });
       return Promise.all([a, b]).then(function () { return c; });
@@ -109,7 +147,7 @@
   }
 
   RC.surface = {
-    analyse: analyse, annotate: annotate, total: total, nearestDirt: nearestDirt,
+    analyse: analyse, annotate: annotate, passesTollPoint: passesTollPoint, total: total, nearestDirt: nearestDirt,
     avoid: function () { return RC.settings.surface !== "any"; },
     text: function (m) { return m >= 50 ? " · ⚠ " + RC.fmtDist(m) + " de terra" : ""; }
   };
