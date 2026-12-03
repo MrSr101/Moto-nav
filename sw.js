@@ -1,6 +1,6 @@
 // v4 — a app vem SEMPRE da rede primeiro, para cada versão nova chegar logo ao telemóvel;
 // o cache só serve sem rede. A base de dados (data/) vem do cache primeiro e atualiza em fundo.
-const CACHE = "motonav-shell-v7";
+const CACHE = "motonav-shell-v8";
 const DATA = "motonav-data-v1";
 const SHELL = [
   "./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./css/app.css",

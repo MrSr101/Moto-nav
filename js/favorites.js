@@ -40,6 +40,16 @@
       var row = document.createElement("div");
       row.className = "fav-list-item";
       row.innerHTML = '<span class="nm">★ ' + RC.escHtml(f.name) + "</span>";
+      // mudar o nome: tocar no nome ou no lápis
+      function rename() {
+        var n = window.prompt("Novo nome para este favorito:", f.name);
+        if (n && n.trim()) { f.name = n.trim(); save(); RC.toast("Nome alterado."); }
+      }
+      row.querySelector(".nm").addEventListener("click", rename);
+      var editBtn = document.createElement("button");
+      editBtn.className = "del fav-edit"; editBtn.textContent = "✎"; editBtn.setAttribute("aria-label", "Mudar o nome");
+      editBtn.addEventListener("click", rename);
+      row.appendChild(editBtn);
       var goBtn = document.createElement("button");
       goBtn.className = "del"; goBtn.style.color = "var(--accent)"; goBtn.textContent = "➤";
       goBtn.addEventListener("click", function () { go(f); });

@@ -7,6 +7,10 @@
     zoomControl: false, attributionControl: false, preferCanvas: true,
     rotate: true, rotateControl: false, touchRotate: true, shiftKeyRotate: false, compassBearing: false
   }).setView([38.7223, -9.1393], 15);
+  // um só mundo, e nunca tão afastado que se veja o planeta inteiro
+  map.setMinZoom(5);
+  map.setMaxBounds([[-85, -180], [85, 180]]);
+  map.options.maxBoundsViscosity = 1;
   RC.map = map;
   RC.mapCanRotate = !window.__rotateFailed && typeof map.setBearing === "function";
 
@@ -24,7 +28,7 @@
   var FALLBACK_ORDER = ["osmfr", "esri", "topo"];
   var currentStyle = MAP_STYLES[S.mapStyle] ? S.mapStyle : "osmfr";
   var st0 = MAP_STYLES[currentStyle];
-  var tileLayer = L.tileLayer(st0.url, { subdomains: st0.sub || "abc", maxZoom: 20, maxNativeZoom: st0.max, updateWhenZooming: false, keepBuffer: 4 }).addTo(map);
+  var tileLayer = L.tileLayer(st0.url, { subdomains: st0.sub || "abc", maxZoom: 20, maxNativeZoom: st0.max, updateWhenZooming: false, updateWhenIdle: false, keepBuffer: 4, noWrap: true }).addTo(map);
   var tileErrorCount = 0, tileLoadCount = 0, triedStyles = {};
 
   RC.setMapStyle = function (key, isFallback) {
@@ -40,7 +44,27 @@
     if (isFallback) RC.toast("Mapa: o estilo anterior não carregou, troquei para outro.", 4000);
   };
   // se o estilo atual não carregar (mapa em branco), troca sozinho para o próximo
-  tileLayer.on("tileload", function () { tileLoadCount++; });
+  var lastTileAt = 0;
+  tileLayer.on("tileload", function () { tileLoadCount++; lastTileAt = Date.now(); });
+  /* Vigia do mapa em branco: se os quadrados do mapa estiverem a carregar há mais de 8 s,
+     volta a pedi-los; se mesmo assim não vierem, troca para outro estilo. */
+  var loadingSince = 0, retried = false;
+  tileLayer.on("loading", function () { if (!loadingSince) loadingSince = Date.now(); });
+  tileLayer.on("load", function () { loadingSince = 0; retried = false; });
+  setInterval(function () {
+    // só conta se nenhum quadrado chegou nos últimos 8 s (em andamento estão sempre a chegar novos)
+    if (!loadingSince || Date.now() - Math.max(loadingSince, lastTileAt) < 8000 || !navigator.onLine) return;
+    loadingSince = Date.now();
+    if (!retried) { retried = true; tileLayer.redraw(); return; }
+    retried = false;
+    var i = FALLBACK_ORDER.indexOf(currentStyle), next = FALLBACK_ORDER[(i + 1) % FALLBACK_ORDER.length];
+    if (next !== currentStyle) RC.setMapStyle(next, true);
+  }, 4000);
+  // depois de voltar a ter rede (túnel, zona sem sinal), pede de novo o que faltou
+  window.addEventListener("online", function () { tileLayer.redraw(); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") map.invalidateSize();
+  });
   tileLayer.on("tileerror", function () {
     tileErrorCount++;
     if (tileErrorCount > 6 && tileLoadCount < 2) {

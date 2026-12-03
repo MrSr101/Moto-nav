@@ -217,3 +217,8 @@
   .plan-btn { width: 52px; height: 52px; right: 14px; left: auto; bottom: 150px; }
   .route-metric .n { font-size: 30px; }
 }
+
+/* fundo do mapa igual ao tema (sem clarões brancos enquanto os quadrados carregam ou nas pontas ao rodar) */
+#map.leaflet-container { background: var(--bg); }
+.fav-edit { color: var(--muted); font-size: 17px; }
+.fav-list-item .nm { cursor: pointer; }

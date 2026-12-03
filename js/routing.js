@@ -14,24 +14,39 @@
   function pump() {
     while (active < 2 && queue.length) {
       var job = queue.shift(); active++;
-      RC.fetchJson(job.url, null, 15000).then(job.resolve, job.reject).then(done, done);
+      osrmGet(job.url).then(job.resolve, job.reject).then(done, done);
     }
   }
   function done() { active--; setTimeout(pump, 150); }
+  // a OSRM responde com erro HTTP (400) mas com uma explicação em JSON: lê-a na mesma
+  function osrmGet(url) {
+    var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 15000) : null;
+    return fetch(url, ctrl ? { signal: ctrl.signal } : {}).then(function (r) {
+      clearTimeout(timer);
+      return r.json().catch(function () { throw new Error("HTTP " + r.status); });
+    }, function (e) { clearTimeout(timer); throw e; });
+  }
 
   function osrmUrl(points, extra) {
     return "https://router.project-osrm.org/route/v1/driving/" +
       points.map(function (p) { return (+p[1]).toFixed(6) + "," + (+p[0]).toFixed(6); }).join(";") +
       "?overview=full&geometries=geojson&steps=true" + (extra || "");
   }
-  // "Sem portagens": o próprio motor exclui as vias pagas; se não houver caminho assim, tenta sem exclusão.
+  /* "Sem portagens": primeiro pede ao motor para excluir as vias pagas. Se o servidor não aceitar a
+     exclusão (ou não houver caminho assim), calcula normalmente e a app foge às portagens sozinha
+     (avoidToll mais abaixo), escolhendo os caminhos com menos km pagos. */
+  var excludeOk = true;
   function osrmRoutes(points, extra) {
-    var excl = S.tollPref === "without" ? "&exclude=toll" : "";
-    return osrmFetch(osrmUrl(points, excl + (extra || ""))).then(function (d) {
+    function plain() {
+      return osrmFetch(osrmUrl(points, extra)).then(function (d) { return d && d.code === "Ok" && d.routes ? d.routes : []; });
+    }
+    if (S.tollPref !== "without" || !excludeOk) return plain();
+    return osrmFetch(osrmUrl(points, "&exclude=toll" + (extra || ""))).then(function (d) {
       if (d && d.code === "Ok" && d.routes && d.routes.length) return d.routes;
-      if (!excl) return [];
-      return osrmFetch(osrmUrl(points, extra)).then(function (d2) { return (d2 && d2.routes) || []; });
-    });
+      if (d && d.code === "InvalidValue") excludeOk = false; // este servidor não sabe excluir portagens
+      return plain();
+    }, plain);
   }
   function safe(p) { return p.catch(function () { return []; }); }
   RC.osrmRoutes = osrmRoutes;
@@ -75,7 +90,39 @@
     });
   }
   // "Só alcatrão": cada km de terra conta como +10 min, para estas opções ficarem para trás
-  function cost(c) { return c.duration + (RC.surface.avoid() ? c.unpavedM / 1000 * 600 : 0); }
+  function cost(c) {
+    return c.duration + (RC.surface.avoid() ? c.unpavedM / 1000 * 600 : 0) +
+      (S.tollPref === "without" && c.toll ? c.toll.km * 600 : 0); // cada km pago conta como +10 min
+  }
+  // onde fica a maior portagem de um caminho (ponto e rumo), ou null
+  function tollSpot(c) {
+    var best = null;
+    (c.raw.legs || []).forEach(function (leg) {
+      (leg.steps || []).forEach(function (st) {
+        var it = (st.intersections || []).find(function (x) { return (x.classes || []).indexOf("toll") !== -1; });
+        if (it && (!best || st.distance > best.d)) best = { d: st.distance, loc: it.location || st.maneuver.location };
+      });
+    });
+    if (!best) return null;
+    var hit = RC.SpatialGrid(c.coords, 200).near([best.loc[1], best.loc[0]], 500), i = hit ? hit.i : 0;
+    return { p: c.coords[i], brg: RC.bearingOf(c.coords[Math.max(0, i - 1)], c.coords[Math.min(c.coords.length - 1, i + 1)]), km: best.d / 1000 };
+  }
+  // tenta caminhos pelos lados da portagem (2 e 6 km) e fica com os que pagam menos
+  function avoidToll(points, best) {
+    if (S.tollPref !== "without" || !best || !best.toll || best.toll.km < 0.3) return Promise.resolve([]);
+    var spot = tollSpot(best);
+    if (!spot) return Promise.resolve([]);
+    var jobs = [];
+    [2, 6].forEach(function (km) {
+      [90, -90].forEach(function (side) {
+        var via = RC.destPoint(spot.p, km + spot.km / 4, spot.brg + side);
+        jobs.push(osrmRoutes(points.slice(0, -1).concat([via, points[points.length - 1]])));
+      });
+    });
+    return collect(jobs).then(function (list) {
+      return list.filter(function (c) { return c.toll.km < best.toll.km - 0.3 && c.duration <= best.duration * 1.8 && !c.remaining.length; });
+    });
+  }
   function pointAlong(coords, along) {
     var cum = RC.cumDist(coords), k = 1;
     while (k < cum.length - 1 && cum[k] < along) k++;
@@ -126,8 +173,11 @@
     return collect([osrmRoutes([origin, dest], "&alternatives=3")]).then(function (base) {
       if (!base.length) return [];
       base.sort(function (a, b) { return cost(a) - cost(b); });
-      // se a melhor tem terra, procura à volta
-      return avoidDirt([origin, dest], base[0]).then(function (clean) {
+      // se a melhor tem portagens (com "sem portagens") ou terra, procura à volta
+      return avoidToll([origin, dest], base[0]).then(function (free) {
+        base = base.concat(free).sort(function (a, b) { return cost(a) - cost(b); });
+        return avoidDirt([origin, dest], base[0]);
+      }).then(function (clean) {
         var pool = base.concat(clean).sort(function (a, b) { return cost(a) - cost(b); });
         var list = distinct(pool, 3);
         if (list.length >= 3 || straight < 2) return label(list, "fast");
@@ -171,6 +221,11 @@
         return tight ? (!c.fixed && !c.remaining.length) : !c.remaining.length;
       });
       if (!ok.length) ok = all.slice().sort(function (a, b) { return a.distance - b.distance; }).slice(0, 1);
+      // "Sem portagens": se houver caminhos sem portagem, ficam só esses
+      if (S.tollPref === "without") {
+        var free = ok.filter(function (c) { return !c.toll || c.toll.km < 0.3; });
+        if (free.length) ok = free;
+      }
       // "Só alcatrão": se houver caminhos sem terra, ficam só esses
       var clean = ok.filter(function (c) { return c.unpavedM < 100; });
       if (RC.surface.avoid() && !clean.length) ok.sort(function (a, b) { return a.unpavedM - b.unpavedM; }); // todos têm terra: menos terra primeiro
@@ -224,6 +279,10 @@
     function withDir(c, dir) { c.dir = dir; return c; }
     function finish(res) {
       var list = res.filter(Boolean);
+      if (S.tollPref === "without") {
+        var free = list.filter(function (c) { return !c.toll || c.toll.km < 0.3; });
+        if (free.length) list = free.concat(list.filter(function (c) { return free.indexOf(c) === -1; }));
+      }
       if (dirt) list.sort(function (a, b) { return b.unpavedM - a.unpavedM; });
       else {
         var clean = list.filter(function (c) { return c.unpavedM < 100; });

@@ -65,6 +65,9 @@ R_TOO_LONG = route(Path().wiggle(3000, 40, 300), shift_x=-150)  # muitas curvas 
 # percurso com um "ida e volta" no meio (sobe 200 m por uma rua e volta)
 SPIKY = Path().straight(1000); SPIKY.h = 90; SPIKY.straight(200); SPIKY.h = 270; SPIKY.straight(200); SPIKY.h = 0; SPIKY.straight(1000)
 R_SPIKY = route(SPIKY)
+# portagens: a mais rápida paga 2 km, a alternativa pelo lado é grátis
+R_TOLLR = route(STRAIGHT, shift_x=-3000, toll_km=2)
+R_FREE = route(STRAIGHT, shift_x=-2200, speed=11.0)
 
 state = {"mode": "base", "osrm": [], "overpass": 0}
 def osrm_body(url):
@@ -126,6 +129,12 @@ def handle(rt):
     def js(o): return rt.fulfill(status=200, content_type="application/json", body=json.dumps(o))
     if "router.project-osrm.org" in url:
         state["osrm"].append(url)
+        if state["mode"] == "tollx":
+            # servidor que não aceita excluir portagens (responde 400 com explicação)
+            if "exclude=toll" in url:
+                return rt.fulfill(status=400, content_type="application/json", body=json.dumps({"code": "InvalidValue", "message": "Exclude flag combination is not supported."}))
+            n = url.split("/driving/")[1].split("?")[0].count(";") + 1
+            return js({"code": "Ok", "routes": [R_TOLLR] if n == 2 else [R_FREE]})
         return js({"code": "Ok", "routes": osrm_body(url)})
     if "overpass" in url:
         state["overpass"] += 1
@@ -420,6 +429,32 @@ with sync_playwright() as pw:
     check("e volta a sempre à frente", page.evaluate("RC.settings.headingUp") is True)
     check("rodar com dois dedos ativo", page.evaluate("RC.map.options.touchRotate === true"))
     page.evaluate("RC.nav.clear()")
+
+    # ---------- sem portagens num servidor que não sabe excluí-las ----------
+    state["mode"] = "tollx"; state["osrm"] = []
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(-3000, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Teste portagem')" % json.dumps(ll(-3000, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]')
+    page.click('#toll-seg button[data-v="without"]')
+    page.click("#btn-confirm-route"); page.wait_for_timeout(2500)
+    subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
+    active = page.evaluate("RC.nav.active()")
+    chip = page.locator("#search-sub").inner_text()
+    ok = (subs and "portagem" not in subs[0]) or (active and "portagem" not in chip)
+    check("sem portagens funciona mesmo quando o servidor recusa a exclusão", bool(ok), (subs, active, chip))
+    check("depois de recusada, não volta a pedir exclusão", sum("exclude=toll" in u for u in state["osrm"]) <= 1, sum("exclude=toll" in u for u in state["osrm"]))
+    if not active: page.go_back(); page.wait_for_timeout(300)
+    page.evaluate("RC.nav.clear()")
+    state["mode"] = "single"
+
+    # ---------- favoritos: mudar o nome; mapa só com um mundo ----------
+    page.evaluate("RC.favorites.add('Sitio X', %s)" % json.dumps(ll(100, 100)))
+    page.click("#btn-settings"); page.wait_for_timeout(300)
+    page.once("dialog", lambda d: d.accept("Casa da Mãe"))
+    page.locator(".fav-list-item .fav-edit").last.click(); page.wait_for_timeout(300)
+    check("mudar o nome de um favorito", "Casa da Mãe" in (page.evaluate("localStorage.getItem('motonav_favorites_v1')") or ""))
+    page.go_back(); page.wait_for_timeout(300)
+    check("não deixa afastar até ao mundo inteiro", page.evaluate("RC.map.getMinZoom()") >= 5)
 
     # ---------- Google Maps ----------
     P = lambda t: page.evaluate("(t) => RC.gmaps.parse(t)", t)
