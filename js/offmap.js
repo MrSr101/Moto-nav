@@ -22,7 +22,7 @@
     else if (busy) t = "🗺️ A descarregar o mapa de Portugal… " + Math.round(done / info.chunks * 100) + "%";
     else t = "🗺️ Mapa de Portugal sem rede: por descarregar (" + mb(info.size) + " MB).";
     var el = RC.$("offmap-status"); if (el) el.textContent = t;
-    var tile = RC.$("btn-offline"); if (tile) tile.lastChild.textContent = ready ? "Mapa sem rede: pronto" : busy ? "Mapa sem rede: " + Math.round(done / info.chunks * 100) + "%" : "Descarregar mapa sem rede";
+    var tile = RC.$("btn-offline"); if (tile) tile.textContent = "🗺️ " + (ready ? "Mapa sem rede: pronto" : busy ? "Mapa sem rede: " + Math.round(done / info.chunks * 100) + "%" : "Descarregar mapa sem rede");
     return t;
   }
 

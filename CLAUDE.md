@@ -55,7 +55,8 @@ multiply no claro) e largura que acompanha o zoom: o David quer que pareça part
 
 ## Ecrã
 O David não quer o ecrã cheio: funções novas vão para o menu ☰ Viagem (`trip-sheet`) ou para as Definições,
-nunca botões novos a flutuar no mapa.
+nunca botões novos a flutuar no mapa. O menu Viagem tem a lista de favoritos (tocar no nome = ir, ✎ = mudar o nome).
+"Mapa sem rede" e "Abrir GPX" estão nas Definições. Nas Definições não há textos de explicação (ocupam espaço).
 
 ## Verificar os servidores reais
 O contentor do Claude não chega à OSRM/Valhalla. `.github/workflows/diagnostico.yml` consulta-os no GitHub

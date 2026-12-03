@@ -289,3 +289,5 @@ body.routing .plan-btn { bottom: 168px; }
 /* ---- rota "pintada" no mapa (ver nav.js) ---- */
 .route-pane { mix-blend-mode: screen; }
 :root[data-theme="light"] .route-pane { mix-blend-mode: multiply; }
+.menu-tile small { font-size: 12px; font-weight: 500; color: var(--muted); }
+#trip-sheet #fav-list { max-height: 34vh; overflow-y: auto; }

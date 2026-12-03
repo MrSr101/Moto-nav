@@ -106,7 +106,7 @@
     render: function () {
       var el = RC.$("fuel-status");
       if (!el) return;
-      el.textContent = on() ? "⛽ ~" + Math.round(left()) + " km de autonomia · " + Math.round(st.km) + " km feitos desde que atestaste" : "⛽ Autonomia desligada — indica os km de um depósito nas Definições";
+      el.textContent = on() ? "~" + Math.round(left()) + " km de autonomia" : "";
       var li = RC.$("tank-left"); if (li && document.activeElement !== li) li.value = on() ? Math.round(left()) : "";
     },
     init: function () {

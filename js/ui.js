@@ -186,7 +186,6 @@
       RC.fuel.render();
       $("btn-gpx-export").style.display = RC.nav.active() ? "" : "none";
       $("btn-refuel").style.display = RC.fuel.enabled() ? "" : "none";
-      RC.offmap.status();
       openPanel("trip-sheet");
     });
     $("btn-open-loop").addEventListener("click", function () { openPanel("loop-sheet"); });
@@ -231,6 +230,7 @@
     // definições
     $("btn-settings").addEventListener("click", function () {
       RC.fuel.render();
+      RC.offmap.status();
       openPanel("drawer");
       RC.poi.status().then(function (t) { $("data-status").textContent = t; });
     });

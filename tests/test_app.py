@@ -565,7 +565,8 @@ with sync_playwright() as pw:
 
     # ---------- favoritos: mudar o nome; mapa só com um mundo ----------
     page.evaluate("RC.favorites.add('Sitio X', %s)" % json.dumps(ll(100, 100)))
-    page.click("#btn-settings"); page.wait_for_timeout(300)
+    page.click("#btn-plan-trip"); page.wait_for_timeout(300)
+    check("favoritos estão no menu Viagem", page.locator("#trip-sheet .fav-list-item").count() >= 1)
     page.once("dialog", lambda d: d.accept("Casa da Mãe"))
     page.locator(".fav-list-item .fav-edit").last.click(); page.wait_for_timeout(300)
     check("mudar o nome de um favorito", "Casa da Mãe" in (page.evaluate("localStorage.getItem('motonav_favorites_v1')") or ""))
@@ -622,7 +623,7 @@ with sync_playwright() as pw:
 
     # menu Viagem
     page.click("#btn-plan-trip"); page.wait_for_timeout(300)
-    check("menu Viagem abre com as opções", visible_open(page, "#trip-sheet") and page.locator(".menu-tile:visible").count() >= 6)
+    check("menu Viagem abre com as opções", visible_open(page, "#trip-sheet") and page.locator(".menu-tile:visible").count() >= 4)
     check("sem rota, não mostra 'Rota em GPX'", not page.locator("#btn-gpx-export").is_visible())
     page.screenshot(path=os.path.join(OUT, "menu.png"))
 
@@ -735,8 +736,9 @@ with sync_playwright() as pw:
     check("estilo 'Sem rede' desenha o mapa guardado", page.evaluate("Object.values(RC.map._layers).some(l => l.constructor && l.renderTile)") or page.locator(".leaflet-tile-pane canvas").count() > 0,
           page.locator(".leaflet-tile-pane canvas").count())
     page.click('#mapstyle-seg button[data-v="osmfr"]'); page.go_back(); page.wait_for_timeout(300)
-    page.click("#btn-plan-trip"); page.wait_for_timeout(200)
-    check("menu mostra o mapa sem rede pronto", "pronto" in page.locator("#btn-offline").inner_text().lower(), page.locator("#btn-offline").inner_text())
+    page.click("#btn-settings"); page.wait_for_timeout(200)
+    check("Definições mostram o mapa sem rede pronto", "pronto" in page.locator("#drawer #btn-offline").inner_text().lower(), page.locator("#btn-offline").inner_text())
+    check("Definições sem as descrições compridas", page.locator("#drawer .note").count() <= 1, page.locator("#drawer .note").count())
     page.go_back()
 
     # ---------- escolha de rotas minimizável ----------

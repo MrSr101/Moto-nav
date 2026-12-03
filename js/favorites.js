@@ -34,18 +34,18 @@
   }
   function renderList() {
     var el = RC.$("fav-list");
-    if (!favorites.length) { el.innerHTML = '<div class="fav-list-empty">Ainda não guardaste nenhum favorito. Toca num local no mapa ou pesquisa um, depois toca em "☆ Favorito".</div>'; return; }
+    if (!favorites.length) { el.innerHTML = '<div class="fav-list-empty">Ainda sem favoritos. Escolhe um local e toca em "☆ Favorito".</div>'; return; }
     el.innerHTML = "";
     favorites.forEach(function (f) {
       var row = document.createElement("div");
       row.className = "fav-list-item";
       row.innerHTML = '<span class="nm">★ ' + RC.escHtml(f.name) + "</span>";
-      // mudar o nome: tocar no nome ou no lápis
+      // tocar no nome: ir para lá. Mudar o nome: no lápis
       function rename() {
         var n = window.prompt("Novo nome para este favorito:", f.name);
         if (n && n.trim()) { f.name = n.trim(); save(); RC.toast("Nome alterado."); }
       }
-      row.querySelector(".nm").addEventListener("click", rename);
+      row.querySelector(".nm").addEventListener("click", function () { go(f); });
       var editBtn = document.createElement("button");
       editBtn.className = "del fav-edit"; editBtn.textContent = "✎"; editBtn.setAttribute("aria-label", "Mudar o nome");
       editBtn.addEventListener("click", rename);
