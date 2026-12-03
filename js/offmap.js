@@ -85,7 +85,7 @@
     RC.poi.index().then(function (idx) {
       if (!idx || RC.load("motonav_dataprefetch", "") === idx.built) return;
       var files = ["data/radars.json"];
-      [["tiles", "poi"], ["unpaved", "unpaved"], ["curvy", "curvy"], ["speed", "speed"]].forEach(function (g) {
+      [["tiles", "poi"], ["unpaved", "unpaved"], ["curvy", "curvy"], ["speed", "speed"], ["toll", "toll"]].forEach(function (g) {
         Object.keys(idx[g[0]] || {}).forEach(function (k) { files.push("data/" + g[1] + "/" + k + ".json"); });
       });
       var i = 0, fails = 0;

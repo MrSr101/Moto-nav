@@ -9,6 +9,7 @@
 
   function setChip(label, sub) {
     RC.$("search-chip").classList.toggle("has-route", !!R);
+    document.body.classList.toggle("routing", !!R);
     RC.$("search-label").textContent = label;
     RC.$("search-sub").textContent = sub || "";
   }
@@ -131,7 +132,7 @@
     R.rerouting = true; R.offStrikes = 0;
     RC.toast("Fora da rota — a recalcular…", 4000);
     var mine = R, t = R.target, job;
-    if (t.mode === "fast" && t.dest) {
+    if ((t.mode === "fast" || t.mode === "shortest") && t.dest) {
       job = RC.quickRoute([latlng, t.dest]);
     } else {
       var cum = R.meta.cum, joinAlong = Math.min(R.meta.total, alongNow + Math.max(800, 0.08 * (R.meta.total - alongNow)));
@@ -196,9 +197,25 @@
       var ln = RC.lean.value();
       if (ln !== null && (st.lastSpeedKmh || 0) > 15) { ride.leanR = Math.max(ride.leanR, ln); ride.leanL = Math.max(ride.leanL, -ln); }
     }
-    if (!R.arrived && R.meta.total - along < 35 && p.d < 50 && (!ride || !ride.loop || ride.km > 0.5)) {
-      R.arrived = true;
-      arrived();
+    /* Chegada — qualquer uma destas chega:
+       a) faltam menos de 40 m da rota e estás nela;  b) estás a menos de 50 m do fim (ou do sítio escolhido);
+       c) parado 8 s a menos de 150 m do fim ou 120 m do sítio escolhido (estacionaste ao lado).
+       Num percurso circular só conta depois de teres feito mais de metade da volta. */
+    if (!R.arrived) {
+      var end = R.coords[R.coords.length - 1], dest = R.target.dest, remain = R.meta.total - along;
+      var dEnd = RC.fastDist(latlng, end), dDest = dest ? RC.fastDist(latlng, dest) : Infinity;
+      var slow = (st.lastSpeedKmh || 0) < 5;
+      R.stopSince = slow ? (R.stopSince || Date.now()) : 0;
+      var parked = R.stopSince && Date.now() - R.stopSince > 8000;
+      var loopOk = !ride || !ride.loop || (ride.km > 0.5 && along > R.meta.total * 0.6);
+      if (loopOk && ((remain < 40 && p.d < 60) || dEnd < 50 || dDest < 50 || (parked && (remain < 150 || dEnd < 150 || dDest < 120)))) {
+        R.arrived = true;
+        arrived();
+        // navegação terminada: tira a rota do mapa uns segundos depois (o resumo fica aberto)
+        var mine = R;
+        setTimeout(function () { if (R === mine) clear(); }, 5000);
+        return;
+      }
     }
     if (!R.arrived && !R.rerouting && p.d > 60 && st.lastAccuracy < 50) {
       if (++R.offStrikes >= 3) { reroute(latlng, along); return; }

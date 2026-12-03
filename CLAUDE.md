@@ -13,10 +13,10 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 | `js/voice.js` | `RC.speak(texto, {urgent})`, escolha da voz mais natural (pt-PT primeiro), `sayDist`/`sayDur` para falar números |
 | `js/map.js` | mapa (rodar com dois dedos, bússola), estilos (`osmfr` por omissão; NUNCA usar tile.openstreetmap.org), seguir/rodar (bearing = 360 − rumo), marcador |
 | `js/curves.js` | `analyseCurves` (curvas e gravidade), `findSpikes`/`trimSpikes` (troços "ida e volta"), `curveSummary` |
-| `js/surface.js` | estradas de terra: compara a rota com `data/unpaved/` (troços ≥ 50 m); `settings.surface` = "paved" evita-as |
-| `js/routing.js` | OSRM (fila de 2 pedidos), portagens (classe `toll`), modos fast / curvy_tight / curvy / loop (estilos fast, curvy, dirt), folha de escolha de rotas |
-| `js/nav.js` | rota ativa: desenho, projeção, avisos por voz, recálculo (fast → destino; outros → volta a juntar-se à rota); resumo da chegada (`arrival-sheet`) |
-| `js/radars.js` | radares de `data/radars.json` (reserva: Overpass); no mapa só os da rota, ou todos se `radarShow = "all"`; voz à distância `radarWarn` e a 100 m; controlos de velocidade média (`s` no JSON) com média em tempo real |
+| `js/surface.js` | terra (`data/unpaved/`, troços ≥ 50 m, inclui caminhos `track` com acesso) e portagens (`data/toll/`, ≥ 250 m) de cada rota; `settings.surface` = "paved" evita terra; `nearestDirt` para off-road |
+| `js/routing.js` | OSRM (fila de 2 pedidos; a pública NÃO exclui nem marca portagens) + Valhalla FOSSGIS de mota (1 pedido/s: `use_tolls`, `use_trails`, `shortest`, `exclude_unpaved`), convertido para o formato OSRM (`vToOsrm`); modos fast / shortest / curvy_tight / curvy / offroad / loop; "Com portagens" só paga se poupar > 5 min ou 10%; escolha de rotas minimizável |
+| `js/nav.js` | rota ativa: desenho, projeção, avisos por voz, recálculo (fast/shortest → destino; outros → volta a juntar-se à rota); chegada (fim da rota, perto do destino, ou parado 8 s perto) → resumo (`arrival-sheet`) e a rota termina 5 s depois |
+| `js/radars.js` | radares de `data/radars.json` (reserva: Overpass); no mapa só os da rota, ou todos se `radarShow = "all"`; voz à distância `radarWarn` e a 100 m, só no teu sentido (`direction` do OSM ou, nos pares, o da direita); controlos de velocidade média (`s` no JSON) com média em tempo real |
 | `js/speedlimit.js` | limite da estrada (`data/speed/`, sentido pelo rumo), sinal ao lado da velocidade e km/h a vermelho; SEM voz (o David não quer) |
 | `js/poi.js` | pesquisa: base local `data/poi/` por zonas de 0,25°, categorias, sinónimos, Photon + Nominatim; Overpass só de reserva |
 | `js/favorites.js` | favoritos |
@@ -43,7 +43,7 @@ cada mês, ou quando o gerador muda, ou à mão no separador Actions. Formato de
 `{"w": [[lat0E5, lon0E5, dlat, dlon, ...]]}`. Estradas sinuosas em `data/curvy/<zona>.json`:
 `{"r": [[nível, lat0E5, lon0E5, dlat, dlon, ...]]}` (método "curvature": peso pelo raio, janela de 2 km).
 Limites em `data/speed/<zona>.json`: `{"w": [[limite_frente, limite_trás, lat0E5, lon0E5, dlat, dlon, ...]]}`.
-Radares: `{"r": [[latE5, lonE5, limite, tipo 0/1 média]], "s": [[início lat, lon, fim lat, lon, limite]]}`. Não editar `data/` à mão.
+Portagens em `data/toll/<zona>.json` (mesmo formato da terra). Radares: `{"r": [[latE5, lonE5, limite, tipo 0/1 média, sentido° ou -1]], "s": [[início lat, lon, fim lat, lon, limite]]}`. Não editar `data/` à mão.
 Mapa sem rede: o mesmo workflow extrai Portugal do build diário do Protomaps (`go-pmtiles extract`, zoom ≤ 14,
 `tools/pt_region.geojson`), divide-o e faz force-push para o ramo órfão `mapa` (o histórico não cresce).
 
@@ -53,6 +53,10 @@ Linhas do mapa em SVG com `padding: 0.6` (não usar `preferCanvas`: as camadas a
 ## Ecrã
 O David não quer o ecrã cheio: funções novas vão para o menu ☰ Viagem (`trip-sheet`) ou para as Definições,
 nunca botões novos a flutuar no mapa.
+
+## Verificar os servidores reais
+O contentor do Claude não chega à OSRM/Valhalla. `.github/workflows/diagnostico.yml` consulta-os no GitHub
+(corre ao alterar o próprio ficheiro ou à mão) e mostra no registo como respondem.
 
 ## Testes
 `python tests/test_app.py` (Playwright, tudo simulado, sem internet). Precisa das bibliotecas em `tests/libs/`

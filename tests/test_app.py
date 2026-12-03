@@ -68,6 +68,11 @@ R_SPIKY = route(SPIKY)
 # portagens: a mais rápida paga 2 km, a alternativa pelo lado é grátis
 R_TOLLR = route(STRAIGHT, shift_x=-3000, toll_km=2)
 R_FREE = route(STRAIGHT, shift_x=-2200, speed=11.0)
+# portagem só nos dados da app (a OSRM pública não marca portagens): autoestrada em x = 7000
+R_TOLLD = route(STRAIGHT, shift_x=7000, speed=14.0)
+R_FREE_NEAR = route(STRAIGHT, shift_x=7600, speed=12.0)   # só 36 s mais lenta: com "Com portagens" ganha a grátis
+R_FREE_SLOW = route(STRAIGHT, shift_x=7600, speed=4.0)    # muito mais lenta: aí vale a pena pagar
+R_LONGER = route(Path().wiggle(3000, 60, 400), shift_x=8000, speed=14.0)  # mais rápida mas com mais km
 
 state = {"mode": "base", "osrm": [], "overpass": 0}
 def osrm_body(url):
@@ -79,6 +84,14 @@ def osrm_body(url):
         return [R1]
     if state["mode"] == "turns":
         return [R_TURNS]
+    if state["mode"] == "shortest":
+        return [R_LONGER]
+    if state["mode"] == "tollrule":
+        return [R_TOLLD, R_FREE_NEAR]
+    if state["mode"] == "tollrule2":
+        return [R_TOLLD, R_FREE_SLOW]
+    if state["mode"] == "offroad":
+        return [R_PAVED] if n_pts == 2 else [R_DIRT]
     if state["mode"] == "tight":
         if n_pts == 2: return [R_STRAIGHT]
         return [R_WIGGLY] if len(state["osrm"]) % 2 else [R_TOO_LONG]
@@ -107,7 +120,9 @@ R_PAVED = route(STRAIGHT, shift_x=2700, speed=12.0)   # alternativa toda em alca
 _a, _b = ll(2000, 1000), ll(2000, 1800)
 _ea = [round(_a[0] * 1e5), round(_a[1] * 1e5)]; _eb = [round(_b[0] * 1e5), round(_b[1] * 1e5)]
 UNPAVED_TILE = {"w": [[_ea[0], _ea[1], _eb[0] - _ea[0], _eb[1] - _ea[1]]]}
-INDEX = {"tile": 0.25, "built": "2026-12-01", "total": 5, "radars": 2, "tiles": {TILE_KEY: 5}, "unpaved": {TILE_KEY: 1}, "curvy": {TILE_KEY: 1}, "speed": {TILE_KEY: 1}}
+INDEX = {"tile": 0.25, "built": "2026-12-01", "total": 5, "radars": 2, "tiles": {TILE_KEY: 5}, "unpaved": {TILE_KEY: 1}, "curvy": {TILE_KEY: 1}, "speed": {TILE_KEY: 1}, "toll": {TILE_KEY: 1}}
+_t0, _t1 = ll(7000, -10), ll(7000, 3010)
+TOLL_TILE = {"w": [[round(_t0[0] * 1e5), round(_t0[1] * 1e5), round(_t1[0] * 1e5) - round(_t0[0] * 1e5), round(_t1[1] * 1e5) - round(_t0[1] * 1e5)]]}
 _c0 = ll(1000, -1000); _cpts = [ll(1000 + 30 * math.sin(i / 3.0), -1000 + i * 20) for i in range(60)]
 _enc = [3, round(_cpts[0][0] * 1e5), round(_cpts[0][1] * 1e5)]
 for _a, _b in zip(_cpts, _cpts[1:]):
@@ -141,7 +156,10 @@ def weather_body(url):
     return out if len(out) > 1 else out[0]
 RADAR_ON = ll(0, 450); RADAR_OFF = ll(3000, 3000)
 _sa, _sb = ll(5000, 1000), ll(5000, 3000)
-RADARS = {"r": [[round(RADAR_ON[0] * 1e5), round(RADAR_ON[1] * 1e5), 50, 0], [round(RADAR_OFF[0] * 1e5), round(RADAR_OFF[1] * 1e5), 0, 0]],
+_tw1, _tw2, _sb2 = ll(9008, 1500), ll(8992, 1500), ll(9000, 2500)
+RADARS = {"r": [[round(RADAR_ON[0] * 1e5), round(RADAR_ON[1] * 1e5), 50, 0, -1], [round(RADAR_OFF[0] * 1e5), round(RADAR_OFF[1] * 1e5), 0, 0, -1],
+                [round(_tw1[0] * 1e5), round(_tw1[1] * 1e5), 70, 0, -1], [round(_tw2[0] * 1e5), round(_tw2[1] * 1e5), 70, 0, -1],
+                [round(_sb2[0] * 1e5), round(_sb2[1] * 1e5), 70, 0, 180]],
           "s": [[round(_sa[0] * 1e5), round(_sa[1] * 1e5), round(_sb[0] * 1e5), round(_sb[1] * 1e5), 100]]}
 # limite: estrada em x = 5000, de y = -1000 a 3000: 90 no sentido norte, 50 no sentido sul
 _la, _lb = ll(5000, 0), ll(5000, 4000)
@@ -150,6 +168,12 @@ SPEED_TILE = {"w": [[90, 50, round(_la[0] * 1e5), round(_la[1] * 1e5), round(_lb
 def handle(rt):
     url = rt.request.url
     def js(o): return rt.fulfill(status=200, content_type="application/json", body=json.dumps(o))
+    if "valhalla1.openstreetmap.de" in url:
+        q = json.loads(unquote(url.split("json=", 1)[1]))
+        state.setdefault("valhalla", []).append(q)
+        if state["mode"] == "shortest":
+            return js({"trip": valhalla_trip(STRAIGHT, shift_x=8000, speed=8.0)})
+        return rt.fulfill(status=400, content_type="application/json", body=json.dumps({"error": "sem dados (teste)", "error_code": 442}))
     if "router.project-osrm.org" in url:
         state["osrm"].append(url)
         if state["mode"] == "tollx":
@@ -207,6 +231,7 @@ def handle(rt):
         if name == "data/curvy/%s.json" % TILE_KEY: return js(CURVY_TILE)
         if name == "data/speed/%s.json" % TILE_KEY: return js(SPEED_TILE)
         if name == "data/map.json": return js(MAP_JSON)
+        if name == "data/toll/%s.json" % TILE_KEY: return js(TOLL_TILE)
         if name == "data/poi/%s.json" % TILE_KEY: return js(TILE)
         path = os.path.join(ROOT, name)
         if os.path.isfile(path):
@@ -228,7 +253,29 @@ import base64, io
 from PIL import Image
 _b = io.BytesIO(); Image.new("RGB", (256, 256), (236, 232, 224)).save(_b, "PNG"); TILE_PNG = _b.getvalue()
 
+def enc6(pts):
+    out, plat, plon = [], 0, 0
+    for lat, lon in pts:
+        for v, prev in ((round(lat * 1e6), plat), (round(lon * 1e6), plon)):
+            d = v - prev
+            d = ~(d << 1) if d < 0 else d << 1
+            while d >= 0x20:
+                out.append(chr((0x20 | (d & 0x1f)) + 63)); d >>= 5
+            out.append(chr(d + 63))
+        plat, plon = round(lat * 1e6), round(lon * 1e6)
+    return "".join(out)
+
+def valhalla_trip(path, shift_x=0.0, speed=14.0, toll=False):
+    pts = [ll(px + shift_x, py) for px, py in path.pts]
+    L = path.length()
+    man = [{"type": 1, "begin_shape_index": 0, "length": 0.2, "street_names": ["Rua A"]},
+           {"type": 10, "begin_shape_index": len(pts) // 3, "length": L / 2000, "street_names": ["N247"], "toll": toll},
+           {"type": 26, "begin_shape_index": 2 * len(pts) // 3, "length": 0.3, "roundabout_exit_count": 3, "street_names": ["Rua B"]},
+           {"type": 4, "begin_shape_index": len(pts) - 1, "length": 0}]
+    return {"legs": [{"shape": enc6(pts), "maneuvers": man}], "summary": {"length": L / 1000, "time": L / speed, "has_toll": toll}}
+
 INIT = """
+window.RC = { valhallaGap: 30 };
 window.__spoken = [];
 Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u) => window.__spoken.push(u.text), getVoices: () => [], cancel: () => {}, onvoiceschanged: null }, configurable: true });
 """
@@ -273,7 +320,7 @@ with sync_playwright() as pw:
 
     # ---------- radares: escondidos sem rota ----------
     n_circles = lambda: page.evaluate("RC.radars.shown()")
-    check("radares carregados da base de dados", page.evaluate("RC.radars.count()") == 2)
+    check("radares carregados da base de dados", page.evaluate("RC.radars.count()") == 5)
     check("sem rota, radares não aparecem no mapa (por omissão)", n_circles() == 0, n_circles())
 
     # ---------- análise de geometria (unitários) ----------
@@ -330,7 +377,13 @@ with sync_playwright() as pw:
     check("diz como correu a viagem (km, tempo, previsto)", any("Foram" in s and "previsto" in s for s in spoken), spoken)
     check("resumo da chegada no ecrã", visible_open(page, "#arrival-sheet") and "km" in page.locator("#arrival-body").inner_text(), page.locator("#arrival-body").inner_text())
     page.screenshot(path=os.path.join(OUT, "chegada.png"))
-    page.click("#btn-arrival-close"); page.wait_for_timeout(200)
+    page.click("#btn-arrival-close"); page.wait_for_timeout(5200)
+    check("ao chegar, a navegação termina sozinha", not page.evaluate("RC.nav.active()"))
+    state["mode"] = "single"
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Outra')" % json.dumps(ll(0, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]'); page.click("#btn-confirm-route"); page.wait_for_timeout(1500)
+    state["mode"] = "base"
 
     # ---------- voltar com rota ativa: pede confirmação ----------
     page.go_back(); page.wait_for_timeout(300)
@@ -344,7 +397,7 @@ with sync_playwright() as pw:
     # ---------- definições: mostrar todos os radares ----------
     page.click("#btn-settings"); page.wait_for_timeout(300)
     page.click('#radar-seg button[data-v="all"]')
-    check("opção 'Todos' mostra todos os radares", n_circles() == 2, n_circles())
+    check("opção 'Todos' mostra todos os radares", n_circles() == 5, n_circles())
     page.click('#radar-seg button[data-v="route"]')
     check("estado da base de dados nas definições", "5 locais" in page.locator("#data-status").inner_text(), page.locator("#data-status").inner_text())
     page.go_back(); page.wait_for_timeout(300)
@@ -679,6 +732,79 @@ with sync_playwright() as pw:
     page.click("#btn-plan-trip"); page.wait_for_timeout(200)
     check("menu mostra o mapa sem rede pronto", "pronto" in page.locator("#btn-offline").inner_text().lower(), page.locator("#btn-offline").inner_text())
     page.go_back()
+
+    # ---------- escolha de rotas minimizável ----------
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    state["mode"] = "base"
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Teste')" % json.dumps(ll(0, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]'); page.click("#btn-confirm-route"); page.wait_for_timeout(1500)
+    page.click("#btn-choices-min"); page.wait_for_timeout(400)
+    check("escolha de rotas minimiza (▾)", "mini" in page.get_attribute("#route-choices-sheet", "class") and visible_open(page, "#route-choices-sheet"))
+    page.screenshot(path=os.path.join(OUT, "escolha_mini.png"))
+    page.mouse.click(206, 300); page.wait_for_timeout(400)
+    check("tocar no mapa volta a mostrar as opções (sem cancelar)", "mini" not in page.get_attribute("#route-choices-sheet", "class") and page.evaluate("RC.previewCount()") > 0)
+    page.click("#btn-choices-cancel"); page.wait_for_timeout(300)
+    check("✕ cancela a escolha", not visible_open(page, "#route-choices-sheet") and page.evaluate("RC.previewCount()") == 0)
+
+    # ---------- botão ☰ não tapa os km com rota ----------
+    state["mode"] = "single"
+    page.evaluate("RC.ui.chooseDest(%s, 'Teste')" % json.dumps(ll(0, 3000)))
+    page.click("#btn-confirm-route"); page.wait_for_timeout(1500)
+    page.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 10, heading: 0}})" % tuple(ll(0, 20)))
+    a, b = page.locator("#btn-plan-trip").bounding_box(), page.locator(".route-metric").first.bounding_box()
+    check("☰ e km restantes não ficam um em cima do outro", a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"], (a, b))
+
+    # ---------- chegada estacionando um pouco antes do fim ----------
+    page.evaluate("window.__spoken = []")
+    short = type("P", (object,), {"pts": BASE.pts[:-12]})()
+    drive(page, short, every=3)
+    last = ll(*BASE.pts[-12])
+    page.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 0, heading: 90}})" % tuple(last))
+    page.wait_for_timeout(8500)
+    page.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 0, heading: 90}})" % tuple(last))
+    page.wait_for_timeout(300)
+    check("parado perto do fim conta como chegada", any(t.startswith("Chegaste ao destino") for t in page.evaluate("window.__spoken")), page.evaluate("window.__spoken")[-3:])
+    page.evaluate("RC.ui.close('arrival-sheet'); RC.nav.clear()")
+
+    # ---------- mais curta (Valhalla) ----------
+    state["mode"] = "shortest"; state["valhalla"] = []
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(8000, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Teste curta')" % json.dumps(ll(8000, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="shortest"]'); page.click("#btn-confirm-route"); page.wait_for_timeout(2500)
+    subs = page.locator("#route-choices-list .sheet-opt").all_inner_texts()
+    check("mais curta: primeira é a de menos km (do Valhalla)", bool(subs) and subs[0].startswith("Mais curta") and "3,0 km" in subs[0], subs)
+    check("pede ao Valhalla o caminho mais curto de mota", any(q.get("costing") == "motorcycle" and q["costing_options"]["motorcycle"].get("shortest") for q in state["valhalla"]), state["valhalla"][:1])
+    page.go_back(); page.wait_for_timeout(300)
+
+    # ---------- portagens pelos dados da app + regra "com portagens" ----------
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(7000, 0)))
+    for mode, expect_free in (("tollrule", True), ("tollrule2", False)):
+        state["mode"] = mode
+        page.evaluate("RC.ui.chooseDest(%s, 'Teste portagem')" % json.dumps(ll(7000, 3000)))
+        page.click('#route-sheet .sheet-opt[data-mode="fast"]'); page.click('#toll-seg button[data-v="with"]')
+        page.click("#btn-confirm-route"); page.wait_for_timeout(2500)
+        subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
+        ok = len(subs) == 2 and (("€" not in subs[0]) == expect_free) and any("€" in x for x in subs)
+        check("com portagens: " + ("grátis primeiro se a portagem poupa pouco" if expect_free else "portagem primeiro se poupa muito tempo"), ok, subs)
+        page.go_back(); page.wait_for_timeout(300)
+    page.evaluate("RC.settings.tollPref = 'without'")
+
+    # ---------- off-road ----------
+    state["mode"] = "offroad"
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(2400, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Teste terra')" % json.dumps(ll(2400, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="offroad"]'); page.click("#btn-confirm-route"); page.wait_for_timeout(3000)
+    opts = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
+    check("off-road: primeira opção é a que passa pela terra", bool(opts) and opts[0].startswith("Mais terra"), opts)
+    page.go_back(); page.wait_for_timeout(300)
+
+    # ---------- radares aos pares (um em cada sentido) ----------
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("window.__spoken = []")
+    drive(page, Path(9000, 0).straight(3000, step=20), every=1)
+    rs = [t for t in page.evaluate("window.__spoken") if t.startswith("Radar a")]
+    check("radares aos pares: só avisa o do teu sentido; ignora o que só controla o outro sentido", len(rs) == 2 and "limite 70" in rs[0], rs)
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

@@ -65,11 +65,26 @@
   }
   function round50(d) { return d < 150 ? Math.round(d / 10) * 10 : Math.round(d / 50) * 50; }
 
+  /* Radar do outro sentido? Muitos radares estão aos pares (um em cada faixa, a 10–25 m um do outro).
+     Se o OpenStreetMap disser o sentido ("direction"), usa-o. Senão, de cada par fica só o que está do teu
+     lado (à direita de quem circula, em Portugal). */
+  function otherDirection(latlng, r, list) {
+    var st = RC.state, h = st.lastGoodHeading;
+    if (h === null || st.lastSpeedKmh < 10) return false;
+    if (r.dir >= 0) return Math.abs(RC.angleDiff(h, r.dir)) > 70;
+    var side = function (x) { var d = RC.fastDist(latlng, [x.lat, x.lon]); return d * Math.sin(RC.toRad(RC.bearingOf(latlng, [x.lat, x.lon]) - h)); };
+    var twins = list.filter(function (x) { return x !== r && x.kind === r.kind && RC.fastDist([x.lat, x.lon], [r.lat, r.lon]) < 60; });
+    if (!twins.length) return false;
+    var mine = side(r);
+    return twins.some(function (x) { return side(x) > mine + 4; }); // há outro mais à direita: este é o do outro sentido
+  }
+
   function check(latlng) {
-    var far = S.radarWarn || 500;
-    nearby(latlng).forEach(function (r) {
+    var far = S.radarWarn || 500, near = nearby(latlng);
+    near.forEach(function (r) {
       var isManual = r.id.charAt(0) === "u";
       if (onRoute && !isManual && !onRoute[r.id]) return; // em rota, só os que estão nela
+      if (!isManual && otherDirection(latlng, r, near)) return;
       var p = [r.lat, r.lon], d = RC.fastDist(latlng, p), w = warned[r.id] || (warned[r.id] = {});
       if (d > far + 300) { w.far = w.near = w.farSaid = false; return; }
       if (!ahead(latlng, p, d)) return;
@@ -143,7 +158,7 @@
   function init() {
     renderManual();
     RC.fetchJson("data/radars.json", null, 15000).then(function (d) {
-      var list = (d.r || []).map(function (r, i) { return { id: "d" + i, lat: r[0] / 1e5, lon: r[1] / 1e5, maxspeed: r[2] || 0, kind: r[3] || 0 }; });
+      var list = (d.r || []).map(function (r, i) { return { id: "d" + i, lat: r[0] / 1e5, lon: r[1] / 1e5, maxspeed: r[2] || 0, kind: r[3] || 0, dir: r[4] == null ? -1 : r[4] }; });
       sections = (d.s || []).map(function (x) { return { a: [x[0] / 1e5, x[1] / 1e5], b: [x[2] / 1e5, x[3] / 1e5], ms: x[4] || 0 }; });
       if (!list.length) throw new Error("vazio");
       setOsm(list);

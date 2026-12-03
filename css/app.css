@@ -275,3 +275,13 @@ body.offline .status-pod::after { content: "sem rede"; margin-left: 8px; font-si
 .arrival-grid .late b { color: var(--warn); }
 .arrival-btns { display: flex; gap: 10px; }
 .arrival-btns > * { flex: 1; margin: 0; }
+
+/* ---- escolha de rotas que se pode minimizar ---- */
+.choices-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.choices-head h3 { flex: 1; margin: 0; }
+.choices-btn { width: 48px; height: 48px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 20px; }
+#route-choices-sheet.open.mini { transform: translateY(calc(100% - 92px)); overflow: hidden; }
+#route-choices-sheet.mini #btn-choices-min { transform: rotate(180deg); }
+/* com rota ativa, o botão ☰ sobe para não ficar por cima dos km e do tempo */
+body.routing .plan-btn { bottom: 168px; }
+@media (orientation: landscape) { body.routing .plan-btn { bottom: 150px; } }

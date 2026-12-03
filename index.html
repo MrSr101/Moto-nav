@@ -117,6 +117,8 @@
     <button class="sheet-opt active" data-mode="fast"><b>Mais rápida</b><span>Mostra até 3 caminhos diferentes para escolheres</span></button>
     <button class="sheet-opt" data-mode="curvy_tight"><b>Sinuosa, sem desvios</b><span>Caminhos com mais curvas, no máximo 5% mais longos do que o mais direto</span></button>
     <button class="sheet-opt" data-mode="curvy"><b>Mais sinuosa (explorar)</b><span>Vai à procura de curvas, mesmo que ande bastante mais</span></button>
+    <button class="sheet-opt" data-mode="shortest"><b>Mais curta</b><span>O caminho com menos quilómetros, mesmo que demore mais</span></button>
+    <button class="sheet-opt" data-mode="offroad"><b>Off-road (terra)</b><span>Vai à procura de estradas de terra até ao destino e passa por elas sempre que existirem</span></button>
   </div>
   <div class="sheet-row">
     <span>Portagens</span>
@@ -126,17 +128,21 @@
     <span>Piso</span>
     <div class="seg mini" id="surface-seg"><button data-v="paved">Só alcatrão</button><button data-v="any">Aceito terra</button></div>
   </div>
-  <div class="note">"Só alcatrão" foge às estradas de terra e gravilha. Se não houver outro caminho, a app avisa antes de lá chegares e marca o troço a castanho.</div>
+  <div class="note">Portagens "Sem": só passa numa via paga se não houver outro caminho. "Com": tenta não pagar e só usa a portagem se poupar mais de 5 minutos (ou 10% do tempo). "Só alcatrão" foge às estradas de terra; se não houver outro caminho, a app avisa antes e marca o troço a castanho.</div>
   <button class="btn-primary" id="btn-confirm-route">Calcular rota</button>
 </div>
 
 <!-- Escolha entre rotas -->
 <div class="sheet-scrim" id="route-choices-scrim" style="background:transparent;pointer-events:none;"></div>
 <div class="sheet" id="route-choices-sheet">
-  <div class="sheet-handle"></div>
-  <h3>Escolhe a rota</h3>
+  <div class="sheet-handle" id="choices-handle"></div>
+  <div class="choices-head">
+    <h3 id="choices-title">Escolhe a rota</h3>
+    <button class="choices-btn" id="btn-choices-min" aria-label="Minimizar">▾</button>
+    <button class="choices-btn" id="btn-choices-cancel" aria-label="Cancelar">✕</button>
+  </div>
   <div class="sheet-options" id="route-choices-list"></div>
-  <div class="note">Toca numa opção ou numa das linhas coloridas no mapa. Toca noutro sítio do mapa para cancelar.</div>
+  <div class="note">Toca numa opção ou numa das linhas coloridas no mapa. Para ver melhor o mapa, toca em ▾ (ou no mapa) e as opções descem; toca outra vez para as voltar a ver.</div>
 </div>
 
 <!-- Meteorologia -->

@@ -1,6 +1,10 @@
-/* routing.js — pede caminhos ao servidor OSRM, gera várias opções e mostra-as para escolheres.
-   Três modos: "fast" (mais rápida), "curvy_tight" (mais curvas, máx. +5% de distância),
-   "curvy" (explorar curvas) e ainda os percursos circulares. */
+/* routing.js — pede caminhos a dois servidores gratuitos, gera várias opções e mostra-as para escolheres.
+   - OSRM (router.project-osrm.org): rápido, bom para muitos pedidos (curvas, voltas). NÃO sabe excluir
+     portagens nem diz onde elas estão (confirmado pelo workflow "diagnostico.yml").
+   - Valhalla (valhalla1.openstreetmap.de, perfil de MOTA): sabe evitar portagens (use_tolls), preferir ou
+     evitar terra (use_trails / exclude_unpaved) e dar o caminho mais curto (shortest). Máx. 1 pedido/s.
+   As portagens e a terra de cada caminho são medidas com os dados da app (data/toll, data/unpaved).
+   Modos: "fast", "shortest" (menos km), "curvy_tight", "curvy", "offroad" (procura terra) e as voltas. */
 "use strict";
 (function (RC) {
   var S = RC.settings;
@@ -51,8 +55,81 @@
   function safe(p) { return p.catch(function () { return []; }); }
   RC.osrmRoutes = osrmRoutes;
 
+  /* ---------- Valhalla ---------- */
+  var vq = Promise.resolve(), vLast = 0;
+  function valhallaGet(body) {
+    // um pedido de cada vez e pelo menos 1,1 s entre eles (regra do servidor gratuito)
+    var p = vq.then(function () {
+      return new Promise(function (r) { setTimeout(r, Math.max(0, vLast + (RC.valhallaGap || 1100) - Date.now())); });
+    }).then(function () {
+      vLast = Date.now();
+      return RC.fetchJson("https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(body)), null, 20000);
+    });
+    vq = p.catch(function () {});
+    return p;
+  }
+  // linha codificada com 6 casas decimais → [[lat, lon], ...]
+  function decode6(str) {
+    var out = [], idx = 0, lat = 0, lon = 0;
+    while (idx < str.length) {
+      [0, 1].forEach(function (k) {
+        var res = 0, shift = 0, b;
+        do { b = str.charCodeAt(idx++) - 63; res |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+        var d = res & 1 ? ~(res >> 1) : res >> 1;
+        if (k === 0) lat += d; else lon += d;
+      });
+      out.push([lat / 1e6, lon / 1e6]);
+    }
+    return out;
+  }
+  // tipos de manobra do Valhalla → os da OSRM (o resto da app só conhece estes)
+  var VT = { 1: ["depart"], 2: ["depart"], 3: ["depart"], 4: ["arrive"], 5: ["arrive"], 6: ["arrive"], 7: ["new name", "straight"], 8: ["continue", "straight"],
+    9: ["turn", "slight right"], 10: ["turn", "right"], 11: ["turn", "sharp right"], 12: ["turn", "uturn"], 13: ["turn", "uturn"], 14: ["turn", "sharp left"],
+    15: ["turn", "left"], 16: ["turn", "slight left"], 17: ["on ramp", "straight"], 18: ["on ramp", "right"], 19: ["on ramp", "left"], 20: ["off ramp", "right"],
+    21: ["off ramp", "left"], 22: ["continue", "straight"], 23: ["fork", "right"], 24: ["fork", "left"], 25: ["merge", "straight"], 26: ["roundabout", "right"],
+    27: ["exit roundabout", "right"], 37: ["merge", "right"], 38: ["merge", "left"] };
+  var REF = /^(A|IC|IP|N|EN|R|ER|M|EM|VR|VRI)\s?-?\d/i;
+  function vToOsrm(trip) {
+    var coords = [], steps = [];
+    trip.legs.forEach(function (leg, li) {
+      var pts = decode6(leg.shape);
+      (li ? pts.slice(1) : pts).forEach(function (p) { coords.push(p); });
+      (leg.maneuvers || []).forEach(function (m) {
+        var t = VT[m.type];
+        if (!t || ((t[0] === "depart" || t[0] === "arrive") && li > 0 && li < trip.legs.length)) return;
+        var names = m.street_names || [], loc = pts[Math.min(m.begin_shape_index || 0, pts.length - 1)];
+        var ref = names.find(function (n) { return REF.test(n); }) || "", name = names.find(function (n) { return !REF.test(n); }) || "";
+        steps.push({ distance: (m.length || 0) * 1000, name: name, ref: ref,
+          maneuver: { type: t[0], modifier: t[1] || "straight", location: [loc[1], loc[0]], exit: m.roundabout_exit_count || undefined },
+          intersections: [{ classes: m.toll ? ["toll"] : [] }] });
+      });
+    });
+    return { distance: trip.summary.length * 1000, duration: trip.summary.time, engine: "valhalla",
+      geometry: { coordinates: coords.map(function (p) { return [p[1], p[0]]; }) }, legs: [{ steps: steps }] };
+  }
+  /* opts: tolls (0 evita … 1 indiferente), trails (0 evita terra … 1 procura terra), shortest, alternates,
+     paved (carro com "exclude_unpaved": a forma mais forte de não passar em terra) */
+  function valhallaRoutes(points, opts) {
+    opts = opts || {};
+    var costing = opts.paved ? "auto" : "motorcycle";
+    var co = { use_tolls: opts.tolls != null ? opts.tolls : (S.tollPref === "without" ? 0 : 0.5) };
+    if (costing === "motorcycle") co.use_trails = opts.trails != null ? opts.trails : 0;
+    else co.exclude_unpaved = true;
+    if (opts.shortest) co.shortest = true;
+    var body = { costing: costing, costing_options: {}, directions_options: { units: "km", language: "pt-PT" },
+      locations: points.map(function (p, i) { return { lat: +p[0].toFixed(6), lon: +p[1].toFixed(6), type: i === 0 || i === points.length - 1 ? "break" : "through" }; }) };
+    body.costing_options[costing] = co;
+    if (opts.alternates && points.length === 2) body.alternates = opts.alternates;
+    return valhallaGet(body).then(function (d) {
+      if (!d || !d.trip) return [];
+      return [d.trip].concat((d.alternates || []).map(function (a) { return a.trip; })).filter(Boolean).map(vToOsrm);
+    });
+  }
+  RC.valhallaRoutes = valhallaRoutes;
+
   /* ---------- Portagens ----------
-     A OSRM marca cada cruzamento com a classe "toll" quando a via tem portagem no OpenStreetMap. */
+     Primeira estimativa pelas manobras com "toll" (só o Valhalla as marca); depois RC.surface.annotate
+     mede os km de portagem a sério com os dados da app (data/toll) e fica com o maior dos dois. */
   function estimateToll(route) {
     var km = 0;
     (route.legs || []).forEach(function (leg) {
@@ -90,30 +167,31 @@
       return RC.surface.annotate(out);
     });
   }
+  /* Portagens:
+     - "Sem": só se não houver mesmo outro caminho (cada km pago pesa muito);
+     - "Com": tenta não pagar; só escolhe a portagem se poupar mais de 5 min ou 10% do tempo. */
+  function tollPenalty(c) {
+    var km = c.toll ? c.toll.km : 0;
+    if (km < 0.3) return 0;
+    return S.tollPref === "without" ? 3600 + km * 600 : Math.max(300, 0.1 * c.duration);
+  }
   // "Só alcatrão": cada km de terra conta como +10 min, para estas opções ficarem para trás
   function cost(c) {
-    return c.duration + (RC.surface.avoid() ? c.unpavedM / 1000 * 600 : 0) +
-      (S.tollPref === "without" && c.toll ? c.toll.km * 600 : 0); // cada km pago conta como +10 min
+    return c.duration + (RC.surface.avoid() ? c.unpavedM / 1000 * 600 : 0) + tollPenalty(c);
   }
   // onde fica a maior portagem de um caminho (ponto e rumo), ou null
   function tollSpot(c) {
-    var best = null;
-    (c.raw.legs || []).forEach(function (leg) {
-      (leg.steps || []).forEach(function (st) {
-        var it = (st.intersections || []).find(function (x) { return (x.classes || []).indexOf("toll") !== -1; });
-        if (it && (!best || st.distance > best.d)) best = { d: st.distance, loc: it.location || st.maneuver.location };
-      });
-    });
-    if (!best) return null;
-    var hit = RC.SpatialGrid(c.coords, 200).near([best.loc[1], best.loc[0]], 500), i = hit ? hit.i : 0;
-    return { p: c.coords[i], brg: RC.bearingOf(c.coords[Math.max(0, i - 1)], c.coords[Math.min(c.coords.length - 1, i + 1)]), km: best.d / 1000 };
+    if (!c.tollRuns || !c.tollRuns.length) return null;
+    var run = c.tollRuns.slice().sort(function (a, b) { return b.len - a.len; })[0];
+    var at = pointAlong(c.coords, (run.from + run.to) / 2);
+    return { p: at.p, brg: at.brg, km: run.len / 1000 };
   }
   // tenta caminhos pelos lados da portagem (2 e 6 km) e fica com os que pagam menos
   function avoidToll(points, best) {
-    if (S.tollPref !== "without" || !best || !best.toll || best.toll.km < 0.3) return Promise.resolve([]);
+    if (!best || !best.toll || best.toll.km < 0.3) return Promise.resolve([]);
     var spot = tollSpot(best);
     if (!spot) return Promise.resolve([]);
-    var jobs = [];
+    var jobs = [valhallaRoutes(points, { tolls: 0 })];
     [2, 6].forEach(function (km) {
       [90, -90].forEach(function (side) {
         var via = RC.destPoint(spot.p, km + spot.km / 4, spot.brg + side);
@@ -134,7 +212,7 @@
   function avoidDirt(points, best) {
     if (!RC.surface.avoid() || !best.unpaved || !best.unpaved.length) return Promise.resolve([]);
     var run = best.unpaved.slice().sort(function (a, b) { return b.len - a.len; })[0];
-    var at = pointAlong(best.coords, (run.from + run.to) / 2), jobs = [];
+    var at = pointAlong(best.coords, (run.from + run.to) / 2), jobs = [valhallaRoutes(points, { paved: true })];
     [0.6, 1.5].forEach(function (km) {
       [90, -90].forEach(function (side) {
         var via = RC.destPoint(at.p, km + run.len / 2000, at.brg + side);
@@ -171,7 +249,10 @@
   /* ---------- Planeamento por modo ---------- */
   function planFast(origin, dest) {
     var straight = RC.haversine(origin, dest) / 1000;
-    return collect([osrmRoutes([origin, dest], "&alternatives=3")]).then(function (base) {
+    var jobs = [osrmRoutes([origin, dest], "&alternatives=3"), valhallaRoutes([origin, dest], { alternates: 2 })];
+    // "Com portagens": também o melhor caminho grátis e o melhor com portagens, para comparar
+    if (S.tollPref === "with") jobs.push(valhallaRoutes([origin, dest], { tolls: 0 }), valhallaRoutes([origin, dest], { tolls: 1 }));
+    return collect(jobs).then(function (base) {
       if (!base.length) return [];
       base.sort(function (a, b) { return cost(a) - cost(b); });
       // se a melhor tem portagens (com "sem portagens") ou terra, procura à volta
@@ -240,6 +321,48 @@
         if (extra.length) { extra.sort(function (a, b) { return a.unpavedM - b.unpavedM; }); list = distinct([extra[0]].concat(list), 3); }
         return label(list, tight ? "curvy_tight" : "curvy", shortest);
       });
+    });
+  }
+
+  /* Mais curta em km: o Valhalla calcula a distância mínima ("shortest"); juntam-se as da OSRM e
+     fica primeiro a de menos km (respeitando "sem portagens" e "só alcatrão" sempre que possível). */
+  function planShortest(origin, dest) {
+    var jobs = [valhallaRoutes([origin, dest], { shortest: true }), osrmRoutes([origin, dest], "&alternatives=3")];
+    if (RC.surface.avoid()) jobs.push(valhallaRoutes([origin, dest], { shortest: true, paved: true }));
+    return collect(jobs).then(function (all) {
+      if (!all.length) return [];
+      var ok = all;
+      if (S.tollPref === "without") { var free = ok.filter(function (c) { return !c.toll || c.toll.km < 0.3; }); if (free.length) ok = free; }
+      if (RC.surface.avoid()) { var clean = ok.filter(function (c) { return c.unpavedM < 100; }); if (clean.length) ok = clean; }
+      ok.sort(function (a, b) { return a.distance - b.distance; });
+      return label(distinct(ok, 3), "shortest", ok[0].distance);
+    });
+  }
+
+  /* Off-road: vai à procura de estradas de terra até ao destino.
+     1) Valhalla de mota com "use_trails = 1" (prefere terra e caminhos);
+     2) pontos de passagem "agarrados" às estradas de terra mais perto da linha reta (data/unpaved);
+     Fica primeiro a opção com MAIS km de terra (até 3x a distância mais curta). */
+  function planOffroad(origin, dest) {
+    var straight = RC.haversine(origin, dest) / 1000, r = clamp(straight * 300, 1500, 12000);
+    var spots = [0.3, 0.5, 0.7].map(function (f) { return [origin[0] + (dest[0] - origin[0]) * f, origin[1] + (dest[1] - origin[1]) * f]; });
+    return Promise.all(spots.map(function (p) { return RC.surface.nearestDirt(p, r); })).then(function (dirt) {
+      dirt = dirt.filter(Boolean).filter(function (d, i, a) { return !a.slice(0, i).some(function (e) { return RC.fastDist(d, e) < 800; }); });
+      var jobs = [valhallaRoutes([origin, dest], { trails: 1, alternates: 2 }), osrmRoutes([origin, dest])];
+      if (dirt.length) {
+        jobs.push(valhallaRoutes([origin].concat(dirt, [dest]), { trails: 1 }));
+        jobs.push(osrmRoutes([origin].concat(dirt, [dest])));
+        dirt.forEach(function (d) { jobs.push(osrmRoutes([origin, d, dest])); });
+      }
+      return collect(jobs);
+    }).then(function (all) {
+      if (!all.length) return [];
+      var shortest = Math.min.apply(null, all.map(function (c) { return c.distance; }));
+      var ok = all.filter(function (c) { return c.distance <= Math.max(shortest * 3, shortest + 30000) && !c.remaining.length; });
+      if (!ok.length) ok = all;
+      if (S.tollPref === "without") { var free = ok.filter(function (c) { return !c.toll || c.toll.km < 0.3; }); if (free.length) ok = free; }
+      ok.sort(function (a, b) { return b.unpavedM - a.unpavedM || a.distance - b.distance; });
+      return label(distinct(ok, 3), "offroad", shortest);
     });
   }
 
@@ -314,11 +437,18 @@
       var parts = [RC.fmtDur(c.duration), RC.fmtDist(c.distance), RC.curveSummary(c.meta)];
       if (mode === "fast") {
         c.title = i === 0 ? "Mais rápida" : "Alternativa " + i + " · +" + Math.max(1, Math.round((c.duration - best.duration) / 60)) + " min";
+      } else if (mode === "shortest") {
+        var mk = (c.distance - shortest) / 1000;
+        c.title = (i === 0 ? "Mais curta" : "Opção " + (i + 1)) + (mk >= 0.1 ? " · +" + mk.toFixed(1).replace(".", ",") + " km" : "");
+      } else if (mode === "offroad") {
+        var ek = (c.distance - shortest) / 1000;
+        c.title = (c.unpavedM >= 50 ? (i === 0 ? "Mais terra · " : "Opção " + (i + 1) + " · ") + RC.fmtDist(c.unpavedM) + " de terra" : "Sem terra no caminho") +
+          (ek >= 0.1 ? " · +" + ek.toFixed(1).replace(".", ",") + " km" : "");
       } else {
         var extraKm = (c.distance - shortest) / 1000;
         c.title = (i === 0 ? "Mais curvas" : "Opção " + (i + 1)) + (extraKm >= 0.1 ? " · +" + extraKm.toFixed(1).replace(".", ",") + " km" : " · a mais curta");
       }
-      c.subtitle = parts.join(" · ") + RC.tollText(c.toll) + RC.surface.text(c.unpavedM);
+      c.subtitle = parts.join(" · ") + RC.tollText(c.toll) + (mode === "offroad" ? "" : RC.surface.text(c.unpavedM));
     });
     return list;
   }
@@ -326,12 +456,16 @@
   /* ---------- Pedir rota (chamado pela interface) ---------- */
   RC.requestRoute = function (origin, dest, label_, mode) {
     RC.$("search-label").textContent = "A calcular rota…";
-    if (mode !== "fast") RC.toast(mode === "curvy_tight" ? "A procurar caminhos com mais curvas, sem desvios…" : "A explorar caminhos com curvas…", 6000);
-    var p = mode === "fast" ? planFast(origin, dest) : planCurvy(origin, dest, mode === "curvy_tight");
+    var MSG = { curvy_tight: "A procurar caminhos com mais curvas, sem desvios…", curvy: "A explorar caminhos com curvas…",
+      offroad: "À procura de estradas de terra até ao destino…", shortest: "A calcular o caminho com menos quilómetros…" };
+    if (MSG[mode]) RC.toast(MSG[mode], 6000);
+    var p = mode === "shortest" ? planShortest(origin, dest) : mode === "offroad" ? planOffroad(origin, dest)
+      : mode === "fast" ? planFast(origin, dest) : planCurvy(origin, dest, mode === "curvy_tight");
     p.then(function (list) {
       if (!list.length) return failed();
-      var target = { dest: dest, label: label_, mode: mode };
-      var intro = mode !== "fast" && list.length === 1 ? "Não encontrei alternativas com mais curvas aqui, vou pelo caminho mais direto." : "";
+      var target = { dest: dest, label: label_, mode: mode, dirtWanted: mode === "offroad" };
+      var intro = (mode === "curvy" || mode === "curvy_tight") && list.length === 1 ? "Não encontrei alternativas com mais curvas aqui, vou pelo caminho mais direto."
+        : mode === "offroad" && !(list[0].unpavedM >= 50) ? "Não encontrei estradas de terra por aqui, vou pelo caminho normal." : "";
       if (list.length === 1) RC.nav.start(list[0], target, intro);
       else showChoices(list, target);
     }).catch(function () { failed("Erro ao calcular a rota. Verifica a ligação à internet."); });

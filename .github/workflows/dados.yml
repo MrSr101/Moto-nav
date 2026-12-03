@@ -42,6 +42,7 @@ jobs:
             w/highway=trunk,primary,secondary,tertiary,unclassified,motorway,motorway_link \
             w/maxspeed w/maxspeed:forward w/maxspeed:backward \
             n/speed_camera r/enforcement=average_speed \
+            w/highway=track w/toll w/toll:motorcar w/toll:motorcycle \
             -o filtrado.osm.pbf --overwrite
 
       - name: Gerar ficheiros

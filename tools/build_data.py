@@ -50,13 +50,46 @@ UNPAVED = {"unpaved", "dirt", "gravel", "fine_gravel", "compacted", "ground", "e
            "pebblestone", "rock", "woodchips", "shells", "soil"}
 
 
+NO_ACCESS = {"private", "no", "agricultural", "forestry", "delivery"}
+
+
 def is_unpaved(tags):
-    if tags.get("highway") not in ROAD_CLASSES:
+    hw = tags.get("highway")
+    if hw not in ROAD_CLASSES and hw != "track":
+        return False
+    # caminhos onde não se pode entrar de mota não interessam (nem para evitar nem para o modo off-road)
+    if tags.get("access") in NO_ACCESS or tags.get("motor_vehicle") in NO_ACCESS or tags.get("motorcycle") in NO_ACCESS:
         return False
     surf = (tags.get("surface") or "").split(";")[0].strip()
     if surf:
         return surf in UNPAVED
-    return tags.get("tracktype") in ("grade2", "grade3", "grade4", "grade5")
+    tt = tags.get("tracktype")
+    if hw == "track":
+        return tt != "grade1"  # caminho sem piso indicado: é de terra, salvo "grade1" (pavimentado)
+    return tt in ("grade2", "grade3", "grade4", "grade5")
+
+
+def is_toll(tags):
+    if tags.get("highway") not in SPEED_CLASSES:
+        return False
+    if tags.get("toll:motorcycle") == "no":
+        return False  # isento para motas
+    return any(tags.get(k) in ("yes", "true") for k in ("toll", "toll:motorcar", "toll:motorcycle"))
+
+
+CARDINAL = {"N": 0, "NNE": 22, "NE": 45, "ENE": 67, "E": 90, "ESE": 112, "SE": 135, "SSE": 157, "S": 180, "SSW": 202,
+            "SW": 225, "WSW": 247, "W": 270, "WNW": 292, "NW": 315, "NNW": 337}
+
+
+def radar_direction(tags):
+    """Sentido em que o radar controla (graus, 0 = norte) ou -1 se não se souber."""
+    v = (tags.get("direction") or tags.get("camera:direction") or "").split(";")[0].strip().upper()
+    if v in CARDINAL:
+        return CARDINAL[v]
+    try:
+        return int(float(v)) % 360
+    except ValueError:
+        return -1
 
 
 def simplify(pts, tol_m):
@@ -264,6 +297,7 @@ class Collector(osmium.SimpleHandler):
         self.radars = []    # (lat, lon, limite)
         self.unpaved = []   # [(lat, lon), ...] por estrada
         self.roads = []     # (ids dos nós, pontos, nome/ref) das estradas para a camada de curvas
+        self.tolls = []     # pontos das estradas com portagem (a OSRM pública não diz onde há portagens)
         self.speeds = []    # (limite no sentido do desenho, limite no sentido contrário, pontos)
         self.sections = []  # (nó de início, nó de fim, limite) dos controlos de velocidade média
 
@@ -271,7 +305,7 @@ class Collector(osmium.SimpleHandler):
         if tags.get("highway") == "speed_camera" or tags.get("enforcement") in ("maxspeed", "average_speed"):
             ms = parse_speed(tags.get("maxspeed", "")) or 0
             avg = tags.get("enforcement") == "average_speed" or tags.get("speed_camera") in ("average", "average_speed", "section")
-            self.radars.append((lat, lon, ms, 1 if avg else 0))
+            self.radars.append((lat, lon, ms, 1 if avg else 0, radar_direction(tags)))
             return
         t = classify(tags)
         if not t:
@@ -293,6 +327,15 @@ class Collector(osmium.SimpleHandler):
     def way(self, w):
         if not w.tags:
             return
+        if is_toll(w.tags):
+            pts = []
+            for nd in w.nodes:
+                try:
+                    pts.append((nd.lat, nd.lon))
+                except osmium.InvalidLocationError:
+                    pass
+            if len(pts) >= 2:
+                self.tolls.append(simplify(pts, 5))
         if is_unpaved(w.tags):
             pts = []
             for nd in w.nodes:
@@ -511,12 +554,35 @@ def main(src, out):
     print(f"controlos de velocidade média: {len(sections)}")
 
     # radares: {"r": [[latE5, lonE5, limite, tipo (0 normal, 1 velocidade média)]], "s": [[início lat, lon, fim lat, lon, limite]]}
-    radars = sorted({(round(lat * 1e5), round(lon * 1e5), ms, kind) for lat, lon, ms, kind in h.radars})
+    # estradas com portagem: {"w": [[lat0E5, lon0E5, dlat, dlon, ...]]}
+    tl_dir = os.path.join(out, "toll")
+    if os.path.isdir(tl_dir):
+        shutil.rmtree(tl_dir)
+    os.makedirs(tl_dir)
+    tl_tiles = defaultdict(list)
+    tl_km = 0.0
+    for pts in h.tolls:
+        enc = [round(pts[0][0] * 1e5), round(pts[0][1] * 1e5)]
+        for a, b in zip(pts, pts[1:]):
+            enc.append(round(b[0] * 1e5) - round(a[0] * 1e5))
+            enc.append(round(b[1] * 1e5) - round(a[1] * 1e5))
+            tl_km += ((b[0] - a[0]) ** 2 + ((b[1] - a[1]) * 0.78) ** 2) ** 0.5 * 111.32
+        for key in {(int(la // TILE), int(lo // TILE)) for la, lo in pts}:
+            tl_tiles[key].append(enc)
+    tl_index = {}
+    for (ty, tx), ways in tl_tiles.items():
+        name = f"{ty}_{tx}"
+        with open(os.path.join(tl_dir, name + ".json"), "w", encoding="utf-8") as f:
+            json.dump({"w": ways}, f, separators=(",", ":"))
+        tl_index[name] = len(ways)
+    print(f"portagens: {len(h.tolls)} troços ({tl_km:.0f} km de faixa) em {len(tl_index)} zonas")
+
+    radars = sorted({(round(lat * 1e5), round(lon * 1e5), ms, kind, dr) for lat, lon, ms, kind, dr in h.radars})
     with open(os.path.join(out, "radars.json"), "w", encoding="utf-8") as f:
         json.dump({"r": [list(r) for r in radars], "s": sections}, f, separators=(",", ":"))
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
         json.dump({"tile": TILE, "built": time.strftime("%Y-%m-%d"), "total": sum(index.values()),
-                   "radars": len(radars), "tiles": index, "unpaved": un_index, "curvy": cv_index, "speed": sp_index, "sections": len(sections),
+                   "radars": len(radars), "tiles": index, "unpaved": un_index, "curvy": cv_index, "speed": sp_index, "toll": tl_index, "sections": len(sections),
                    "unpaved_km": round(un_km)}, f, separators=(",", ":"))
     print(f"estradas de terra: {len(h.unpaved)} ({un_km:.0f} km) em {len(un_index)} zonas")
     print(f"zonas: {len(index)}, locais: {sum(index.values())}, radares: {len(radars)}, "

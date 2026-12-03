@@ -20,6 +20,7 @@
   function openPanel(id) {
     Object.keys(PANELS).forEach(function (p) { if (p !== id && isOpen(p)) closePanel(p); });
     $(id).classList.add("open");
+    if (id === "route-choices-sheet") $(id).classList.remove("mini");
     if (PANELS[id]) $(PANELS[id]).classList.add("open");
     armBackGuard();
   }
@@ -203,7 +204,17 @@
     });
 
     // tocar no mapa: fecha o painel aberto, senão escolhe esse ponto como destino
+    // escolha de rotas: minimizar/mostrar (toque no ▾, na pega ou no mapa) e cancelar no ✕
+    function toggleChoices(force) {
+      var sh = $("route-choices-sheet"), mini = typeof force === "boolean" ? force : !sh.classList.contains("mini");
+      sh.classList.toggle("mini", mini);
+    }
+    $("btn-choices-min").addEventListener("click", function () { toggleChoices(); });
+    $("choices-handle").addEventListener("click", function () { toggleChoices(); });
+    $("choices-title").addEventListener("click", function () { toggleChoices(false); });
+    $("btn-choices-cancel").addEventListener("click", function () { closePanel("route-choices-sheet"); });
     RC.map.on("click", function (e) {
+      if (isOpen("route-choices-sheet")) { toggleChoices(); return; }
       if (openPanels().length) { closeAll(); return; }
       var ll = [e.latlng.lat, e.latlng.lng];
       chooseDest(ll, "Local selecionado no mapa");
