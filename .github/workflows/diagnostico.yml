@@ -53,7 +53,11 @@ jobs:
         run: |
           set +e
           Q='[out:json][timeout:60];way["highway"]["toll"](38.74,-9.29,38.86,-9.15);out tags;'
-          curl -s --data-urlencode "data=$Q" https://overpass-api.de/api/interpreter > t.json || curl -s --data-urlencode "data=$Q" https://overpass.kumi.systems/api/interpreter > t.json
+          for U in https://overpass-api.de/api/interpreter https://overpass.private.coffee/api/interpreter https://maps.mail.ru/osm/tools/overpass/api/interpreter https://overpass.kumi.systems/api/interpreter; do
+            curl -s -m 90 -A "RotaCurva-diagnostico/1.0 (github.com/MrSr101/Moto-nav)" --data-urlencode "data=$Q" "$U" > t.json
+            if jq -e .elements t.json > /dev/null 2>&1; then echo "ok: $U"; break; fi
+            echo "falhou: $U"; head -c 300 t.json; echo
+          done
           jq -r '.elements[] | [.id, .tags.highway, (.tags.ref // "-"), (.tags.name // "-"), .tags.toll, (.tags["toll:motorcycle"] // "-"), (.tags["toll:motorcar"] // "-")] | @tsv' t.json | sort -k3 | head -150
           echo "== resumo por ref/toll"
           jq -r '.elements[] | "\(.tags.ref // .tags.name // "?") toll=\(.tags.toll)"' t.json | sort | uniq -c | sort -rn | head -40
