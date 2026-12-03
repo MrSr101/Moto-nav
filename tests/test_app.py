@@ -631,8 +631,7 @@ with sync_playwright() as pw:
     page.click("#btn-settings"); page.wait_for_timeout(200)
     page.fill("#tank-km", "200"); page.dispatch_event("#tank-km", "change")
     page.go_back(); page.wait_for_timeout(200)
-    page.evaluate("localStorage.setItem('motonav_fuel_v1', JSON.stringify({km: 145, warned: []}))")
-    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("window.__spoken = []; RC.fuel.setUsed(145)")
     page.evaluate("RC.state.lastGoodHeading = 45; RC.fuel.onPosition(%s, 50, 5); RC.fuel.onPosition(%s, 50, 5)" % (json.dumps(ll(0, 0)), json.dumps(ll(0, 100))))
     page.wait_for_timeout(800)
     sp = page.evaluate("window.__spoken")
@@ -640,7 +639,9 @@ with sync_playwright() as pw:
     page.evaluate("RC.fuel.refuel()")
     check("atestar repõe a autonomia", page.evaluate("Math.round(RC.fuel.left())") == 200)
 
-    # gravar voltas + GPX
+    # gravar voltas + GPX (começa limpo: fecha a volta que vinha dos testes anteriores e apaga a lista)
+    page.evaluate("RC.trips._finish()"); page.wait_for_timeout(300)
+    page.evaluate("RC.db.keys('trips').then(ks => Promise.all(ks.map(k => RC.db.del('trips', k))))"); page.wait_for_timeout(300)
     page.evaluate("RC.settings.recordTrips = true")
     for i in range(40):
         pnt = ll(0, i * 60)
@@ -805,6 +806,35 @@ with sync_playwright() as pw:
     drive(page, Path(9000, 0).straight(3000, step=20), every=1)
     rs = [t for t in page.evaluate("window.__spoken") if t.startswith("Radar a")]
     check("radares aos pares: só avisa o do teu sentido; ignora o que só controla o outro sentido", len(rs) == 2 and "limite 70" in rs[0], rs)
+
+    # ---------- autonomia guardada entre viagens ----------
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("RC.settings.tankKm = 200; RC.saveSettings(); RC.fuel.refuel()")
+    page.evaluate("""() => { for (let i = 0; i <= 120; i++) RC.fuel.onPosition([38.75 + i * 0.0045, -9.0], 60, 5); }""")
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    left = page.evaluate("Math.round(RC.fuel.left())")
+    check("autonomia guarda os km feitos (200 - 60 = 140) mesmo depois de fechar a app", 136 <= left <= 142, left)
+    page.click("#btn-settings"); page.wait_for_timeout(200)
+    check("Definições mostram os km que ainda tens", page.input_value("#tank-left") == str(left), page.input_value("#tank-left"))
+    page.fill("#tank-left", "50"); page.dispatch_event("#tank-left", "change")
+    check("acertar à mão os km que faltam", page.evaluate("Math.round(RC.fuel.left())") == 50)
+    page.go_back(); page.wait_for_timeout(200)
+    page.click("#btn-plan-trip"); page.wait_for_timeout(200); page.click("#btn-refuel"); page.go_back(); page.wait_for_timeout(200)
+    check("só volta a encher com 'Atestei'", page.evaluate("Math.round(RC.fuel.left())") == 200)
+
+    # ---------- rota "pintada" no mapa ----------
+    state["mode"] = "single"
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Teste')" % json.dumps(ll(0, 3000)))
+    page.click("#btn-confirm-route"); page.wait_for_timeout(1500)
+    info = page.evaluate("""() => { const p = document.querySelector('.route-pane'); return p ? [p.querySelectorAll('path').length, getComputedStyle(p).mixBlendMode] : null; }""")
+    check("rota desenhada numa camada misturada com o mapa", info and info[0] > 0 and info[1] in ("screen", "multiply"), info)
+    w1 = page.evaluate("Math.max(...[...document.querySelectorAll('.route-pane path')].map(p => parseFloat(p.getAttribute('stroke-width'))))")
+    page.evaluate("RC.map.setZoom(RC.map.getZoom() - 3)"); page.wait_for_timeout(600)
+    w2 = page.evaluate("Math.max(...[...document.querySelectorAll('.route-pane path')].map(p => parseFloat(p.getAttribute('stroke-width'))))")
+    check("a largura da rota acompanha o zoom (como uma estrada)", w2 < w1, (w1, w2))
+    page.screenshot(path=os.path.join(OUT, "rota_pintada.png"))
+    page.evaluate("RC.nav.clear()")
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

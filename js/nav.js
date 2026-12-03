@@ -20,11 +20,35 @@
   /* ---------- Desenho ----------
      Base branca (nunca se confunde com as cores das curvas) e troços de curva por cima.
      Troços seguidos da mesma cor são uma só linha: muito mais leve no telemóvel. */
+  /* A rota é desenhada numa camada própria entre o mapa e os marcadores, "misturada" com o mapa
+     (multiply no tema claro, screen no escuro): as ruas, a textura e os nomes do mapa continuam a ver-se
+     através dela, e a largura acompanha o zoom como uma estrada a sério — parece pintada no mapa. */
+  var pane = null, renderer = null;
+  function routePane() {
+    if (!pane) {
+      pane = RC.map.createPane("routePane");
+      pane.style.zIndex = 350;
+      pane.classList.add("route-pane");
+      renderer = L.svg({ pane: "routePane", padding: 0.6 });
+    }
+    return renderer;
+  }
+  function zoomFactor() { return Math.max(0.5, Math.min(1.7, Math.pow(1.3, RC.map.getZoom() - 16))); }
+  function line(pts, o) {
+    o.renderer = routePane(); o.pane = "routePane"; o.interactive = false; o.lineJoin = "round";
+    o.baseWeight = o.weight; o.weight = o.weight * zoomFactor();
+    return L.polyline(pts, o).addTo(RC.map);
+  }
+  function rescale() {
+    var f = zoomFactor();
+    layers.forEach(function (l) { if (l.options.baseWeight) l.setStyle({ weight: l.options.baseWeight * f }); });
+  }
   function draw(silent) {
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = [];
+    var light = document.documentElement.getAttribute("data-theme") === "light";
     var coords = R.coords, nSeg = Math.max(0, coords.length - 1);
-    layers.push(L.polyline(coords, { color: "#08110F", weight: 9, opacity: 0.55, lineCap: "round", lineJoin: "round", interactive: false }).addTo(RC.map));
-    var color = new Array(nSeg).fill("#F2F5F4"), extreme = new Array(nSeg).fill(false);
+    // troços sem curva: escuros no tema claro, claros no escuro (como uma estrada realçada)
+    var color = new Array(nSeg).fill(light ? "#334155" : "#F2F5F4"), extreme = new Array(nSeg).fill(false);
     var last = RC.CURVE_BANDS[RC.CURVE_BANDS.length - 1];
     R.meta.events.forEach(function (ev) {
       var band = RC.curveBand(ev.angle);
@@ -35,16 +59,16 @@
       var j = i;
       while (j + 1 < nSeg && color[j + 1] === color[i] && extreme[j + 1] === extreme[i]) j++;
       var part = coords.slice(i, j + 2);
-      if (extreme[i]) layers.push(L.polyline(part, { color: "#000", weight: 10, opacity: 0.9, lineCap: "round", interactive: false }).addTo(RC.map));
-      layers.push(L.polyline(part, { color: color[i], weight: 5.5, opacity: 0.95, lineCap: "round", lineJoin: "round", interactive: false }).addTo(RC.map));
+      if (extreme[i]) layers.push(line(part, { color: "#000", weight: 9, opacity: 0.8, lineCap: "round" }));
+      layers.push(line(part, { color: color[i], weight: 6, opacity: 0.9, lineCap: "round" }));
       i = j + 1;
     }
     // troços de terra: tracejado castanho por cima
     (R.c.unpaved || []).forEach(function (run) {
       var part = coords.filter(function (p, k) { return R.meta.cum[k] >= run.from - 5 && R.meta.cum[k] <= run.to + 5; });
-      if (part.length > 1) layers.push(L.polyline(part, { color: "#8B5A2B", weight: 7, opacity: 0.95, dashArray: "10 8", lineCap: "butt", interactive: false }).addTo(RC.map));
+      if (part.length > 1) layers.push(line(part, { color: "#8B5A2B", weight: 6, opacity: 0.95, dashArray: "10 8", lineCap: "butt" }));
     });
-    passedLayer = L.polyline([], { color: "#6B7378", weight: 10, opacity: 0.92, lineCap: "round", interactive: false }).addTo(RC.map);
+    passedLayer = line([], { color: "#6B7378", weight: 8, opacity: 0.85, lineCap: "round" });
     layers.push(passedLayer);
     if (silent) return; // recálculo em viagem: não afasta o mapa
     RC.fitTemporarily(L.latLngBounds(coords));
@@ -282,7 +306,10 @@
     hud(along);
   }
 
+  RC.map.on("zoomend", rescale);
+
   RC.nav = {
+    redraw: function () { if (R) { draw(true); if (passedLayer) passedLayer.setLatLngs(R.coords.slice(0, R.passedIdx + 1)); } },
     start: start, clear: clear, onPosition: onPosition,
     active: function () { return !!R; },
     coords: function () { return R ? R.coords : null; },

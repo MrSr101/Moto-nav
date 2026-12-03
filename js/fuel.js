@@ -14,7 +14,7 @@
   function save() { RC.save(KEY, st); }
 
   function refuel() {
-    st = { km: 0, warned: [] }; save();
+    st = { km: 0, warned: [], lastPos: st.lastPos, lastT: st.lastT }; save();
     RC.toast("⛽ Depósito cheio — autonomia de " + S.tankKm + " km", 3500);
     RC.fuel.render();
   }
@@ -58,14 +58,28 @@
     });
   }
 
+  /* Os km feitos desde que atestaste ficam guardados no telemóvel e só voltam a zero quando dizes
+     que atestaste. Conta também os buracos de GPS (ecrã desligado, túnel): se o salto for possível
+     a andar (< 160 km/h), soma a distância em linha reta + 20% (as estradas não são retas). */
+  var asked = false;
   function onPosition(latlng, kmh, acc) {
-    if (!on()) return;
-    if (prev && acc < 35) {
-      var d = RC.fastDist(prev, latlng);
-      if (d < 600 && kmh > 3) st.km += d / 1000; // saltos grandes do GPS não contam
+    if (!on() || acc > 35) return;
+    var now = Date.now();
+    if (!prev && st.lastPos && !asked) {
+      // app aberta noutro sítio: andaste sem a app? pergunta antes de descontar
+      asked = true;
+      var gap = RC.fastDist(st.lastPos, latlng) * 1.2 / 1000;
+      if (gap > 3 && gap < 400) RC.ask("⛽ Andaste ~" + Math.round(gap) + " km de mota com a app fechada? Desconto da autonomia?", [
+        ["Sim, desconta", function () { st.km += gap; save(); RC.fuel.render(); }], ["Não"]], 60000);
     }
-    if (acc < 35) prev = latlng;
-    if (Date.now() - lastSave > 20000) { save(); lastSave = Date.now(); }
+    if (prev) {
+      var d = RC.fastDist(prev.p, latlng), dt = Math.max(1, (now - prev.t) / 1000);
+      if (d < 600) { if (kmh > 3 || d > 30) st.km += d / 1000; }
+      else if (d / dt * 3.6 < 160) st.km += d * 1.2 / 1000;
+    }
+    prev = { p: latlng, t: now };
+    st.lastPos = latlng; st.lastT = now;
+    if (now - lastSave > 10000) { save(); lastSave = now; }
 
     [60, 30, 15].forEach(function (lvl) {
       if (left() <= lvl && left() > 0 && st.warned.indexOf(lvl) === -1 && S.tankKm > lvl * 1.5) {
@@ -88,12 +102,26 @@
 
   RC.fuel = {
     onPosition: onPosition, refuel: refuel, left: left, enabled: on,
+    setUsed: function (km) { st.km = km; st.warned = []; save(); RC.fuel.render(); },
     render: function () {
       var el = RC.$("fuel-status");
       if (!el) return;
-      el.textContent = on() ? "~" + Math.round(left()) + " km de autonomia · " + Math.round(st.km) + " km desde que atestaste" : "Desligada — indica a autonomia nas Definições";
+      el.textContent = on() ? "⛽ ~" + Math.round(left()) + " km de autonomia · " + Math.round(st.km) + " km feitos desde que atestaste" : "⛽ Autonomia desligada — indica os km de um depósito nas Definições";
+      var li = RC.$("tank-left"); if (li && document.activeElement !== li) li.value = on() ? Math.round(left()) : "";
     },
     init: function () {
+      // guarda já ao sair da app (não espera pelos 10 s)
+      document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") save(); });
+      window.addEventListener("pagehide", save);
+      // corrigir à mão quantos km ainda tens
+      var leftInp = RC.$("tank-left");
+      leftInp.addEventListener("focus", function () { if (on()) leftInp.value = Math.round(left()); });
+      leftInp.addEventListener("change", function () {
+        var v = parseInt(leftInp.value, 10);
+        if (!on() || !(v >= 0)) return;
+        st.km = Math.max(0, S.tankKm - v); st.warned = []; save(); RC.fuel.render();
+        RC.toast("⛽ Autonomia acertada: " + v + " km", 3000);
+      });
       var inp = RC.$("tank-km");
       inp.value = S.tankKm || "";
       inp.addEventListener("change", function () {

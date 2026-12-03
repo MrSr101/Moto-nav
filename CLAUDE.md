@@ -24,7 +24,7 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 | `js/weather.js` | Open-Meteo ao longo da rota (hora prevista de passagem), ícones no mapa, painel e resumo falado com o dia no destino |
 | `js/gmaps.js` | importar do Google Maps (links e "Partilhar → Rota Curva" via `share_target` no manifest): direções → rota, sítios → favoritos |
 | `js/turns.js` | indicações de direção a partir dos passos da OSRM (viragens, rotundas, saídas); ignora as que caem em troços cortados |
-| `js/fuel.js` | autonomia do depósito (`settings.tankKm`): conta km, avisa aos 60/30/15 km com a bomba mais próxima, pergunta se atestaste |
+| `js/fuel.js` | autonomia do depósito (`settings.tankKm`): km feitos guardados até "Atestei" (também conta buracos de GPS; com a app fechada pergunta), acerto manual em Definições, avisa aos 60/30/15 km com a bomba mais próxima |
 | `js/trips.js` | grava voltas sozinho (IndexedDB `RC.db`), lista, GPX (exportar volta/rota, importar trilho/pontos) |
 | `js/curvymap.js` | camada "Estradas com curvas" (`data/curvy/`), desligada por omissão, liga no menu Viagem |
 | `js/offline.js` | "Guardar mapa" da rota/zona (máx. 3000 quadrados) + dados; o `sw.js` guarda tudo o que se vê |
@@ -47,8 +47,10 @@ Portagens em `data/toll/<zona>.json` (mesmo formato da terra). Radares: `{"r": [
 Mapa sem rede: o mesmo workflow extrai Portugal do build diário do Protomaps (`go-pmtiles extract`, zoom ≤ 14,
 `tools/pt_region.geojson`), divide-o e faz force-push para o ramo órfão `mapa` (o histórico não cresce).
 
-## Desempenho
+## Desempenho e aspeto
 Linhas do mapa em SVG com `padding: 0.6` (não usar `preferCanvas`: as camadas atrasavam-se ao mover/zoom).
+A rota ativa vai no pane `routePane` (z 350, entre o mapa e os marcadores) com `mix-blend-mode` (screen no escuro,
+multiply no claro) e largura que acompanha o zoom: o David quer que pareça parte do mapa e não uma linha por cima.
 
 ## Ecrã
 O David não quer o ecrã cheio: funções novas vão para o menu ☰ Viagem (`trip-sheet`) ou para as Definições,

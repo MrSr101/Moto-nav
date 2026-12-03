@@ -128,6 +128,7 @@
   function applyTheme() {
     var mode = S.theme === "auto" ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : S.theme;
     document.documentElement.setAttribute("data-theme", mode);
+    if (RC.nav && RC.nav.redraw) RC.nav.redraw(); // as cores da rota dependem do tema
   }
   function highlightSwatch() {
     document.querySelectorAll("#pin-colors .swatch").forEach(function (s) { s.classList.toggle("active", !!s.dataset.c && s.dataset.c.toLowerCase() === S.pinColor.toLowerCase()); });
@@ -228,6 +229,7 @@
 
     // definições
     $("btn-settings").addEventListener("click", function () {
+      RC.fuel.render();
       openPanel("drawer");
       RC.poi.status().then(function (t) { $("data-status").textContent = t; });
     });

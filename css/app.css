@@ -285,3 +285,7 @@ body.offline .status-pod::after { content: "sem rede"; margin-left: 8px; font-si
 /* com rota ativa, o botão ☰ sobe para não ficar por cima dos km e do tempo */
 body.routing .plan-btn { bottom: 168px; }
 @media (orientation: landscape) { body.routing .plan-btn { bottom: 150px; } }
+
+/* ---- rota "pintada" no mapa (ver nav.js) ---- */
+.route-pane { mix-blend-mode: screen; }
+:root[data-theme="light"] .route-pane { mix-blend-mode: multiply; }
