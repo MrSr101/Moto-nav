@@ -1,0 +1,51 @@
+name: Diagnóstico dos servidores de rotas
+
+# Consulta os servidores reais (OSRM e Valhalla) e mostra no registo como respondem.
+# Serve para confirmar formatos e opções antes de mudar a app. Não altera nada.
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/diagnostico.yml"]
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: OSRM
+        run: |
+          set +e
+          echo "== OSRM com exclude=toll (Lisboa -> Porto)"
+          curl -s "https://router.project-osrm.org/route/v1/driving/-9.14,38.72;-8.61,41.15?overview=false&steps=true&exclude=toll" | jq -c '{code, message, n: (.routes|length), km: (.routes[0].distance/1000), toll_steps: ([.routes[0].legs[].steps[] | select([.intersections[]?.classes[]?] | index("toll"))] | length)}'
+          echo "== OSRM normal (Lisboa -> Porto)"
+          curl -s "https://router.project-osrm.org/route/v1/driving/-9.14,38.72;-8.61,41.15?overview=false&steps=true&alternatives=3" | jq -c '{code, n: (.routes|length), km: [.routes[].distance/1000], toll_km: [.routes[] | ([.legs[].steps[] | select([.intersections[]?.classes[]?] | index("toll")) | .distance] | add // 0) / 1000]}'
+          echo "== OSRM classes que aparecem"
+          curl -s "https://router.project-osrm.org/route/v1/driving/-9.14,38.72;-8.61,41.15?overview=false&steps=true" | jq -c '[.routes[0].legs[].steps[].intersections[]?.classes[]?] | unique'
+          echo "== CORS OSRM"
+          curl -s -D - -o /dev/null -H "Origin: https://mrsr101.github.io" "https://router.project-osrm.org/route/v1/driving/-9.14,38.72;-9.2,38.8?overview=false" | grep -i "access-control"
+      - name: Valhalla
+        run: |
+          set +e
+          V="https://valhalla1.openstreetmap.de/route"
+          q() { curl -s -G "$V" --data-urlencode "json=$1"; }
+          A='{"lat":38.7369,"lon":-9.1427}'; B='{"lat":38.8810,"lon":-9.1660}'
+          echo "== Valhalla motorcycle normal"
+          q "{\"locations\":[$A,$B],\"costing\":\"motorcycle\",\"directions_options\":{\"units\":\"km\",\"language\":\"pt-PT\"},\"alternates\":2}" > v1.json
+          jq -c '{err: .error, km: .trip.summary.length, s: .trip.summary.time, has_toll: .trip.summary.has_toll, alternates: (.alternates|length), keys: (.trip|keys)}' v1.json
+          jq -c '.trip.legs[0].maneuvers[0:4][] | {type, instruction, verbal_pre_transition_instruction, street_names, begin_shape_index, length, toll, rough, roundabout_exit_count}' v1.json
+          jq -r '.trip.legs[0].shape[0:60]' v1.json
+          jq -c '.trip.legs[0].maneuvers | map(keys) | add | unique' v1.json
+          echo "== Valhalla mais curta (shortest)"
+          q "{\"locations\":[$A,$B],\"costing\":\"motorcycle\",\"costing_options\":{\"motorcycle\":{\"shortest\":true}},\"directions_options\":{\"units\":\"km\"}}" | jq -c '{err: .error, km: .trip.summary.length, s: .trip.summary.time}'
+          echo "== Valhalla off-road (use_trails=1) vs alcatrão (use_trails=0) Sintra"
+          C='{"lat":38.7980,"lon":-9.3880}'; D='{"lat":38.7600,"lon":-9.4700}'
+          q "{\"locations\":[$C,$D],\"costing\":\"motorcycle\",\"costing_options\":{\"motorcycle\":{\"use_trails\":1}},\"directions_options\":{\"units\":\"km\"}}" | jq -c '{err: .error, km: .trip.summary.length, rough: ([.trip.legs[0].maneuvers[] | select(.rough) | .length] | add)}'
+          q "{\"locations\":[$C,$D],\"costing\":\"motorcycle\",\"costing_options\":{\"motorcycle\":{\"use_trails\":0}},\"directions_options\":{\"units\":\"km\"}}" | jq -c '{err: .error, km: .trip.summary.length, rough: ([.trip.legs[0].maneuvers[] | select(.rough) | .length] | add)}'
+          q "{\"locations\":[$C,$D],\"costing\":\"auto\",\"costing_options\":{\"auto\":{\"exclude_unpaved\":true}},\"directions_options\":{\"units\":\"km\"}}" | jq -c '{err: .error, km: .trip.summary.length, rough: ([.trip.legs[0].maneuvers[] | select(.rough) | .length] | add)}'
+          echo "== Valhalla sem portagens (use_tolls=0) Lisboa -> Setúbal"
+          E='{"lat":38.7369,"lon":-9.1427}'; F='{"lat":38.5244,"lon":-8.8882}'
+          q "{\"locations\":[$E,$F],\"costing\":\"motorcycle\",\"costing_options\":{\"motorcycle\":{\"use_tolls\":0}},\"directions_options\":{\"units\":\"km\"}}" | jq -c '{err: .error, km: .trip.summary.length, has_toll: .trip.summary.has_toll}'
+          q "{\"locations\":[$E,$F],\"costing\":\"motorcycle\",\"costing_options\":{\"motorcycle\":{\"use_tolls\":1}},\"directions_options\":{\"units\":\"km\"}}" | jq -c '{err: .error, km: .trip.summary.length, has_toll: .trip.summary.has_toll}'
+          echo "== CORS Valhalla"
+          curl -s -G -D - -o /dev/null -H "Origin: https://mrsr101.github.io" "$V" --data-urlencode "json={\"locations\":[$A,$B],\"costing\":\"auto\"}" | grep -i "access-control"
