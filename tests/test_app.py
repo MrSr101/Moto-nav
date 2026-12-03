@@ -70,8 +70,9 @@ R_TOLLR = route(STRAIGHT, shift_x=-3000, toll_km=2)
 R_FREE = route(STRAIGHT, shift_x=-2200, speed=11.0)
 # portagem só nos dados da app (a OSRM pública não marca portagens): autoestrada em x = 7000
 R_TOLLD = route(STRAIGHT, shift_x=7000, speed=14.0)
-R_FREE_NEAR = route(STRAIGHT, shift_x=7600, speed=12.0)   # só 36 s mais lenta: com "Com portagens" ganha a grátis
+R_FREE_NEAR = route(STRAIGHT, shift_x=7600, speed=9.0)    # 2 min mais lenta: com "Com portagens" ganha a grátis
 R_FREE_SLOW = route(STRAIGHT, shift_x=7600, speed=4.0)    # muito mais lenta: aí vale a pena pagar
+R_SILLY = route(BASE, shift_x=500, speed=9.0, toll_km=3)  # mais lenta, mais longa e com portagem: não faz sentido
 R_LONGER = route(Path().wiggle(3000, 60, 400), shift_x=8000, speed=14.0)  # mais rápida mas com mais km
 
 state = {"mode": "base", "osrm": [], "overpass": 0}
@@ -86,6 +87,8 @@ def osrm_body(url):
         return [R_TURNS]
     if state["mode"] == "shortest":
         return [R_LONGER]
+    if state["mode"] == "silly":
+        return [R1, R_SILLY]
     if state["mode"] == "tollrule":
         return [R_TOLLD, R_FREE_NEAR]
     if state["mode"] == "tollrule2":
@@ -277,7 +280,7 @@ def valhalla_trip(path, shift_x=0.0, speed=14.0, toll=False):
 INIT = """
 window.RC = { valhallaGap: 30 };
 window.__spoken = [];
-Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u) => window.__spoken.push(u.text), getVoices: () => [], cancel: () => {}, onvoiceschanged: null }, configurable: true });
+Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u) => window.__spoken.push(u.text), getVoices: () => [], cancel: () => { window.__cancels = (window.__cancels || 0) + 1; }, onvoiceschanged: null }, configurable: true });
 """
 
 results = []
@@ -788,6 +791,9 @@ with sync_playwright() as pw:
         subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
         ok = len(subs) == 2 and (("€" not in subs[0]) == expect_free) and any("€" in x for x in subs)
         check("com portagens: " + ("grátis primeiro se a portagem poupa pouco" if expect_free else "portagem primeiro se poupa muito tempo"), ok, subs)
+        if expect_free:
+            titles = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
+            check("diz que a alternativa é mais rápida (não '+1 min')", len(titles) == 2 and "mais rápida" in titles[1] and "com portagem" in titles[1], titles)
         page.go_back(); page.wait_for_timeout(300)
     page.evaluate("RC.settings.tollPref = 'without'")
 
@@ -835,6 +841,18 @@ with sync_playwright() as pw:
     check("a largura da rota acompanha o zoom (como uma estrada)", w2 < w1, (w1, w2))
     page.screenshot(path=os.path.join(OUT, "rota_pintada.png"))
     page.evaluate("RC.nav.clear()")
+
+    # ---------- sem alternativas sem sentido; calar ao cancelar ----------
+    state["mode"] = "silly"
+    page.evaluate("RC.state.lastLatLng = %s; window.__cancels = 0" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Teste')" % json.dumps(ll(0, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]'); page.click('#toll-seg button[data-v="with"]')
+    page.click("#btn-confirm-route"); page.wait_for_timeout(2000)
+    check("alternativa mais lenta, mais longa e mais cara não aparece (vai logo pela mais rápida)", page.evaluate("RC.nav.active()") and not visible_open(page, "#route-choices-sheet"))
+    page.click("#chip-x"); page.wait_for_timeout(200)
+    check("cancelar a rota cala a voz", page.evaluate("window.__cancels") > 0)
+    page.evaluate("window.__cancels = 0; document.dispatchEvent(new Event('visibilitychange'))")
+    page.evaluate("RC.settings.tollPref = 'without'")
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

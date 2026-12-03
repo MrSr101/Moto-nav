@@ -43,6 +43,14 @@
   }
 
   /* opts.urgent: avisos de estrada (curvas, radares) interrompem um resumo comprido que esteja a ser lido */
+  // calar já (cancelar a rota, sair da app)
+  RC.stopSpeech = function () {
+    speakingLong = false;
+    if ("speechSynthesis" in window && window.speechSynthesis.cancel) window.speechSynthesis.cancel();
+  };
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") RC.stopSpeech(); });
+  window.addEventListener("pagehide", function () { RC.stopSpeech(); });
+
   RC.speak = function (text, opts) {
     if (!RC.settings.voiceOn || !("speechSynthesis" in window) || !text) return;
     opts = opts || {};

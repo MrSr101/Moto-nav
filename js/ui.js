@@ -30,6 +30,7 @@
     if (PANELS[id]) $(PANELS[id]).classList.remove("open");
     // fechar a escolha de rotas sem escolher = cancelar (apaga as linhas de pré-visualização)
     if (was && id === "route-choices-sheet") {
+      if (!RC.nav.active()) RC.stopSpeech();
       RC.clearPreview();
       if (!RC.nav.active()) $("search-label").textContent = "Para onde vamos?";
     }

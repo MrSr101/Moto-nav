@@ -106,7 +106,8 @@
     RC.weather.forRoute(R.coords, R.meta.cum, R.meta.total, c.duration, target.label, target.mode === "loop", true);
   }
 
-  function clear() {
+  function clear(keepVoice) {
+    if (!keepVoice) RC.stopSpeech(); // cancelaste: cala logo o que estava a dizer
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = []; passedLayer = null;
     R = null; ride = null;
     RC.clearPreview();
@@ -237,7 +238,7 @@
         arrived();
         // navegação terminada: tira a rota do mapa uns segundos depois (o resumo fica aberto)
         var mine = R;
-        setTimeout(function () { if (R === mine) clear(); }, 5000);
+        setTimeout(function () { if (R === mine) clear(true); }, 5000); // deixa acabar o resumo falado
         return;
       }
     }

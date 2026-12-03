@@ -246,6 +246,22 @@
   }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
+  /* Na "mais rápida" só aparecem alternativas que façam sentido: mais rápidas (mesmo pagando), ou que
+     poupam portagens/terra sem demorar muito mais. Fora: mais lentas E mais longas sem poupar nada,
+     mais caras sem ganhar tempo, ou mais de 10 min (15%) mais lentas. */
+  function sensible(list) {
+    if (list.length < 2) return list;
+    var best = list[0], tollOf = function (c) { return c.toll && c.toll.km >= 0.3 ? c.toll.amount : 0; };
+    return [best].concat(list.slice(1).filter(function (c) {
+      var slower = c.duration - best.duration, longer = c.distance - best.distance;
+      var saves = tollOf(best) - tollOf(c) > 0.2 || (RC.surface.avoid() && best.unpavedM - c.unpavedM > 200);
+      if (slower > Math.max(600, best.duration * 0.15)) return false;
+      if (slower > 60 && !saves) return false;
+      if (tollOf(c) - tollOf(best) > 0.2 && slower > -60) return false;
+      return !(longer > best.distance * 0.25 && slower > 0);
+    }));
+  }
+
   /* ---------- Planeamento por modo ---------- */
   function planFast(origin, dest) {
     var straight = RC.haversine(origin, dest) / 1000;
@@ -262,14 +278,14 @@
       }).then(function (clean) {
         var pool = base.concat(clean).sort(function (a, b) { return cost(a) - cost(b); });
         var list = distinct(pool, 3);
-        if (list.length >= 3 || straight < 2) return label(list, "fast");
+        if (list.length >= 3 || straight < 2) return label(sensible(list), "fast");
         // poucas alternativas: tenta caminhos pelos lados
         var off = clamp(straight * 0.12, 0.8, 10);
         var vias = viaPoints(origin, dest, [0.5], [off]);
         return collect(vias.map(function (v) { return osrmRoutes([origin, v, dest]); })).then(function (extra) {
           var limit = list[0].duration * 1.35;
           extra = extra.filter(function (c) { return c.duration <= limit && !c.fixed && !c.remaining.length; });
-          return label(distinct(list.concat(extra).sort(function (a, b) { return cost(a) - cost(b); }), 3), "fast");
+          return label(sensible(distinct(list.concat(extra).sort(function (a, b) { return cost(a) - cost(b); }), 3)), "fast");
         });
       });
     });
@@ -436,7 +452,10 @@
     list.forEach(function (c, i) {
       var parts = [RC.fmtDur(c.duration), RC.fmtDist(c.distance), RC.curveSummary(c.meta)];
       if (mode === "fast") {
-        c.title = i === 0 ? "Mais rápida" : "Alternativa " + i + " · +" + Math.max(1, Math.round((c.duration - best.duration) / 60)) + " min";
+        // diferença com sinal certo: "4 min mais rápida" ou "+3 min"
+        var dm = Math.round((c.duration - best.duration) / 60), paid = c.toll && c.toll.km >= 0.3, bestPaid = best.toll && best.toll.km >= 0.3;
+        if (i === 0) c.title = list.some(function (o) { return o.duration < c.duration - 60; }) ? (bestPaid ? "Recomendada" : "Recomendada · sem portagens") : "Mais rápida";
+        else c.title = (dm <= -1 ? (-dm) + " min mais rápida" : dm >= 1 ? "+" + dm + " min" : "Mesmo tempo") + (paid && !bestPaid ? " · com portagem" : !paid && bestPaid ? " · sem portagens" : "");
       } else if (mode === "shortest") {
         var mk = (c.distance - shortest) / 1000;
         c.title = (i === 0 ? "Mais curta" : "Opção " + (i + 1)) + (mk >= 0.1 ? " · +" + mk.toFixed(1).replace(".", ",") + " km" : "");
