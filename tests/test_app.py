@@ -7,6 +7,7 @@ em $RC_LIBS (por omissão tests/libs/):  leaflet.js, leaflet.css, leaflet-rotate
 (ex.: npm pack leaflet@1.9.4 leaflet-rotate@0.6.2 e copiar os ficheiros de dist/).
 """
 import json, math, os, sys
+from urllib.parse import unquote_plus as unquote
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -132,6 +133,15 @@ def handle(rt):
     if "api.open-meteo.com" in url:
         state["weather"] = state.get("weather", 0) + 1
         return js(weather_body(url))
+    if "photon.komoot.io" in url and "Augusta" in unquote(url):
+        q = unquote(url).split("q=")[1].split("&")[0]
+        state.setdefault("addr_q", []).append(q)
+        if "Rua Augusta" in q and "1100" not in q:
+            e = ll(500, 500)
+            return js({"features": [{"geometry": {"coordinates": [e[1], e[0]]}, "properties": {"name": "Rua Augusta", "city": "Lisboa", "countrycode": "PT"}}]})
+        return js({"features": []})
+    if "nominatim" in url and "Augusta" in unquote(url):
+        return js([])
     if "photon.komoot.io" in url:
         e = ll(-100, 2000)
         return js({"features": [{"geometry": {"coordinates": [e[1], e[0]]}, "properties": {"name": "Estádio Nacional", "city": "Oeiras", "countrycode": "PT"}},
@@ -420,6 +430,16 @@ with sync_playwright() as pw:
     r = P("Café Teste\nRua X 10, Oeiras\nhttps://maps.app.goo.gl/abc123")
     check("texto de partilha → nome e morada", r and r["name"] == "Café Teste" and "Rua X" in r["address"], r)
     check("só link curto → explica o que fazer", P("https://maps.app.goo.gl/abc123")["kind"] == "short")
+    r = P("38°42'36.4\"N 9°08'11.8\"W")
+    check("coordenadas em graus e minutos", r and abs(r["latlng"][0] - 38.7101) < 0.001 and abs(r["latlng"][1] + 9.1366) < 0.001, r)
+    g = page.evaluate("RC.geocodeSmart('R. Augusta 100, 1100-053 Lisboa, Portugal')")
+    check("morada copiada do Google (R., código postal) é encontrada", g is not None and abs(g["latlng"][0] - ll(500, 500)[0]) < 1e-4, (g, state.get("addr_q")))
+    g = page.evaluate("RC.geocodeSmart('PV8P+9J Lisboa')")
+    check("Plus Code do Google", g is not None and abs(g["latlng"][0] - 38.716) < 0.01 and abs(g["latlng"][1] + 9.113) < 0.01, g)
+    page.evaluate("localStorage.removeItem('motonav_favorites_v1')")
+    page.evaluate("RC.gmaps.importText('R. Augusta 100, 1100-053 Lisboa', false)"); page.wait_for_timeout(1500)
+    favs = page.evaluate("localStorage.getItem('motonav_favorites_v1')") or ""
+    check("morada colada vai para os favoritos com o nome da rua", '"Rua Augusta 100"' in favs, favs)
     page.goto("https://app.test/index.html?title=Caf%C3%A9+Teste&text=Caf%C3%A9+Teste%0ARua+X+10%2C+Oeiras%0Ahttps%3A%2F%2Fmaps.app.goo.gl%2Fabc")
     page.wait_for_timeout(2500)
     favs = page.evaluate("localStorage.getItem('motonav_favorites_v1')") or ""

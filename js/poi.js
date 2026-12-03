@@ -172,9 +172,13 @@
     });
   };
   function remoteText(q) {
-    var ref = RC.refPoint();
-    return Promise.all([photon(q), nominatim(q)]).then(function (r) {
-      return r[0].concat(r[1]).filter(function (it) { return isFinite(it.lat) && isFinite(it.lon); })
+    var ref = RC.refPoint(), jobs = [photon(q), nominatim(q)];
+    // morada copiada do Google ("R. Augusta 100, 1100-053 Lisboa"): procura também a versão por extenso e sem código postal
+    var clean = RC.cleanAddress ? RC.cleanAddress(q).replace(/\b\d{4}-\d{3}\b/g, "").replace(/\s*,\s*,/g, ",").replace(/[\s,]+$/, "") : q;
+    if (clean && clean !== q) jobs.push(photon(clean), nominatim(clean));
+    if (RC.gmaps) jobs.push(RC.gmaps.special(q).then(function (it) { return it ? [it] : []; }).catch(function () { return []; }));
+    return Promise.all(jobs).then(function (r) {
+      return [].concat.apply([], r.slice(2).concat([r[0], r[1]])).filter(function (it) { return isFinite(it.lat) && isFinite(it.lon); })
         .map(function (it) { it.d = RC.fastDist(ref, [it.lat, it.lon]); return it; });
     });
   }

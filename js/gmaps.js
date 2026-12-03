@@ -17,12 +17,106 @@
     var lat = +m[1], lon = +m[2];
     return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;
   }
-  // um ponto de "Direções": coordenadas ou texto para procurar
-  function resolvePoint(t) {
-    var c = coordsIn(t);
-    if (c) return Promise.resolve({ latlng: c, label: t });
-    return RC.geocodeOne(t);
+  // graus, minutos e segundos (como o Google copia: 38°42'36.4"N 9°08'11.8"W)
+  function dmsIn(text) {
+    var m = text.match(/(\d{1,3})°\s*(\d{1,2})['′]\s*([\d.,]+)["″]?\s*([NS])[\s,]+(\d{1,3})°\s*(\d{1,2})['′]\s*([\d.,]+)["″]?\s*([EWO])/i);
+    if (!m) return null;
+    function v(d, mi, se, h) { var x = +d + +mi / 60 + parseFloat(se.replace(",", ".")) / 3600; return /[SWO]/i.test(h) ? -x : x; }
+    return [v(m[1], m[2], m[3], m[4]), v(m[5], m[6], m[7], m[8])];
   }
+
+  /* ---------- Plus Codes do Google (ex.: "8CCG+2R Lisboa") ---------- */
+  var OLC = "23456789CFGHJMPQRVWX", PAIR_RES = [20, 1, 0.05, 0.0025, 0.000125];
+  function olcDecode(code) {
+    code = code.replace("+", "").toUpperCase();
+    var lat = -90, lng = -180, latRes = 20, lngRes = 20, i;
+    for (i = 0; i < Math.min(code.length, 10); i += 2) {
+      latRes = lngRes = PAIR_RES[i / 2];
+      lat += OLC.indexOf(code[i]) * latRes;
+      if (code[i + 1]) lng += OLC.indexOf(code[i + 1]) * lngRes;
+    }
+    for (i = 10; i < code.length; i++) {
+      latRes /= 5; lngRes /= 4;
+      var d = OLC.indexOf(code[i]);
+      lat += Math.floor(d / 4) * latRes; lng += (d % 4) * lngRes;
+    }
+    return [lat + latRes / 2, lng + lngRes / 2];
+  }
+  function olcPrefix(lat, lng, n) {
+    lat = Math.min(89.9999, Math.max(-90, lat)) + 90; lng = ((lng + 180) % 360 + 360) % 360;
+    var out = "";
+    for (var i = 0; out.length < n; i++) {
+      var r = PAIR_RES[i], a = Math.floor(lat / r), b = Math.floor(lng / r);
+      out += OLC[a] + OLC[b]; lat -= a * r; lng -= b * r;
+    }
+    return out.slice(0, n);
+  }
+  // código curto (ex.: "8CCG+2R") + ponto de referência perto → posição completa
+  function olcRecover(short, ref) {
+    var sep = short.indexOf("+");
+    if (sep >= 8) return olcDecode(short);
+    var pad = 8 - sep, res = Math.pow(20, 2 - pad / 2), half = res / 2;
+    var p = olcDecode(olcPrefix(ref[0], ref[1], pad) + short);
+    if (ref[0] + half < p[0] && p[0] - res >= -90) p[0] -= res; else if (ref[0] - half > p[0] && p[0] + res <= 90) p[0] += res;
+    if (ref[1] + half < p[1]) p[1] -= res; else if (ref[1] - half > p[1]) p[1] += res;
+    return p;
+  }
+  function plusCode(text) {
+    var m = text.match(/(?:^|\s)([23456789CFGHJMPQRVWX]{2,8}\+[23456789CFGHJMPQRVWX]{0,3})(?=\s|,|$)/i);
+    if (!m) return null;
+    var code = m[1].toUpperCase(), place = text.replace(m[0], " ").replace(/^[\s,]+|[\s,]+$/g, "");
+    if (code.indexOf("+") >= 8) return Promise.resolve(olcDecode(code));
+    var ref = place ? RC.geocodeOne(place).then(function (r) { return r ? r.latlng : RC.refPoint(); }) : Promise.resolve(RC.refPoint());
+    return ref.then(function (r) { return olcRecover(code, r); });
+  }
+
+  /* ---------- Moradas portuguesas copiadas do Google Maps ----------
+     O Google abrevia ("R.", "Av.", "Pç.") e junta o código postal, o que baralha os motores de pesquisa
+     gratuitos. Experimenta várias versões, da mais exata à mais aproximada. */
+  var ABBR = [[/\bR\.\s*/g, "Rua "], [/\bAv\.\s*/g, "Avenida "], [/\bAl\.\s*/g, "Alameda "], [/\bLg\.?\s+/g, "Largo "],
+    [/\bP[çc]\.?\s+/g, "Praça "], [/\bTv\.?\s+/g, "Travessa "], [/\bTrav\.\s*/g, "Travessa "], [/\bEstr\.\s*/g, "Estrada "],
+    [/\bCalç\.\s*/g, "Calçada "], [/\bQta\.?\s+/g, "Quinta "], [/\bUrb\.\s*/g, "Urbanização "], [/\bB\.?º\s*/g, "Bairro "],
+    [/\bN\.?º\s*/g, ""], [/\bS\.\s+/g, "São "], [/\bSta\.?\s+/g, "Santa "], [/\bSto\.?\s+/g, "Santo "],
+    [/\bDr\.\s*/g, "Doutor "], [/\bEng\.\s*/g, "Engenheiro "], [/\bProf\.\s*/g, "Professor "], [/\bCel\.\s*/g, "Coronel "], [/\bGen\.\s*/g, "General "]];
+  RC.cleanAddress = function (q) {
+    var s = String(q).replace(/\s*,?\s*Portugal\s*$/i, "").replace(/\s+/g, " ").trim();
+    ABBR.forEach(function (a) { s = s.replace(a[0], a[1]); });
+    return s.trim();
+  };
+  function variants(q) {
+    var v0 = String(q).replace(/\s*,?\s*Portugal\s*$/i, "").trim(), v1 = RC.cleanAddress(v0);
+    var v2 = v1.replace(/\b\d{4}-\d{3}\b/g, "").replace(/\s*,\s*,/g, ",").replace(/,\s*$/, "").replace(/\s+/g, " ").trim();
+    var v3 = v2.replace(/(^|,|\s)\d+[A-Za-z]?(?=\s*(,|$))/g, "$1").replace(/\s*,\s*,/g, ",").replace(/^[\s,]+|[\s,]+$/g, "").trim();
+    var out = [];
+    [v0, v1, v2, v3].forEach(function (v) { if (v && out.indexOf(v) === -1) out.push(v); });
+    return out;
+  }
+  function postalCode(q) {
+    var m = String(q).match(/\b(\d{4}-\d{3})\b/);
+    if (!m) return Promise.resolve(null);
+    return RC.fetchJson("https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=pt&postalcode=" + m[1], null, 8000)
+      .then(function (j) { return j && j[0] ? [+j[0].lat, +j[0].lon] : null; }).catch(function () { return null; });
+  }
+
+  /* Encontra a posição de qualquer coisa colada: link, coordenadas, Plus Code ou morada.
+     Devolve { latlng, label, approx } ou null. */
+  function geocodeSmart(q) {
+    q = String(q || "").trim();
+    var c = coordsIn(q) || dmsIn(q);
+    if (c) return Promise.resolve({ latlng: c, label: q });
+    var pc = plusCode(q);
+    if (pc) return pc.then(function (ll) { return { latlng: ll, label: q }; });
+    var vs = variants(q);
+    function next(i) {
+      if (i >= vs.length) return postalCode(q).then(function (ll) { return ll ? { latlng: ll, label: q, approx: true } : null; });
+      return RC.geocodeOne(vs[i]).then(function (r) { return r ? { latlng: r.latlng, label: r.label, approx: i === vs.length - 1 && i > 1 } : next(i + 1); });
+    }
+    return next(0);
+  }
+  RC.geocodeSmart = geocodeSmart;
+
+  // um ponto de "Direções": coordenadas ou texto para procurar
+  function resolvePoint(t) { return geocodeSmart(t); }
 
   /* Analisa o texto partilhado/colado. Devolve
      { kind: "route", from, to } | { kind: "place", name, latlng?, address? } | { kind: "short" } | null */
@@ -39,7 +133,7 @@
     var url = (text.match(/https?:\/\/\S+/) || [""])[0];
     var place = url.match(/\/place\/([^\/@?]+)/);
     var name = place ? dec(place[1]) : (words[0] || "");
-    var latlng = coordsIn(text);
+    var latlng = coordsIn(text) || dmsIn(text);
     var address = words.slice(place ? 0 : 1).join(", ");
     if (latlng || name || address) return { kind: "place", name: name || "Favorito", latlng: latlng, address: address };
     if (/goo\.gl|g\.co/.test(url)) return { kind: "short" };
@@ -51,7 +145,11 @@
     var tries = [p.address, p.address && p.name + ", " + p.address, p.name].filter(Boolean);
     function next(i) {
       if (i >= tries.length) return Promise.resolve(null);
-      return RC.geocodeOne(tries[i]).then(function (r) { return r ? r.latlng : next(i + 1); });
+      return geocodeSmart(tries[i]).then(function (r) {
+        if (!r) return next(i + 1);
+        if (r.approx) RC.toast("Posição aproximada (pelo código postal). Confirma no mapa.", 5000);
+        return r.latlng;
+      });
     }
     return next(0);
   }
@@ -68,6 +166,8 @@
     });
   }
   function importPlace(p, ask) {
+    // se for só uma morada, o nome sugerido é a rua por extenso (sem código postal)
+    if (!p.address && /\d{4}-\d{3}|,/.test(p.name) && !/\+/.test(p.name)) { p.address = p.name; p.name = RC.cleanAddress(p.name).split(",")[0]; }
     RC.toast("A procurar \"" + p.name + "\"…", 5000);
     return placeLatLng(p).then(function (latlng) {
       if (!latlng) { RC.toast("Não consegui encontrar a localização de \"" + p.name + "\".", 6000); return false; }
@@ -88,15 +188,29 @@
   }
 
   RC.gmaps = {
-    parse: parse, importText: importText,
+    parse: parse, importText: importText, geocode: geocodeSmart,
+    // coordenadas, graus/minutos ou Plus Code escritos na pesquisa
+    special: function (q) {
+      var c = coordsIn(q) || dmsIn(q);
+      if (c) return Promise.resolve({ lat: c[0], lon: c[1], name: "Coordenadas", sub: c[0].toFixed(5) + ", " + c[1].toFixed(5) });
+      var pc = plusCode(q);
+      return pc ? pc.then(function (ll) { return { lat: ll[0], lon: ll[1], name: "Plus Code " + q.split(/\s/)[0].toUpperCase(), sub: q }; }) : Promise.resolve(null);
+    },
     init: function () {
+      // tenta ler o que copiaste; se o telemóvel não deixar, pede para colar
+      function fromClipboard(question, ask) {
+        var cb = navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText().catch(function () { return ""; }) : Promise.resolve("");
+        cb.then(function (clip) {
+          clip = (clip || "").trim();
+          var t = window.prompt(question, clip.length < 600 ? clip : "");
+          if (t) importText(t, ask);
+        });
+      }
       RC.$("btn-import-gmaps").addEventListener("click", function () {
-        var t = window.prompt("Cola aqui o link de Direções do Google Maps (com origem e destino):", "");
-        if (t) importText(t, false);
+        fromClipboard("Cola aqui o link de Direções do Google Maps (com origem e destino):", false);
       });
       RC.$("btn-import-fav").addEventListener("click", function () {
-        var t = window.prompt("Cola aqui o link ou o texto de partilha de um sítio do Google Maps:", "");
-        if (t) importText(t, true);
+        fromClipboard("Cola aqui o que copiaste do Google Maps (link, morada, coordenadas ou Plus Code):", true);
       });
       // aberta a partir de "Partilhar" noutra app (ex.: Google Maps)
       var q = new URLSearchParams(location.search);
