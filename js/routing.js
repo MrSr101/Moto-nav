@@ -296,6 +296,15 @@
       return [cheapest];
     });
   }
+  // "Com portagens": se nenhuma das opções for grátis mas houver uma grátis, entra no lugar da última
+  function ensureFreeOption(list, pool) {
+    if (S.tollPref === "without" || list.some(isFree)) return list;
+    var f = pool.filter(function (c) { return isFree(c) && !c.remaining.length && list.indexOf(c) === -1; })[0];
+    if (!f) return list;
+    if (list.length >= 3) list.pop();
+    list.push(f);
+    return list;
+  }
   function pointAlong(coords, along) {
     var cum = RC.cumDist(coords), k = 1;
     while (k < cum.length - 1 && cum[k] < along) k++;
@@ -399,6 +408,8 @@
     var jobs = [osrmRoutes([origin, dest], "&alternatives=3"), valhallaRoutes([origin, dest], { alternates: 2, tolls: S.tollPref === "without" ? 0 : 0.5 })];
     // também o melhor caminho com portagens (para comparar o tempo que se poupa a pagar)
     jobs.push(valhallaRoutes([origin, dest], { tolls: 1, ferry: 1 }));
+    // com "Com portagens", também o melhor sem portagens (para haver sempre as duas opções)
+    if (S.tollPref !== "without") jobs.push(valhallaRoutes([origin, dest], { tolls: 0, ferry: 0 }));
     // "Só alcatrão": e um caminho que exclui de certeza as estradas de terra
     if (RC.surface.avoid()) jobs.push(valhallaRoutes([origin, dest], { paved: true, alternates: 1 }));
     return collect(jobs).then(function (base) {
@@ -446,6 +457,7 @@
       vias.forEach(function (v) { jobs.push(osrmRoutes([origin, v, dest])); });
       // "Sem portagens": a OSRM não sabe evitar portagens, por isso os mesmos desvios também pelo Valhalla sem portagens
       if (S.tollPref === "without") vias.slice(0, 3).forEach(function (v) { jobs.push(valhallaRoutes([origin, v, dest], { tolls: 0, ferry: 0 })); });
+      else jobs.push(valhallaRoutes([origin, dest], { tolls: 0, ferry: 0 })); // "Com": há sempre uma opção sem portagens
       if (!tight) {
         // dois pontos do mesmo lado, para um arco largo
         var brg = RC.bearingOf(origin, dest), off = clamp(straight * 0.2, 2, 20);
@@ -482,7 +494,7 @@
       return avoidDirt([origin, dest], list[0]).then(function (extra) {
         extra = extra.filter(function (c) { return c.distance <= maxDist && (S.tollPref !== "without" || isFree(c)); });
         if (extra.length) { extra.sort(function (a, b) { return a.unpavedM - b.unpavedM; }); list = distinct([extra[0]].concat(list), 3); }
-        return label(list, tight ? "curvy_tight" : "curvy", shortest);
+        return label(ensureFreeOption(list, ok), tight ? "curvy_tight" : "curvy", shortest);
       });
     });
   }
@@ -491,7 +503,7 @@
      fica primeiro a de menos km (respeitando "sem portagens" e "só alcatrão" sempre que possível). */
   function planShortest(origin, dest) {
     var jobs = [valhallaRoutes([origin, dest], { shortest: true }), osrmRoutes([origin, dest], "&alternatives=3")];
-    if (S.tollPref === "without") jobs.push(valhallaRoutes([origin, dest], { shortest: true, tolls: 0, ferry: 0 }));
+    jobs.push(valhallaRoutes([origin, dest], { shortest: true, tolls: 0, ferry: 0 })); // a mais curta sem pagar (com "Com" fica como opção)
     if (RC.surface.avoid()) jobs.push(valhallaRoutes([origin, dest], { shortest: true, paved: true }));
     return collect(jobs).then(function (all) {
       if (!all.length) return [];
@@ -500,7 +512,7 @@
       if (!ok.length) return [];
       if (RC.surface.avoid()) { var clean = ok.filter(function (c) { return c.unpavedM < 50; }); if (clean.length) ok = clean; }
       ok.sort(function (a, b) { return a.distance - b.distance; });
-      return label(distinct(ok, 3), "shortest", ok[0].distance);
+      return label(ensureFreeOption(distinct(ok, 3), ok), "shortest", ok[0].distance);
     });
   }
 
