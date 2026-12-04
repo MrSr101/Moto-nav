@@ -123,8 +123,8 @@
       locations: points.map(function (p, i) { return { lat: +p[0].toFixed(6), lon: +p[1].toFixed(6), type: i === 0 || i === points.length - 1 ? "break" : "through" }; }) };
     body.costing_options[costing] = co;
     if (opts.alternates && points.length === 2) body.alternates = opts.alternates;
-    // sítios onde não pode passar: cada praça/pórtico tira a estrada onde está (máx. 50 no servidor público)
-    if (opts.exclude && opts.exclude.length) body.exclude_locations = opts.exclude.map(function (p) { return { lat: +p[0].toFixed(5), lon: +p[1].toFixed(5) }; });
+    // zonas onde não pode passar (praças e pórticos): retângulos [[sul, oeste], [norte, este]]
+    if (opts.exclude && opts.exclude.length) body.exclude_polygons = opts.exclude.map(rect);
     return valhallaGet(body).then(function (d) {
       if (!d || !d.trip) return [];
       return [d.trip].concat((d.alternates || []).map(function (a) { return a.trip; })).filter(Boolean).map(vToOsrm);
@@ -132,7 +132,16 @@
   }
   RC.valhallaRoutes = valhallaRoutes;
   // quadrado de lado 2·m metros à volta de p, no formato do Valhalla ([lon, lat])
-  var MAX_EXCLUDE = 50; // o Valhalla público aceita até 50 sítios a evitar por pedido (confirmado no diagnóstico)
+  /* O Valhalla público aceita no máximo 100 vértices (20 retângulos) e 10 km de perímetro somado em
+     exclude_polygons (confirmado no diagnóstico). exclude_locations não chega: só tira uma faixa e a rota
+     passa pela do lado. Por isso: um retângulo por praça (as cabines juntas), com 40 m de margem. */
+  var MAX_EXCLUDE = 20, MAX_PERIMETER = 9500;
+  function rect(z) {
+    var m = 40 / 111320, k = Math.cos(RC.toRad(z.s)), r = function (v) { return Math.round(v * 1e5) / 1e5; };
+    var s = r(z.s - m), n = r(z.n + m), w = r(z.w - m / k), e = r(z.e + m / k);
+    return [[w, s], [e, s], [e, n], [w, n], [w, s]];
+  }
+  function perimeter(z) { return 2 * (RC.fastDist([z.s, z.w], [z.n, z.w]) + RC.fastDist([z.s, z.w], [z.s, z.e])) + 320; }
 
   /* ---------- Portagens ----------
      Primeira estimativa pelas manobras com "toll" (só o Valhalla as marca); depois RC.surface.annotate
@@ -206,7 +215,7 @@
      - "Com": tenta não pagar; só escolhe a portagem se poupar mais de 5 min ou 10% do tempo. */
   function tollPenalty(c) {
     if (isFree(c)) return 0;
-    return S.tollPref === "without" ? 3600 + paid(c) * 300 : Math.max(300, 0.1 * c.duration);
+    return S.tollPref === "without" ? 1800 + paid(c) * 900 : Math.max(300, 0.1 * c.duration);
   }
   // "Só alcatrão": cada km de terra conta como +10 min, para estas opções ficarem para trás
   function cost(c) {
@@ -244,7 +253,11 @@
       list.forEach(function (c) {
         if (isFree(c)) return;
         (c.tollPoints || []).forEach(function (x) {
-          if (excl.length < MAX_EXCLUDE && !excl.some(function (e) { return RC.fastDist(e, x.p) < 12; })) excl.push(x.p);
+          var p = x.p, z = excl.find(function (e) { return RC.fastDist([(e.s + e.n) / 2, (e.w + e.e) / 2], p) < 300; });
+          if (z) { z.s = Math.min(z.s, p[0]); z.n = Math.max(z.n, p[0]); z.w = Math.min(z.w, p[1]); z.e = Math.max(z.e, p[1]); return; }
+          var used = excl.reduce(function (t, e) { return t + perimeter(e); }, 0);
+          var nz = { s: p[0], n: p[0], w: p[1], e: p[1] };
+          if (excl.length < MAX_EXCLUDE && used + perimeter(nz) < MAX_PERIMETER) excl.push(nz);
         });
       });
     }
@@ -344,7 +357,7 @@
     return collect(jobs).then(function (base) {
       if (!base.length) return [];
       // procura a sério um caminho grátis (sem as praças/pórticos onde os outros pagam)
-      var needFree = !base.some(function (c) { return isFree(c) && c.duration < Math.min.apply(null, base.map(function (x) { return x.duration; })) * 1.25; });
+      var needFree = S.tollPref === "without" && !base.some(function (c) { return isFree(c) && c.duration < Math.min.apply(null, base.map(function (x) { return x.duration; })) * 1.25; });
       return (needFree ? findFree([origin, dest], base) : Promise.resolve([])).then(function (free) {
         base = base.concat(free);
         if (!base.some(isFree) && S.tollPref === "without") {
