@@ -33,6 +33,8 @@
 
   function set(v) {
     on = v; clearInterval(timer);
+    // fica guardado: se a app recarregar (versão nova, falta de memória) a partilha continua
+    S.liveOn = v; if (v) S.liveSince = Date.now(); RC.saveSettings();
     RC.$("live-dot").classList.toggle("show", v);
     var b = RC.$("btn-live"); if (b) b.classList.toggle("active", v);
     if (v) { publish(); timer = setInterval(publish, 20000); }
@@ -91,6 +93,9 @@
       }
       check();
       window.addEventListener("hashchange", check); // link aberto com a app já aberta
+      // estava a partilhar antes de a app recarregar (há menos de 12 h): continua
+      if (S.liveOn && Date.now() - (S.liveSince || 0) < 12 * 3600000) set(true);
+      else if (S.liveOn) set(false);
     }
   };
 })(window.RC);

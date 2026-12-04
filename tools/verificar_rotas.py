@@ -12,6 +12,8 @@ CASOS = [
     ("Setúbal -> Soltroia (sem portagens)", [38.5244, -8.8882], [38.3920, -8.8460], "without", "fast"),
     ("Amadora -> Pontinha (sem portagens)", [38.7590, -9.2390], [38.7680, -9.1990], "without", "fast"),
     ("Lisboa -> Guarda (sem portagens)", [38.7369, -9.1427], [40.5373, -7.2676], "without", "fast"),
+    ("Volta com curvas 20 km (São João das Lampas)", [38.8700, -9.3300], None, "without", "loop:curvy:20"),
+    ("Volta rápida 40 km (São João das Lampas)", [38.8700, -9.3300], None, "without", "loop:fast:40"),
 ]
 
 def main(base):
@@ -25,9 +27,13 @@ def main(base):
         page.on("pageerror", lambda e: logs.append("ERRO: " + str(e)))
         for nome, o, d, pref, mode in CASOS:
             page.goto(base + "/index.html"); page.wait_for_timeout(4000)
-            page.evaluate("(a) => { RC.settings.tollPref = a[0]; RC.saveSettings(); RC.state.lastLatLng = a[1]; }", [pref, o])
+            page.evaluate("(a) => { RC.settings.tollPref = a[0]; RC.settings.surface = 'paved'; RC.saveSettings(); RC.state.lastLatLng = a[1]; }", [pref, o])
             t0 = time.time()
-            page.evaluate("(a) => RC.requestRoute(a[0], a[1], 'Teste', a[2])", [o, d, mode])
+            if mode.startswith("loop:"):
+                _, style, km = mode.split(":")
+                page.evaluate("(a) => RC.requestLoop(a[0], a[1], a[2])", [o, int(km), style])
+            else:
+                page.evaluate("(a) => RC.requestRoute(a[0], a[1], 'Teste', a[2])", [o, d, mode])
             # espera pela escolha de rotas ou por uma rota ativa
             for _ in range(240):
                 page.wait_for_timeout(500)

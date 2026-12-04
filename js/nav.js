@@ -72,6 +72,8 @@
     });
     passedLayer = line([], { color: "#6B7378", weight: 8, opacity: 0.85, lineCap: "round" });
     layers.push(passedLayer);
+    // nomes das estradas da rota (A1, IC8…) por cima da linha
+    if (RC.roadLabels) RC.roadLabels({ roads: R.roads, meta: R.meta, coords: R.coords }, null, 4).forEach(function (m) { m.addTo(RC.map); layers.push(m); });
     if (silent) return; // recálculo em viagem: não afasta o mapa
     RC.fitTemporarily(L.latLngBounds(coords));
     RC.resumeFollowSoon(3000);
@@ -82,7 +84,7 @@
     RC.clearPreview();
     R = {
       c: c, target: target, coords: c.coords, meta: c.meta, info: { distance: c.distance, duration: c.duration },
-      turns: c.turns || [], roads: c.roads || [], roadShown: null, turnFar: {}, turnNear: {},
+      turns: c.turns || [], roads: c.roads || [], turnFar: {}, turnNear: {},
       announced: {}, spikes: c.remaining || [], spikeWarned: {}, dirt: c.unpaved || [], dirtWarned: {}, passedIdx: 0, lastIdx: 0,
       arrived: false, offStrikes: 0, rerouting: false
     };
@@ -164,6 +166,7 @@
     if (!keepVoice) RC.stopSpeech(); // cancelaste: cala logo o que estava a dizer
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = []; passedLayer = null;
     R = null; ride = null;
+    signKey = null; rv.t = 0; rv.at = null;
     var rs = RC.$("road-sign"); if (rs) rs.classList.remove("show");
     RC.clearPreview();
     if (RC.radars) RC.radars.setRoute(null);
@@ -196,18 +199,43 @@
     return res;
   }
 
-  /* estrada em que vais agora (A1, IC19, N2…), numa placa pequena por cima do mapa */
-  function roadSign(alongNow) {
+  /* Estrada em que vais agora (A1, IC19, N2…), numa placa em cima, ao centro. A navegar vem dos passos da
+     rota; sem rota (ou se a rota não disser), pergunta ao Nominatim que estrada é esta (no máximo de 10 em
+     10 s e só depois de andares 100 m). */
+  var signKey = null, rv = { at: null, t: 0, busy: false };
+  function paintSign(ref, name) {
     var el = RC.$("road-sign"); if (!el) return;
+    ref = (ref || "").replace(/^([A-Z]+)\s+(\d)/, "$1$2").replace(/^EN(\d)/, "N$1");
+    name = name && name !== ref ? name : "";
+    var key = ref + "|" + name;
+    if (key === signKey) return;
+    signKey = key;
+    if (!ref && !name) { el.classList.remove("show"); return; }
+    var cls = /^A\d/.test(ref) ? "a" : /^I[PC]\d/.test(ref) ? "ic" : /^N\d|^R\d/.test(ref) ? "n" : "m";
+    el.innerHTML = (ref ? '<b class="' + cls + '">' + RC.escHtml(ref) + "</b>" : "") + (name ? "<span>" + RC.escHtml(name) + "</span>" : "");
+    el.classList.add("show");
+  }
+  function reverseRoad(latlng) {
+    var now = Date.now();
+    if (rv.busy || now - rv.t < 10000 || (rv.at && RC.fastDist(rv.at, latlng) < 100)) return;
+    rv.busy = true; rv.t = now; rv.at = latlng;
+    RC.fetchJson("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&namedetails=1&accept-language=pt&lat=" +
+      latlng[0].toFixed(5) + "&lon=" + latlng[1].toFixed(5), null, 8000).then(function (d) {
+      if (!d) return;
+      var isRoad = d.category === "highway", nd = d.namedetails || {};
+      paintSign(isRoad ? nd.ref || "" : "", isRoad ? d.name || (d.address && d.address.road) : d.address && d.address.road);
+    }).catch(function () {}).then(function () { rv.busy = false; });
+  }
+  function roadSign(alongNow) {
     var cur = null;
     for (var i = 0; i < R.roads.length && R.roads[i].along <= alongNow + 15; i++) if (R.roads[i].ref || R.roads[i].name) cur = R.roads[i];
-    var key = cur ? cur.ref + "|" + cur.name : "";
-    if (key === R.roadShown) return;
-    R.roadShown = key;
-    if (!cur) { el.classList.remove("show"); return; }
-    var ref = cur.ref, cls = /^A\d/.test(ref) ? "a" : /^I[PC]\d/.test(ref) ? "ic" : /^E?N\d|^R\d/.test(ref) ? "n" : "m";
-    el.innerHTML = (ref ? '<b class="' + cls + '">' + RC.escHtml(ref) + "</b>" : "") + (cur.name ? "<span>" + RC.escHtml(cur.name) + "</span>" : "");
-    el.classList.add("show");
+    if (cur) paintSign(cur.ref, cur.name);
+    else if (RC.state.lastLatLng) reverseRoad(RC.state.lastLatLng);
+  }
+  // sem rota: a placa continua a dizer em que estrada estás (chamado pelo GPS)
+  function idleRoad(latlng, kmh) {
+    if (R) return;
+    if (kmh > 4 || !signKey) reverseRoad(latlng);
   }
 
   function hud(alongNow) {
@@ -227,13 +255,15 @@
     R.rerouting = true; R.offStrikes = 0;
     RC.toast("Fora da rota — a recalcular…", 4000);
     var mine = R, t = R.target, job;
+    // o novo caminho respeita o que escolheste: se não pagava, continua sem pagar; se era só alcatrão, também
+    var qo = { free: RC.isFreeRoute(R.c), paved: RC.surface.avoid() && !t.dirtWanted && (R.c.unpavedM || 0) < 50 };
     if ((t.mode === "fast" || t.mode === "shortest") && t.dest) {
-      job = RC.quickRoute([latlng, t.dest]);
+      job = RC.quickRoute([latlng, t.dest], qo);
     } else {
       var cum = R.meta.cum, joinAlong = Math.min(R.meta.total, alongNow + Math.max(800, 0.08 * (R.meta.total - alongNow)));
       var k = 0; while (k < cum.length - 1 && cum[k] < joinAlong) k++;
       var rest = R.coords.slice(k), restLen = R.meta.total - cum[k], restDur = R.info.duration * restLen / Math.max(1, R.meta.total);
-      job = RC.quickRoute([latlng, R.coords[k]]).then(function (c) {
+      job = RC.quickRoute([latlng, R.coords[k]], qo).then(function (c) {
         if (!c) return null;
         var coords = c.coords.concat(rest.slice(1));
         var meta = RC.analyseCurves(coords, c.raw);
@@ -384,7 +414,7 @@
 
   RC.nav = {
     redraw: function () { if (R) { draw(true); if (passedLayer) passedLayer.setLatLngs(R.coords.slice(0, R.passedIdx + 1)); } },
-    start: start, clear: clear, onPosition: onPosition,
+    start: start, clear: clear, onPosition: onPosition, idleRoad: idleRoad,
     active: function () { return !!R; },
     coords: function () { return R ? R.coords : null; },
     // para outros módulos (autonomia, tempo, partilha): distância percorrida na rota e o que falta

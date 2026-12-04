@@ -69,7 +69,9 @@
         var runs = [], start = -1, lastHit = -1, refs = {};
         P.forEach(function (q, i) {
           var k = Math.floor(q[0] / size) + "_" + Math.floor(q[1] / size);
-          var h = kind === "toll" ? RC.bearingOf(P[Math.max(0, i - 1)], P[Math.min(P.length - 1, i + 1)]) : null;
+          // a estrada encontrada tem de ir no mesmo sentido da rota (uma estrada de terra que cruza ou
+          // passa ao lado não conta como "a rota vai por terra")
+          var h = RC.bearingOf(P[Math.max(0, i - 1)], P[Math.min(P.length - 1, i + 1)]);
           var hit = byKey[k] ? nearUnpaved(byKey[k], q, h) : null;
           if (hit) {
             if (start < 0 || i - lastHit > 3) { if (start >= 0) push(); start = i; refs = {}; }

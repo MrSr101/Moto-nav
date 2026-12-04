@@ -331,6 +331,11 @@
      Fora: mais lentas E mais caras do que outra opção (não fazem sentido). */
   function choose(pool) {
     if (!pool.length) return [];
+    // "Só alcatrão": havendo caminhos sem terra, os que têm terra nem entram
+    if (RC.surface.avoid()) {
+      var paved = pool.filter(function (c) { return (c.unpavedM || 0) < 50; });
+      if (paved.length) pool = paved;
+    }
     var byTime = pool.slice().sort(function (a, b) { return a.duration - b.duration; });
     var byCost = pool.slice().sort(function (a, b) { return cost(a) - cost(b); });
     var primary = byCost[0], list = [primary];
@@ -368,6 +373,8 @@
     var jobs = [osrmRoutes([origin, dest], "&alternatives=3"), valhallaRoutes([origin, dest], { alternates: 2, tolls: S.tollPref === "without" ? 0 : 0.5 })];
     // também o melhor caminho com portagens (para comparar o tempo que se poupa a pagar)
     jobs.push(valhallaRoutes([origin, dest], { tolls: 1, ferry: 1 }));
+    // "Só alcatrão": e um caminho que exclui de certeza as estradas de terra
+    if (RC.surface.avoid()) jobs.push(valhallaRoutes([origin, dest], { paved: true, alternates: 1 }));
     return collect(jobs).then(function (base) {
       if (!base.length) return [];
       // procura a sério um caminho grátis (sem as praças/pórticos onde os outros pagam)
@@ -435,7 +442,7 @@
         if (free.length) ok = free;
       }
       // "Só alcatrão": se houver caminhos sem terra, ficam só esses
-      var clean = ok.filter(function (c) { return c.unpavedM < 100; });
+      var clean = ok.filter(function (c) { return c.unpavedM < 50; });
       if (RC.surface.avoid() && !clean.length) ok.sort(function (a, b) { return a.unpavedM - b.unpavedM; }); // todos têm terra: menos terra primeiro
       else {
         if (RC.surface.avoid()) ok = clean;
@@ -459,7 +466,7 @@
       if (!all.length) return [];
       var ok = all;
       if (S.tollPref === "without") { var free = ok.filter(isFree); if (free.length) ok = free; }
-      if (RC.surface.avoid()) { var clean = ok.filter(function (c) { return c.unpavedM < 100; }); if (clean.length) ok = clean; }
+      if (RC.surface.avoid()) { var clean = ok.filter(function (c) { return c.unpavedM < 50; }); if (clean.length) ok = clean; }
       ok.sort(function (a, b) { return a.distance - b.distance; });
       return label(distinct(ok, 3), "shortest", ok[0].distance);
     });
@@ -512,7 +519,9 @@
       return Promise.all(pts.map(function (p) { return RC.surface.nearestDirt(p, r).then(function (q) { return q || p; }); }));
     }
     function one(dir, km, attempt) {
+      var mid0 = null;
       return circle(dir, km).then(function (mid) {
+        mid0 = mid;
         return safe(osrmRoutes([origin].concat(mid, [origin])));
       }).then(function (rs) {
         if (!rs.length) return null;
@@ -524,9 +533,20 @@
       }).then(function (c) {
         if (!c || c.unpaved) return c;
         return RC.surface.annotate([c]).then(function (l) { return l[0]; });
+      }).then(function (c) {
+        // "Rápida" e "Curvas" são só alcatrão: se esta volta tem terra, pede a mesma volta ao Valhalla
+        // a fugir à terra (exclude_unpaved) e fica com a que tiver menos
+        if (!c || dirt || c.unpavedM < 50 || !mid0 || c.paved) return c;
+        return collect([valhallaRoutes([origin].concat(mid0, [origin]), { paved: true })]).then(function (l) {
+          var v = l.filter(function (x) { return x.unpavedM < c.unpavedM && x.distance < c.distance * 1.6; })[0];
+          if (!v) return c;
+          v.paved = true;
+          return withDir(v, c.dir);
+        }, function () { return c; });
       });
     }
     function withDir(c, dir) { c.dir = dir; return c; }
+    function clean(c) { return c && c.unpavedM < 50; }
     function finish(res) {
       var list = res.filter(Boolean);
       if (S.tollPref === "without") {
@@ -535,24 +555,25 @@
       }
       if (dirt) list.sort(function (a, b) { return b.unpavedM - a.unpavedM; });
       else {
-        var clean = list.filter(function (c) { return c.unpavedM < 100; });
-        if (clean.length) list = clean.concat(list.filter(function (c) { return c.unpavedM >= 100; }).sort(function (a, b) { return a.unpavedM - b.unpavedM; }));
-        if (style === "curvy") list = list.slice(0, Math.max(3, clean.length)).sort(function (a, b) { return (a.unpavedM >= 100) - (b.unpavedM >= 100) || b.meta.curveScore - a.meta.curveScore; });
+        // só alcatrão: as voltas com terra ficam de fora; se TODAS tiverem, fica só a que tem menos
+        var ok = list.filter(clean);
+        list = ok.length ? ok : list.sort(function (a, b) { return a.unpavedM - b.unpavedM; }).slice(0, 1);
+        if (style === "curvy") list.sort(function (a, b) { return b.meta.curveScore - a.meta.curveScore; });
       }
-      var ok = distinct(list, 3);
-      ok.forEach(function (c) {
+      var out = distinct(list, 3);
+      out.forEach(function (c) {
         c.title = "Para " + dirName(c.dir);
         c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta) +
           (dirt ? (c.unpavedM >= 50 ? " · 🟫 " + RC.fmtDist(c.unpavedM) + " de terra" : " · sem terra por perto") : RC.surface.text(c.unpavedM));
       });
-      return ok;
+      return out;
     }
     var first = style === "fast" ? [0, 120, 240] : [0, 60, 120, 180, 240, 300];
     return Promise.all(first.map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (res) {
-      var clean = res.filter(function (c) { return c && c.unpavedM < 100; });
-      if (style !== "fast" || clean.length >= 3) return finish(res);
-      // alguns têm terra: experimenta mais três direções e fica com os que têm menos
-      return Promise.all([60, 180, 300].map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (more) { return finish(res.concat(more)); });
+      if (dirt || res.filter(clean).length >= 3) return finish(res);
+      // faltam voltas sem terra: experimenta mais direções (entre as que já foram)
+      var more = style === "fast" ? [60, 180, 300] : [30, 90, 150, 210, 270, 330];
+      return Promise.all(more.map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (r2) { return finish(res.concat(r2)); });
     });
   }
 
@@ -628,9 +649,20 @@
     return osrmRoutes(pts).then(function (rs) { return rs.length ? RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; }) : null; });
   };
   // recálculo em viagem: um só caminho, sem perguntas
-  RC.quickRoute = function (points) {
-    return osrmRoutes(points).then(function (rs) { return rs.length ? RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; }) : null; });
+  /* Recálculo em viagem. opts.free: a rota que escolheste não pagava nada, por isso o novo caminho também
+     não deve pagar (Valhalla sem portagens nem ferry); opts.paved: sem terra. A OSRM fica de reserva. */
+  RC.quickRoute = function (points, opts) {
+    opts = opts || {};
+    function viaOsrm() {
+      return osrmRoutes(points).then(function (rs) { return rs.length ? RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; }) : null; });
+    }
+    if (!opts.free && !opts.paved) return viaOsrm();
+    return valhallaRoutes(points, { tolls: opts.free ? 0 : 0.5, ferry: opts.free ? 0 : 0.5, paved: !!opts.paved }).then(function (rs) {
+      if (!rs.length) return viaOsrm();
+      return RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; });
+    }, viaOsrm);
   };
+  RC.isFreeRoute = isFree;
 
   function failed(msg) {
     RC.toast(msg || "Não foi possível calcular a rota.");
@@ -639,6 +671,29 @@
 
   /* ---------- Escolha entre opções (linhas coloridas no mapa + lista) ---------- */
   var COLORS = ["#47D9C4", "#A78BFA", "#F472B6", "#FBBF24"];
+  /* Nomes das estradas por cima das linhas (A1, IC8, N2…): uma etiqueta a meio de cada troço comprido de
+     uma estrada, para se perceber logo por onde vai cada opção. Sem número de estrada (cidade), o nome da
+     rua mais comprida. */
+  function roadLabels(c, color, maxN) {
+    var roads = c.roads || [], total = c.meta && c.meta.total || 0, segs = [];
+    if (!roads.length || !total) return [];
+    for (var i = 0; i < roads.length; i++) {
+      var r = roads[i], end = i + 1 < roads.length ? roads[i + 1].along : total, key = r.ref || "";
+      var last = segs[segs.length - 1];
+      if (last && last.key === key && key) { last.to = end; continue; }
+      segs.push({ key: key, name: r.name, from: r.along, to: end });
+    }
+    var withRef = segs.filter(function (x) { return x.key && x.to - x.from >= Math.min(3000, total * 0.15); });
+    var pickSegs = withRef.length ? withRef : segs.filter(function (x) { return x.name && x.to - x.from >= 300; });
+    pickSegs.sort(function (a, b) { return (b.to - b.from) - (a.to - a.from); });
+    return pickSegs.slice(0, maxN || 4).map(function (x) {
+      var at = pointAlong(c.coords, (x.from + x.to) / 2).p, txt = x.key || x.name;
+      var cls = /^A\d/.test(txt) ? "a" : /^I[PC]\d/.test(txt) ? "ic" : /^E?N\d|^R\d/.test(txt) ? "n" : "m";
+      return L.marker(at, { interactive: false, keyboard: false, icon: L.divIcon({ className: "", iconSize: null,
+        html: '<span class="road-label ' + cls + '"' + (color ? ' style="box-shadow:0 0 0 3px ' + color + '"' : "") + ">" + RC.escHtml(txt.length > 22 ? txt.slice(0, 21) + "…" : txt) + "</span>" }) });
+    });
+  }
+  RC.roadLabels = roadLabels;
   var previewLayers = [];
   RC.previewCount = function () { return previewLayers.length; };
   RC.clearPreview = function () { previewLayers.forEach(function (l) { RC.map.removeLayer(l); }); previewLayers = []; };
@@ -659,6 +714,9 @@
         bounds = bounds ? bounds.extend(pl.getBounds()) : L.latLngBounds(pl.getBounds().getSouthWest(), pl.getBounds().getNorthEast());
       })(k);
     }
+    list.forEach(function (c, idx) {
+      roadLabels(c, COLORS[idx], idx === 0 ? 4 : 3).forEach(function (m) { m.addTo(RC.map); previewLayers.push(m); });
+    });
     RC.fitTemporarily(bounds, { paddingTopLeft: [40, 90], paddingBottomRight: [40, Math.round(RC.map.getSize().y * 0.45)] });
     var el = RC.$("route-choices-list");
     el.innerHTML = "";

@@ -23,7 +23,7 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 | `js/lean.js` | inclinómetro: sen θ = v·ω/g (giroscópio projetado na gravidade aparente); reserva pelo rumo do GPS |
 | `js/weather.js` | Open-Meteo ao longo da rota (hora prevista de passagem), ícones no mapa, painel e resumo falado com o dia no destino |
 | `js/gmaps.js` | importar do Google Maps (links e "Partilhar → Rota Curva" via `share_target` no manifest): direções → rota, sítios → favoritos |
-| `js/turns.js` | indicações de direção a partir dos passos da OSRM (viragens, rotundas, saídas); ignora as que caem em troços cortados; `roads()` = estrada de cada troço (placa `#road-sign` "A1 · nome" a navegar) |
+| `js/turns.js` | indicações de direção a partir dos passos da OSRM (viragens, rotundas, saídas); ignora as que caem em troços cortados; `roads()` = estrada de cada troço: placa `#road-sign` em cima ao centro (a navegar pelos passos da rota; sem rota pelo Nominatim reverse, de 10 em 10 s e 100 m) e etiquetas `RC.roadLabels` (A1, IC8…) por cima das linhas das opções e da rota ativa |
 | `js/fuel.js` | autonomia do depósito (`settings.tankKm`): km feitos guardados até "Atestei" (também conta buracos de GPS; com a app fechada pergunta), acerto manual em Definições, avisa aos 60/30/15 km com a bomba mais próxima |
 | `js/trips.js` | grava voltas sozinho (IndexedDB `RC.db`), lista, GPX (exportar volta/rota, importar trilho/pontos) |
 | `js/curvymap.js` | camada "Estradas com curvas" (`data/curvy/`), desligada por omissão, liga no menu Viagem |
@@ -64,6 +64,13 @@ Linhas do mapa em SVG com `padding: 0.6` (não usar `preferCanvas`: as camadas a
 A rota ativa vai no pane `routePane` (z 350, entre o mapa e os marcadores), criado DENTRO do `rotatePane` do
 leaflet-rotate (fora dele a linha não acompanha o mapa e desaparece), com `mix-blend-mode` (screen no escuro,
 multiply no claro) e largura que acompanha o zoom: o David quer que pareça parte do mapa e não uma linha por cima.
+
+## Regras pedidas pelo David
+- "Só alcatrão": havendo caminho sem terra, as opções com terra nem aparecem (A→B e voltas Rápida/Curvas; as voltas
+  com terra pedem a mesma volta ao Valhalla com `exclude_unpaved`). O recálculo a meio respeita "sem portagens" e
+  "só alcatrão" (`RC.quickRoute(points, {free, paved})`).
+- A app nunca recarrega a meio de uma viagem (versão nova espera pelo fim da rota) e o `sw.js` pede sempre a versão
+  nova ao servidor (`cache: "no-cache"`).
 
 ## Ecrã
 O David não quer o ecrã cheio: funções novas vão para o menu ☰ Viagem (`trip-sheet`) ou para as Definições,

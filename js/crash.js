@@ -27,7 +27,9 @@
     // espera 15 s: se continuares a andar, foi um buraco na estrada
     setTimeout(function () {
       armed = false;
-      if ((RC.state.lastSpeedKmh || 0) < 5) start();
+      // parado, ou o GPS deixou de dar posições (telemóvel caído, sem sinal): a última velocidade já não vale
+      var stale = Date.now() - (RC.state.lastFixAt || 0) > 6000;
+      if (stale || (RC.state.lastSpeedKmh || 0) < 5) start();
     }, 15000);
   }
 

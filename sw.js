@@ -3,7 +3,7 @@
 // - as bibliotecas (Leaflet, letra) ficam guardadas para sempre (têm versão fixa);
 // - os quadrados do mapa que vês (ou que guardas no menu Viagem) ficam guardados e servem sem rede;
 // - a base de dados (data/) vem do cache primeiro e atualiza em fundo.
-const CACHE = "motonav-shell-v17";
+const CACHE = "motonav-shell-v18";
 const DATA = "motonav-data-v1";
 const LIBS = "motonav-libs-v1";
 const TILES = "motonav-tiles-v1";
@@ -97,8 +97,10 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
+  // "no-cache": pergunta sempre ao servidor se há versão nova (o GitHub Pages diz aos navegadores para guardar
+  // 10 min, e assim uma atualização da app podia demorar a chegar)
   e.respondWith(
-    fetch(req)
+    fetch(req, { cache: "no-cache" })
       .then((resp) => {
         if (resp.ok && !url.search) { const copy = resp.clone(); caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {}); }
         return resp;

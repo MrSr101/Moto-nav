@@ -24,7 +24,10 @@
 
     var dot = RC.$("gps-dot"); if (dot) dot.classList.add("ok");
     if (RC.nav.active()) RC.nav.onPosition(latlng);
-    else { var t = RC.$("status-text"); if (t) t.innerHTML = "<b>GPS ativo</b> · precisão ±" + Math.round(c.accuracy) + " m"; }
+    else {
+      var t = RC.$("status-text"); if (t) t.innerHTML = "<b>GPS ativo</b> · precisão ±" + Math.round(c.accuracy) + " m";
+      RC.nav.idleRoad(latlng, st.lastSpeedKmh || 0);
+    }
     RC.radars.check(latlng);
     RC.speedLimit.onPosition(latlng, st.lastSpeedKmh, st.lastGoodHeading);
     RC.fuel.onPosition(latlng, st.lastSpeedKmh, st.lastAccuracy);
@@ -87,9 +90,20 @@
   // service worker: procura versão nova e, quando existe, recarrega uma vez
   if ("serviceWorker" in navigator && location.protocol === "https:") {
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (reg) { reg.update(); }).catch(function () {});
+      var reg0 = null;
+      navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (reg) { reg0 = reg; reg.update(); }).catch(function () {});
+      // ao voltar à app (sem viagem a decorrer) procura outra vez versão nova
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible" && reg0 && !RC.nav.active()) reg0.update().catch(function () {});
+      });
+      // versão nova instalada: recarrega, mas NUNCA a meio de uma viagem (espera que a rota acabe)
       var reloaded = false;
-      navigator.serviceWorker.addEventListener("controllerchange", function () { if (!reloaded) { reloaded = true; location.reload(); } });
+      function reloadWhenFree() {
+        if (reloaded) return;
+        if (RC.nav.active()) { setTimeout(reloadWhenFree, 20000); return; }
+        reloaded = true; location.reload();
+      }
+      navigator.serviceWorker.addEventListener("controllerchange", reloadWhenFree);
     });
   }
 })(window.RC);

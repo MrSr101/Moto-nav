@@ -294,21 +294,27 @@ body.routing .plan-btn { bottom: 168px; }
 .route-pane { mix-blend-mode: screen; }
 :root[data-theme="light"] .route-pane { mix-blend-mode: multiply; }
 .menu-tile small { font-size: 12px; font-weight: 500; color: var(--muted); }
-/* estrada em que vais (só a navegar): placa pequena ao centro, por cima dos números de baixo */
-.road-sign { position: absolute; z-index: 19; left: 50%; bottom: calc(108px + env(safe-area-inset-bottom)); transform: translate(-50%, 8px); max-width: 52vw;
-  display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 12px; pointer-events: none; opacity: 0; transition: opacity .25s, transform .25s;
-  background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--line); box-shadow: 0 6px 18px var(--shadow); backdrop-filter: blur(10px); }
+/* estrada em que vais: placa em cima, ao centro, entre o inclinómetro e a meteorologia */
+.road-sign { position: absolute; z-index: 19; left: 50%; top: calc(var(--top-h, 76px) + 8px); transform: translate(-50%, -6px);
+  max-width: calc(100vw - 244px); min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border-radius: 12px;
+  pointer-events: none; opacity: 0; transition: opacity .25s, transform .25s;
+  background: color-mix(in srgb, var(--surface) 90%, transparent); border: 1px solid var(--line); box-shadow: 0 6px 18px var(--shadow); backdrop-filter: blur(10px); }
 .road-sign.show { opacity: 1; transform: translate(-50%, 0); }
-.road-sign b { flex: none; padding: 3px 8px; border-radius: 6px; font-size: 15px; font-weight: 800; letter-spacing: .3px; color: #fff; background: #44505A; border: 2px solid #fff; }
+.road-sign b { flex: none; padding: 3px 8px; border-radius: 6px; font-size: 16px; font-weight: 800; letter-spacing: .3px; color: #fff; background: #44505A; border: 2px solid #fff; }
 .road-sign b.a { background: #1D4FA3; }
 .road-sign b.n { background: #fff; color: #111; border-color: #111; }
-.road-sign span { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.road-sign span { font-size: 14px; font-weight: 700; color: var(--text); line-height: 1.15; min-width: 0; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .road-sign:not(:has(span)) { padding-right: 6px; }
-@media (orientation: landscape) { .road-sign { bottom: calc(20px + env(safe-area-inset-bottom)); } }
+@media (max-width: 360px) { .road-sign { max-width: calc(100vw - 200px); } .road-sign span { font-size: 12.5px; } }
+/* nomes das estradas por cima das linhas das rotas */
+.road-label { display: inline-block; transform: translate(-50%, -50%); white-space: nowrap; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 800;
+  color: #fff; background: #44505A; border: 1.5px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.4); pointer-events: none; }
+.road-label.a { background: #1D4FA3; }
+.road-label.n { background: #fff; color: #111; border-color: #111; }
+.road-label.m { background: var(--surface); color: var(--text); border-color: var(--line); font-weight: 700; }
 /* pegas maiores para arrastar os painéis (com luvas) */
 .sheet .sheet-handle { width: auto; height: 26px; margin: -6px -20px 6px -20px; background: none; position: relative; touch-action: none; cursor: grab; }
 .sheet .sheet-handle::before { content: ""; position: absolute; left: 50%; top: 10px; width: 44px; height: 5px; margin-left: -22px; border-radius: 3px; background: var(--line); }
 .sheet h3, .sheet .sheet-title-row { touch-action: none; }
 .drawer { touch-action: pan-y; }
-/* a navegar, os avisos curtos aparecem por cima da placa da estrada (não por cima dela) */
-body.routing .toast { bottom: calc(158px + env(safe-area-inset-bottom)); }
