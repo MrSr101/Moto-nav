@@ -1,0 +1,24 @@
+name: Verificar rotas reais
+
+# Abre a app (desta versão do repositório) num navegador sem ecrã e pede rotas aos servidores reais.
+# Mostra no registo as opções que aparecem ao David. Corre à mão ou quando este ficheiro/o script mudam.
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/verificar.yml", "tools/verificar_rotas.py"]
+  workflow_dispatch:
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Servir a app e verificar
+        run: |
+          python -m http.server 8000 >/dev/null 2>&1 &
+          sleep 2
+          python tools/verificar_rotas.py http://localhost:8000

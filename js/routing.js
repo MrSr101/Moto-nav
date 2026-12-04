@@ -158,7 +158,7 @@
       distance: raw.distance * ratio, duration: raw.duration * ratio,
       toll: estimateToll(raw), fixed: t.fixed, remaining: t.remaining,
       tollSure: raw.engine === "valhalla", // a Valhalla sabe de cada troço se tem portagem: vale mais do que a nossa comparação
-      turns: RC.turns.build(raw, coords, t.cuts)
+      turns: RC.turns.build(raw, coords, t.cuts), roads: RC.turns.roads(raw, coords, t.cuts)
     };
   }
   // junta os caminhos de vários pedidos e marca os troços de terra de cada um
@@ -167,8 +167,18 @@
       var out = [];
       lists.forEach(function (rs) { rs.forEach(function (r) { out.push(candidate(r)); }); });
       return RC.surface.annotate(out);
-    });
+    }).then(function (list) { debug("collect", list); return list; });
   }
+  // registo curto para a verificação com os servidores reais (tools/verificar_rotas.py)
+  function debug(what, list) {
+    var log = window.__rcDebug || (window.__rcDebug = []);
+    log.push({ w: what, c: list.map(function (c) {
+      return [c.raw && c.raw.engine || "osrm", Math.round(c.duration / 60) + "min", Math.round(c.distance / 1000) + "km",
+        c.toll ? "€" + c.toll.amount.toFixed(2) + "/" + c.toll.km.toFixed(1) + "km" : "-", c.ferry ? "ferry" : "", c.unpavedM ? Math.round(c.unpavedM) + "m terra" : ""].join(" ");
+    }) });
+    if (log.length > 60) log.splice(0, log.length - 60);
+  }
+  RC.routeDebug = debug;
   /* Portagens:
      - "Sem": só se não houver mesmo outro caminho (cada km pago pesa muito);
      - "Com": tenta não pagar; só escolhe a portagem se poupar mais de 5 min ou 10% do tempo. */
@@ -279,7 +289,9 @@
         return avoidDirt([origin, dest], base[0]);
       }).then(function (clean) {
         var pool = base.concat(clean).sort(function (a, b) { return cost(a) - cost(b); });
+        debug("pool", pool);
         var list = distinct(pool, 3);
+        debug("distinct", list); debug("sensible", sensible(list));
         if (list.length >= 3 || straight < 2) return label(sensible(list), "fast");
         // poucas alternativas: tenta caminhos pelos lados
         var off = clamp(straight * 0.12, 0.8, 10);
