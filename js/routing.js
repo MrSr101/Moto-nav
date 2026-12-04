@@ -271,7 +271,11 @@
         return round(n + 1, list);
       });
     }
-    var paidSeeds = seeds.filter(function (c) { return !isFree(c); }).sort(function (a, b) { return a.duration - b.duration; }).slice(0, 2);
+    // primeiro a que paga menos (muitas vezes só falta fugir a uma ou duas praças), depois a mais rápida
+    var paying = seeds.filter(function (c) { return !isFree(c); });
+    var cheapest = paying.slice().sort(function (a, b) { return paid(a) - paid(b); })[0];
+    var fastest = paying.slice().sort(function (a, b) { return a.duration - b.duration; })[0];
+    var paidSeeds = cheapest === fastest ? [cheapest] : [cheapest, fastest].filter(Boolean);
     if (!paidSeeds.length) return Promise.resolve([]);
     return round(0, paidSeeds).catch(function () { return found; });
   }
