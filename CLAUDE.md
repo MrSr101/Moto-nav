@@ -13,17 +13,17 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 | `js/voice.js` | `RC.speak(texto, {urgent})`, escolha da voz mais natural (pt-PT primeiro), `sayDist`/`sayDur` para falar números; `RC.stopSpeech` ao cancelar; ao sair da app só se cala se NÃO houver viagem |
 | `js/map.js` | mapa (rodar com dois dedos, bússola), estilos (`osmfr` por omissão; NUNCA usar tile.openstreetmap.org), seguir/rodar (bearing = 360 − rumo), marcador |
 | `js/curves.js` | `analyseCurves` (curvas e gravidade), `findSpikes`/`trimSpikes` (troços "ida e volta"), `curveSummary` |
-| `js/surface.js` | terra (`data/unpaved/`, troços ≥ 50 m, inclui caminhos `track` com acesso) e portagens (`data/toll/`, ≥ 250 m, mesmo sentido; só contam se a rota passar numa praça/pórtico de `data/toll/points.json` ou tiver ≥ 15 km — sistema aberto; a Valhalla sem portagem manda) de cada rota; `settings.surface` = "paved" evita terra; `nearestDirt` para off-road |
-| `js/routing.js` | OSRM (fila de 2 pedidos; a pública NÃO exclui nem marca portagens) + Valhalla FOSSGIS de mota (1 pedido/s: `use_tolls`, `use_trails`, `shortest`, `exclude_unpaved`), convertido para o formato OSRM (`vToOsrm`); modos fast / shortest / curvy_tight / curvy / offroad / loop; "Com portagens" só paga se poupar > 5 min ou 10%; escolha de rotas minimizável |
+| `js/surface.js` | terra (`data/unpaved/`, troços ≥ 50 m, inclui caminhos `track` com acesso) e portagens (`data/toll/`, ≥ 250 m, mesmo sentido; só contam se a rota passar numa praça/pórtico de `data/toll/points.json` ou tiver ≥ 15 km — sistema aberto; a Valhalla sem portagem manda) de cada rota; valor = km × preço da autoestrada (`rates`) + pontes do Tejo (valor fixo); `c.tollPoints` = praças por onde passa; `settings.surface` = "paved" evita terra; `nearestDirt` para off-road |
+| `js/routing.js` | OSRM (fila de 2 pedidos; a pública NÃO exclui nem marca portagens) + Valhalla FOSSGIS de mota (1 pedido/s: `use_tolls`, `use_trails`, `shortest`, `exclude_unpaved`), convertido para o formato OSRM (`vToOsrm`); modos fast / shortest / curvy_tight / curvy / offroad / loop; "Com portagens" só paga se poupar > 5 min ou 10%; ferry (Setúbal–Tróia, ~13 €) conta como pago (`ferryOf`, `use_ferry`); caminho grátis a sério com `findFree` (Valhalla `exclude_polygons` nas praças/pórticos onde os outros pagam, até 3 voltas); `choose()` dá a recomendada + a mais rápida (se poupar ≥ 5 min, com o preço) + outra que faça sentido; `window.__rcDebug` regista os candidatos; escolha de rotas minimizável |
 | `js/nav.js` | rota ativa: desenho, projeção, avisos por voz, recálculo (fast/shortest → destino; outros → volta a juntar-se à rota); chegada (fim da rota, perto do destino, ou parado 8 s perto) → resumo (`arrival-sheet`) e a rota termina 5 s depois; sair da app a meio → notificação "toca para voltar" (o `sw.js` foca a app) e, ao voltar, segue-te e diz a próxima indicação |
-| `js/radars.js` | radares de `data/radars.json` (reserva: Overpass); no mapa só os da rota, ou todos se `radarShow = "all"`; voz à distância `radarWarn` e a 100 m, só no teu sentido (`direction` do OSM ou, nos pares, o da direita); controlos de velocidade média (`s` no JSON) com média em tempo real |
+| `js/radars.js` | radares de `data/radars.json` (lista oficial da ANSR + Câmara de Lisboa; reserva: Overpass); no mapa só os da rota, ou todos se `radarShow = "all"`; voz à distância `radarWarn` e a 100 m, só no teu sentido (`direction` do OSM ou, nos pares, o da direita); controlos de velocidade média (`s` no JSON) com média em tempo real |
 | `js/speedlimit.js` | limite da estrada (`data/speed/`, sentido pelo rumo), sinal ao lado da velocidade e km/h a vermelho; SEM voz (o David não quer) |
 | `js/poi.js` | pesquisa: base local `data/poi/` por zonas de 0,25°, categorias, sinónimos, Photon + Nominatim; Overpass só de reserva |
 | `js/favorites.js` | favoritos |
 | `js/lean.js` | inclinómetro: sen θ = v·ω/g (giroscópio projetado na gravidade aparente); reserva pelo rumo do GPS |
 | `js/weather.js` | Open-Meteo ao longo da rota (hora prevista de passagem), ícones no mapa, painel e resumo falado com o dia no destino |
 | `js/gmaps.js` | importar do Google Maps (links e "Partilhar → Rota Curva" via `share_target` no manifest): direções → rota, sítios → favoritos |
-| `js/turns.js` | indicações de direção a partir dos passos da OSRM (viragens, rotundas, saídas); ignora as que caem em troços cortados |
+| `js/turns.js` | indicações de direção a partir dos passos da OSRM (viragens, rotundas, saídas); ignora as que caem em troços cortados; `roads()` = estrada de cada troço (placa `#road-sign` "A1 · nome" a navegar) |
 | `js/fuel.js` | autonomia do depósito (`settings.tankKm`): km feitos guardados até "Atestei" (também conta buracos de GPS; com a app fechada pergunta), acerto manual em Definições, avisa aos 60/30/15 km com a bomba mais próxima |
 | `js/trips.js` | grava voltas sozinho (IndexedDB `RC.db`), lista, GPX (exportar volta/rota, importar trilho/pontos) |
 | `js/curvymap.js` | camada "Estradas com curvas" (`data/curvy/`), desligada por omissão, liga no menu Viagem |
@@ -32,9 +32,20 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 | `js/backup.js` | favoritos por link (`#fav=`), cópia de segurança em ficheiro |
 | `js/live.js` | posição ao vivo via ntfy.sh (`#ver=<canal>` abre o modo de ver) |
 | `js/crash.js` | deteção de queda: impacto > 4 g a > 25 km/h + parado 15 s → pergunta 60 s → alerta ntfy |
-| `js/ui.js` | painéis (`RC.ui.open/close`), pesquisa, definições, botão voltar do Android (entrada extra no histórico) |
+| `js/ui.js` | painéis (`RC.ui.open/close`), pesquisa, definições, botão voltar do Android (entrada extra no histórico); `enableDrag`: painéis de baixo arrastam-se pela pega/título (fecha; a escolha de rotas minimiza), Definições deslizam para a direita |
 | `js/main.js` | arranque e GPS (`RC.onPosition`) |
 | `sw.js` | app: rede primeiro; `data/`: cache primeiro. Ao acrescentar um ficheiro JS, pô-lo na lista `SHELL` e subir a versão do cache |
+
+## Fontes oficiais (`tools/official.py`, usadas pelo gerador)
+- Portagens: mapa "Portagens" da Infraestruturas de Portugal (ArcGIS `pttolls`, camadas 4 tradicional e 0 eletrónica)
+  = onde se paga hoje. Os troços e praças do OSM só ficam se estiverem a < 120/150 m dessas linhas; a estrada (A1…)
+  vem da linha oficial. Preço por km (`RATE`) tirado das tarifas classe 1 de 2024 do relatório do IMT (+5%).
+- Radares: `radaresavista.pt/.../dataTest.json` (ANSR, SINCRO: coordenadas, estrada, sentido, VI/VM, limite).
+  Instantâneos postos em cima da faixa do sentido; velocidade média = troço do OSM se coincidir, senão anda pela
+  estrada os km oficiais. Ficam também os radares do OSM dentro de Lisboa (Câmara) e a Ponte Vasco da Gama.
+- `.github/workflows/fontes.yml` guarda cópias no ramo `fontes` (os artefactos não chegam ao contentor).
+- `.github/workflows/verificar.yml` + `tools/verificar_rotas.py`: abre a app no GitHub e pede rotas REAIS (Lisboa→Viseu,
+  Esposende, Setúbal→Tróia, Guarda…) e escreve as opções no registo. Usar para confirmar mudanças de rotas.
 
 ## Dados de Portugal
 `tools/build_data.py` + `.github/workflows/dados.yml` geram `data/` a partir do OpenStreetMap (Geofabrik) no dia 1 de
@@ -43,7 +54,8 @@ cada mês, ou quando o gerador muda, ou à mão no separador Actions. Formato de
 `{"w": [[lat0E5, lon0E5, dlat, dlon, ...]]}`. Estradas sinuosas em `data/curvy/<zona>.json`:
 `{"r": [[nível, lat0E5, lon0E5, dlat, dlon, ...]]}` (método "curvature": peso pelo raio, janela de 2 km).
 Limites em `data/speed/<zona>.json`: `{"w": [[limite_frente, limite_trás, lat0E5, lon0E5, dlat, dlon, ...]]}`.
-Portagens em `data/toll/<zona>.json` (mesmo formato da terra) e praças/pórticos em `data/toll/points.json` (`{"p": [[latE5, lonE5]]}`). Radares: `{"r": [[latE5, lonE5, limite, tipo 0/1 média, sentido° ou -1]], "s": [[início lat, lon, fim lat, lon, limite]]}`. Não editar `data/` à mão.
+Portagens em `data/toll/<zona>.json` (`{"w": [...], "r": [índice da estrada], "refs": ["A1", ...]}`) e praças/pórticos em
+`data/toll/points.json` (`{"p": [[latE5, lonE5, estrada, ponte]], "refs", "rates": {"A1": €/km}, "rate", "bridges": [[nome, €]]}`). Radares: `{"r": [[latE5, lonE5, limite, tipo 0/1 média, sentido° ou -1]], "s": [[início lat, lon, fim lat, lon, limite]]}`. Não editar `data/` à mão.
 Mapa sem rede: o mesmo workflow extrai Portugal do build diário do Protomaps (`go-pmtiles extract`, zoom ≤ 14,
 `tools/pt_region.geojson`), divide-o e faz force-push para o ramo órfão `mapa` (o histórico não cresce).
 
@@ -55,8 +67,8 @@ multiply no claro) e largura que acompanha o zoom: o David quer que pareça part
 
 ## Ecrã
 O David não quer o ecrã cheio: funções novas vão para o menu ☰ Viagem (`trip-sheet`) ou para as Definições,
-nunca botões novos a flutuar no mapa. O menu Viagem tem a lista de favoritos (tocar no nome = ir, ✎ = mudar o nome).
-"Mapa sem rede" e "Abrir GPX" estão nas Definições. Nas Definições não há textos de explicação (ocupam espaço).
+nunca botões novos a flutuar no mapa. Na lista de favoritos: tocar no nome = ir, ✎ = mudar o nome.
+Os favoritos são uma "pasta" no menu Viagem (`fav-sheet`, como as voltas gravadas). "Mapa sem rede" e "Abrir GPX" estão nas Definições. Nas Definições não há textos de explicação (ocupam espaço).
 
 ## Verificar os servidores reais
 O contentor do Claude não chega à OSRM/Valhalla. `.github/workflows/diagnostico.yml` consulta-os no GitHub

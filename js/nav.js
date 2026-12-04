@@ -82,12 +82,12 @@
     RC.clearPreview();
     R = {
       c: c, target: target, coords: c.coords, meta: c.meta, info: { distance: c.distance, duration: c.duration },
-      turns: c.turns || [], turnFar: {}, turnNear: {},
+      turns: c.turns || [], roads: c.roads || [], roadShown: null, turnFar: {}, turnNear: {},
       announced: {}, spikes: c.remaining || [], spikeWarned: {}, dirt: c.unpaved || [], dirtWarned: {}, passedIdx: 0, lastIdx: 0,
       arrived: false, offStrikes: 0, rerouting: false
     };
     draw(silent);
-    R.subDefault = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + RC.tollText(c.toll) + RC.surface.text(c.unpavedM || 0);
+    R.subDefault = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + RC.tollText(c.toll, c.ferry) + RC.surface.text(c.unpavedM || 0);
     setChip(target.label, R.subDefault);
     if (RC.radars) RC.radars.setRoute(c.coords);
     if (RC.state.lastLatLng) hud(project(RC.state.lastLatLng).along);
@@ -100,8 +100,10 @@
     if (c.unpavedM >= 50) msg += RC.surface.avoid() && !target.dirtWanted
       ? " Não deu para evitar " + RC.sayDist(c.unpavedM) + " de estrada de terra. Aviso-te antes."
       : " Tem " + RC.sayDist(c.unpavedM) + " de estrada de terra.";
-    if (c.toll && c.toll.km >= 0.3) msg += (RC.settings.tollPref === "with" ? "" : " Não deu para evitar todas as portagens.") +
-      " A portagem deve rondar os " + c.toll.amount.toFixed(2).replace(".", ",") + " euros.";
+    var hasToll = c.toll && c.toll.km >= 0.3 && c.toll.amount >= 0.05;
+    if ((hasToll || c.ferry) && RC.settings.tollPref === "without" && !c.chosenPaid) msg += " Não deu para evitar todas as portagens.";
+    if (hasToll) msg += " A portagem deve rondar os " + c.toll.amount.toFixed(2).replace(".", ",") + " euros.";
+    if (c.ferry) msg += " Inclui ferry, mais ou menos " + Math.round(c.ferry.amount) + " euros.";
     RC.speak(msg);
     askNotify();
     // meteorologia ao longo do caminho, dita a seguir ao resumo da rota
@@ -162,6 +164,7 @@
     if (!keepVoice) RC.stopSpeech(); // cancelaste: cala logo o que estava a dizer
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = []; passedLayer = null;
     R = null; ride = null;
+    var rs = RC.$("road-sign"); if (rs) rs.classList.remove("show");
     RC.clearPreview();
     if (RC.radars) RC.radars.setRoute(null);
     RC.weather.clear();
@@ -193,7 +196,22 @@
     return res;
   }
 
+  /* estrada em que vais agora (A1, IC19, N2…), numa placa pequena por cima do mapa */
+  function roadSign(alongNow) {
+    var el = RC.$("road-sign"); if (!el) return;
+    var cur = null;
+    for (var i = 0; i < R.roads.length && R.roads[i].along <= alongNow + 15; i++) if (R.roads[i].ref || R.roads[i].name) cur = R.roads[i];
+    var key = cur ? cur.ref + "|" + cur.name : "";
+    if (key === R.roadShown) return;
+    R.roadShown = key;
+    if (!cur) { el.classList.remove("show"); return; }
+    var ref = cur.ref, cls = /^A\d/.test(ref) ? "a" : /^I[PC]\d/.test(ref) ? "ic" : /^E?N\d|^R\d/.test(ref) ? "n" : "m";
+    el.innerHTML = (ref ? '<b class="' + cls + '">' + RC.escHtml(ref) + "</b>" : "") + (cur.name ? "<span>" + RC.escHtml(cur.name) + "</span>" : "");
+    el.classList.add("show");
+  }
+
   function hud(alongNow) {
+    roadSign(alongNow);
     var remain = Math.max(0, R.meta.total - alongNow);
     var remainDur = R.info.duration * (remain / Math.max(1, R.meta.total));
     RC.$("status-pod").innerHTML =
@@ -221,8 +239,10 @@
         var meta = RC.analyseCurves(coords, c.raw);
         var newLen = meta.total - restLen, oldTurns = mine.turns.filter(function (tn) { return tn.along > cum[k] + 5; })
           .map(function (tn) { return { along: tn.along - cum[k] + newLen, say: tn.say, icon: tn.icon, name: tn.name }; });
-        return RC.surface.annotate([{ coords: coords, meta: meta, distance: c.distance + restLen, duration: c.duration + restDur, toll: c.toll, fixed: 0, remaining: [],
-          turns: (c.turns || []).concat(oldTurns) }])
+        var oldRoads = (mine.roads || []).filter(function (r) { return r.along > cum[k] + 5; })
+          .map(function (r) { return { along: r.along - cum[k] + newLen, ref: r.ref, name: r.name }; });
+        return RC.surface.annotate([{ coords: coords, meta: meta, distance: c.distance + restLen, duration: c.duration + restDur, toll: c.toll, ferry: c.ferry, fixed: 0, remaining: [],
+          turns: (c.turns || []).concat(oldTurns), roads: (c.roads || []).concat(oldRoads), raw: c.raw }])
           .then(function (l) { return l[0]; });
       });
     }

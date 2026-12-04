@@ -23,7 +23,13 @@ from collections import defaultdict
 
 import osmium
 
+import official
+from official import SegGrid, dist_m, bearing, angle_diff, norm_ref
+
 TILE = 0.25
+RADAR_ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
+               "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
+RCELL = 0.01  # células de ~1 km à volta dos radares oficiais (para guardar só as estradas de lá)
 
 # Tipos que entram mesmo sem nome (são úteis só por existirem)
 ESSENTIAL = {
@@ -291,8 +297,10 @@ def classify(tags):
 
 
 class Collector(osmium.SimpleHandler):
-    def __init__(self):
+    def __init__(self, radar_cells=None):
         super().__init__()
+        self.radar_cells = radar_cells or set()
+        self.rroads = []    # estradas perto dos radares oficiais: {ref, oneway, ids, pts}
         self.pois = []      # (lat, lon, tipo, nome, marca)
         self.radars = []    # (lat, lon, limite)
         self.unpaved = []   # [(lat, lon), ...] por estrada
@@ -344,7 +352,7 @@ class Collector(osmium.SimpleHandler):
                 except osmium.InvalidLocationError:
                     pass
             if len(pts) >= 2:
-                self.tolls.append(simplify(pts, 5))
+                self.tolls.append((simplify(pts, 5), norm_ref(w.tags.get("ref"))))
         if is_unpaved(w.tags):
             pts = []
             for nd in w.nodes:
@@ -355,6 +363,22 @@ class Collector(osmium.SimpleHandler):
             if len(pts) >= 2:
                 self.unpaved.append(simplify(pts, 4))
         hw = w.tags.get("highway")
+        if hw in RADAR_ROADS and self.radar_cells:
+            ids, pts, near = [], [], False
+            for nd in w.nodes:
+                try:
+                    la, lo = nd.lat, nd.lon
+                except osmium.InvalidLocationError:
+                    continue
+                pts.append((la, lo)); ids.append(nd.ref)
+                if not near and (int(la // RCELL), int(lo // RCELL)) in self.radar_cells:
+                    near = True
+            if near and len(pts) >= 2:
+                ow = w.tags.get("oneway")
+                oneway = ow in ("yes", "true", "1", "-1") or (ow is None and hw in ("motorway", "motorway_link"))
+                if ow == "-1":
+                    pts.reverse(); ids.reverse()
+                self.rroads.append({"ref": norm_ref(w.tags.get("ref")), "oneway": oneway, "ids": ids, "pts": pts})
         if hw in SPEED_CLASSES:
             base = parse_speed(w.tags.get("maxspeed"))
             f = parse_speed(w.tags.get("maxspeed:forward")) or base
@@ -430,9 +454,176 @@ class Collector(osmium.SimpleHandler):
             self.add(tags, la / c, lo / c)
 
 
+LISBOA = (38.69, 38.80, -9.235, -9.085)          # cidade de Lisboa: radares da Câmara (não estão na lista da ANSR)
+PONTE_VG = (38.69, 38.82, -9.10, -8.95)            # Ponte Vasco da Gama: velocidade média da GNR
+
+
+def _inside(box, la, lo):
+    return box[0] < la < box[1] and box[2] < lo < box[3]
+
+
+def build_radars(h, ansr, osm_sections):
+    """Radares para a app. Com a lista oficial da ANSR: os oficiais (postos em cima da estrada certa e da
+    faixa do sentido controlado) + os da Câmara de Lisboa (do OpenStreetMap). Os outros radares do OSM
+    (antigos, móveis, duplicados) ficam de fora. Sem a lista oficial: tudo do OpenStreetMap, como antes."""
+    osm = sorted({(round(la * 1e5), round(lo * 1e5), ms, kind, dr) for la, lo, ms, kind, dr in h.radars})
+    if not ansr:
+        return osm, osm_sections
+
+    roads = h.rroads
+    grid = SegGrid(120)
+    for wi, r in enumerate(roads):
+        for si, (a, b) in enumerate(zip(r["pts"], r["pts"][1:])):
+            grid.add_line([a, b], (wi, si))
+    by_node = defaultdict(list)
+    for wi, r in enumerate(roads):
+        for k, nid in enumerate(r["ids"]):
+            by_node[nid].append((wi, k))
+
+    def snap(o, max_m=90):
+        """ponto na estrada (e na faixa do sentido): (ponto, rumo do sentido ou None, wi, si)"""
+        cands = grid.all_near((o["lat"], o["lon"]), max_m)
+        best, bscore = None, 1e18
+        for d, (wi, si), q, a, b in cands:
+            r = roads[wi]
+            brg = bearing(a, b)
+            score = d + (0 if not o["ref"] or r["ref"] == o["ref"] else 60)
+            travel = brg
+            if o["dir"] >= 0:
+                if r["oneway"]:
+                    if angle_diff(brg, o["dir"]) > 95:
+                        score += 400   # faixa do outro sentido
+                else:
+                    travel = brg if angle_diff(brg, o["dir"]) <= 90 else (brg + 180) % 360
+            if score < bscore:
+                bscore, best = score, (q, travel if o["dir"] >= 0 else None, wi, si, brg)
+        return best
+
+    def walk(wi, si, q, forward, length):
+        """anda 'length' metros pela estrada a partir de q (no sentido do desenho se forward); devolve o ponto final"""
+        cur, left, fwd, seen = q, length, forward, {wi}
+        start = si + 1 if fwd else si
+        while True:
+            r = roads[wi]
+            pts = r["pts"]
+            order = range(start, len(pts)) if fwd else range(start, -1, -1)
+            last = None
+            for j in order:
+                nxt = pts[j]
+                d = dist_m(cur, nxt)
+                if d >= left:
+                    t = left / d if d else 0
+                    return (cur[0] + (nxt[0] - cur[0]) * t, cur[1] + (nxt[1] - cur[1]) * t)
+                left -= d
+                cur, last = nxt, j
+            if last is None:
+                return cur
+            # fim desta via: continua pela que sai do mesmo nó (de preferência a mesma estrada, a direito)
+            before = pts[last - 1] if fwd and last > 0 else pts[last + 1] if not fwd and last + 1 < len(pts) else None
+            prev_brg = bearing(before, cur) if before else None
+            node = r["ids"][last]
+            opts = []
+            for wj, k in by_node.get(node, ()):
+                if wj in seen:
+                    continue
+                rj = roads[wj]
+                for f2 in (True, False):
+                    if f2 and k >= len(rj["pts"]) - 1:
+                        continue
+                    if not f2 and (k == 0 or rj["oneway"]):
+                        continue
+                    nb = bearing(rj["pts"][k], rj["pts"][k + 1] if f2 else rj["pts"][k - 1])
+                    pen = (angle_diff(prev_brg, nb) if prev_brg is not None else 0) + (0 if rj["ref"] == r["ref"] else 45)
+                    opts.append((pen, wj, k, f2))
+            if not opts:
+                return cur
+            pen, wj, k, f2 = min(opts)
+            if pen > 120:
+                return cur
+            seen.add(wj)
+            wi, fwd = wj, f2
+            start = k + 1 if f2 else k - 1
+
+    radars, sections, used_osm = [], [], set()
+    for o in ansr:
+        sp = snap(o)
+        if o["kind"] == 0:
+            if sp:
+                q, travel = sp[0], sp[1]
+                radars.append((round(q[0] * 1e5), round(q[1] * 1e5), o["ms"], 0, round(travel) % 360 if travel is not None else -1))
+            else:
+                radars.append((round(o["lat"] * 1e5), round(o["lon"] * 1e5), o["ms"], 0, o["dir"]))
+            continue
+        # velocidade média: primeiro o troço do OSM (se coincidir), senão anda pela estrada o comprimento oficial
+        c = (o["lat"], o["lon"])
+        match = None
+        for i, x in enumerate(osm_sections):
+            a, b = (x[0] / 1e5, x[1] / 1e5), (x[2] / 1e5, x[3] / 1e5)
+            L = dist_m(a, b)
+            if min(dist_m(c, a), dist_m(c, b)) < 1200 and (not o["len"] or 0.5 < L / o["len"] < 1.6):
+                match = (i, a, b)
+                break
+        if match:
+            used_osm.add(match[0])
+            a, b = match[1], match[2]
+        elif sp and o["len"]:
+            q, travel, wi, si, brg = sp
+            fwd = True if travel is None else angle_diff(brg, travel) <= 90
+            a, b = q, walk(wi, si, q, fwd, o["len"])
+            if travel is None:
+                # nos dois sentidos e sem saber para que lado fica o fim: escolhe o lado com um radar do OSM perto
+                other = walk(wi, si, q, not fwd, o["len"]) if not roads[wi]["oneway"] else None
+                if other:
+                    near_b = min((dist_m(b, (r[0] / 1e5, r[1] / 1e5)) for r in osm), default=1e9)
+                    near_o = min((dist_m(other, (r[0] / 1e5, r[1] / 1e5)) for r in osm), default=1e9)
+                    if near_o < near_b:
+                        b = other
+        else:
+            continue
+        if o["dir"] >= 0 and angle_diff(bearing(a, b), o["dir"]) > 90:
+            a, b = b, a
+        pair = [(a, b)] if o["dir"] >= 0 else [(a, b), (b, a)]
+        for a2, b2 in pair:
+            sections.append([round(a2[0] * 1e5), round(a2[1] * 1e5), round(b2[0] * 1e5), round(b2[1] * 1e5), o["ms"]])
+
+    # Câmara de Lisboa (não estão na lista da ANSR): os do OpenStreetMap dentro da cidade
+    off_pts = [(o["lat"], o["lon"]) for o in ansr]
+    lis = 0
+    for r in osm:
+        p = (r[0] / 1e5, r[1] / 1e5)
+        if _inside(LISBOA, *p) and min(dist_m(p, q) for q in off_pts) > 300:
+            radars.append(r); lis += 1
+    vg = 0
+    for i, x in enumerate(osm_sections):
+        if i not in used_osm and _inside(PONTE_VG, x[0] / 1e5, x[1] / 1e5):
+            sections.append(x); vg += 1
+    print(f"radares: {sum(1 for o in ansr if o['kind'] == 0)} oficiais (ANSR) + {lis} da Câmara de Lisboa; "
+          f"{len(osm) - lis} do OSM fora; controlos de velocidade média: {len(sections)} ({vg} da Ponte Vasco da Gama)")
+    return sorted(set(radars)), sections
+
+
 def main(src, out):
     t0 = time.time()
-    h = Collector()
+    try:
+        paid = official.ip_paid_tolls()
+        print(f"portagens oficiais (IP): {len(paid)} linhas")
+    except Exception as e:  # noqa: BLE001
+        paid = None
+        print(f"AVISO: sem as portagens oficiais da IP ({e}); fica só o OpenStreetMap")
+    try:
+        ansr = official.ansr_radars()
+        print(f"radares oficiais (ANSR): {len(ansr)}")
+    except Exception as e:  # noqa: BLE001
+        ansr = None
+        print(f"AVISO: sem a lista oficial de radares ({e}); fica só o OpenStreetMap")
+    cells = set()
+    for r in ansr or []:
+        rad = 1 + int((r["len"] + 1500) / 1100) if r["kind"] == 1 else 1
+        cy, cx = int(r["lat"] // RCELL), int(r["lon"] // RCELL)
+        for dy in range(-rad, rad + 1):
+            for dx in range(-rad, rad + 1):
+                cells.add((cy + dy, cx + dx))
+    h = Collector(cells)
     h.apply_file(src, locations=True)
     print(f"lidos: {len(h.pois)} locais, {len(h.radars)} radares em {time.time() - t0:.0f}s")
 
@@ -568,31 +759,62 @@ def main(src, out):
     if os.path.isdir(tl_dir):
         shutil.rmtree(tl_dir)
     os.makedirs(tl_dir)
+    # só as estradas onde HOJE se paga (lista oficial da IP); a estrada de cada troço vem da linha oficial
+    tolls, tollpts, dropped = h.tolls, [(la, lo, "") for la, lo in h.tollpts], 0
+    if paid:
+        pg = SegGrid(250)
+        for ref, pts in paid:
+            pg.add_line(pts, ref)
+        tolls = []
+        for pts, ref in h.tolls:
+            hits = [pg.near(p, 120) for p in pts[:: max(1, len(pts) // 12)]]
+            ok = [x for x in hits if x]
+            if len(ok) >= max(1, len(hits) // 2):
+                refs = [x[1] for x in ok]
+                tolls.append((pts, max(set(refs), key=refs.count)))
+            else:
+                dropped += 1
+        tollpts = []
+        for la, lo in h.tollpts:
+            x = pg.near((la, lo), 150)
+            if x:
+                tollpts.append((la, lo, x[1]))
+        print(f"portagens: {dropped} troços do OSM tirados (já não se paga ou não é autoestrada com portagem)")
+    refs = sorted({r for _, r in tolls} | {r for _, _, r in tollpts})
+    ridx = {r: i for i, r in enumerate(refs)}
     tl_tiles = defaultdict(list)
     tl_km = 0.0
-    for pts in h.tolls:
+    for pts, ref in tolls:
         enc = [round(pts[0][0] * 1e5), round(pts[0][1] * 1e5)]
         for a, b in zip(pts, pts[1:]):
             enc.append(round(b[0] * 1e5) - round(a[0] * 1e5))
             enc.append(round(b[1] * 1e5) - round(a[1] * 1e5))
             tl_km += ((b[0] - a[0]) ** 2 + ((b[1] - a[1]) * 0.78) ** 2) ** 0.5 * 111.32
         for key in {(int(la // TILE), int(lo // TILE)) for la, lo in pts}:
-            tl_tiles[key].append(enc)
+            tl_tiles[key].append((enc, ridx[ref]))
     tl_index = {}
     for (ty, tx), ways in tl_tiles.items():
         name = f"{ty}_{tx}"
         with open(os.path.join(tl_dir, name + ".json"), "w", encoding="utf-8") as f:
-            json.dump({"w": ways}, f, separators=(",", ":"))
+            json.dump({"w": [w for w, _ in ways], "r": [r for _, r in ways], "refs": refs}, f, separators=(",", ":"))
         tl_index[name] = len(ways)
-    print(f"portagens: {len(h.tolls)} troços ({tl_km:.0f} km de faixa) em {len(tl_index)} zonas")
+    print(f"portagens: {len(tolls)} troços ({tl_km:.0f} km de faixa) em {len(tl_index)} zonas")
     # onde se paga mesmo: num sistema aberto (A9 CREL, A16...) há troços com portagem entre dois nós sem praça
-    # nenhuma pelo meio; a app só conta a portagem se a rota passar por uma praça ou pórtico
-    tpts = sorted({(round(lat * 1e5), round(lon * 1e5)) for lat, lon in h.tollpts})
+    # nenhuma pelo meio; a app só conta a portagem se a rota passar por uma praça ou pórtico.
+    # [latE5, lonE5, estrada, ponte] — ponte: índice em "bridges" (valor fixo) ou -1
+    rows = set()
+    for la, lo, ref in tollpts:
+        br = next((i for i, (c, _, _) in enumerate(official.BRIDGES) if dist_m((la, lo), c) < 400), -1)
+        rows.add((round(la * 1e5), round(lo * 1e5), ridx.get(ref, -1), br))
+    tpts = sorted(rows)
+    rates = {r: round(official.RATE[r] * 1.05, 4) for r in refs if r in official.RATE}
     with open(os.path.join(tl_dir, "points.json"), "w", encoding="utf-8") as f:
-        json.dump({"p": [list(p) for p in tpts]}, f, separators=(",", ":"))
+        json.dump({"p": [list(p) for p in tpts], "refs": refs, "rates": rates, "rate": 0.092,
+                   "bridges": [[n, v] for _, n, v in official.BRIDGES], "official": bool(paid)}, f, separators=(",", ":"))
     print(f"praças e pórticos de portagem: {len(tpts)}")
 
-    radars = sorted({(round(lat * 1e5), round(lon * 1e5), ms, kind, dr) for lat, lon, ms, kind, dr in h.radars})
+    radars, sections = build_radars(h, ansr, sections)
+
     with open(os.path.join(out, "radars.json"), "w", encoding="utf-8") as f:
         json.dump({"r": [list(r) for r in radars], "s": sections}, f, separators=(",", ":"))
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:

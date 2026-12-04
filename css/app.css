@@ -290,4 +290,19 @@ body.routing .plan-btn { bottom: 168px; }
 .route-pane { mix-blend-mode: screen; }
 :root[data-theme="light"] .route-pane { mix-blend-mode: multiply; }
 .menu-tile small { font-size: 12px; font-weight: 500; color: var(--muted); }
-#trip-sheet #fav-list { max-height: 34vh; overflow-y: auto; }
+/* estrada em que vais (só a navegar): placa pequena ao centro, por cima dos números de baixo */
+.road-sign { position: absolute; z-index: 19; left: 50%; bottom: calc(108px + env(safe-area-inset-bottom)); transform: translate(-50%, 8px); max-width: 52vw;
+  display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 12px; pointer-events: none; opacity: 0; transition: opacity .25s, transform .25s;
+  background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--line); box-shadow: 0 6px 18px var(--shadow); backdrop-filter: blur(10px); }
+.road-sign.show { opacity: 1; transform: translate(-50%, 0); }
+.road-sign b { flex: none; padding: 3px 8px; border-radius: 6px; font-size: 15px; font-weight: 800; letter-spacing: .3px; color: #fff; background: #44505A; border: 2px solid #fff; }
+.road-sign b.a { background: #1D4FA3; }
+.road-sign b.n { background: #fff; color: #111; border-color: #111; }
+.road-sign span { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.road-sign:not(:has(span)) { padding-right: 6px; }
+@media (orientation: landscape) { .road-sign { bottom: calc(20px + env(safe-area-inset-bottom)); } }
+/* pegas maiores para arrastar os painéis (com luvas) */
+.sheet .sheet-handle { width: auto; height: 26px; margin: -6px -20px 6px -20px; background: none; position: relative; touch-action: none; cursor: grab; }
+.sheet .sheet-handle::before { content: ""; position: absolute; left: 50%; top: 10px; width: 44px; height: 5px; margin-left: -22px; border-radius: 3px; background: var(--line); }
+.sheet h3, .sheet .sheet-title-row { touch-action: none; }
+.drawer { touch-action: pan-y; }

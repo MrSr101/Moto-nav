@@ -5,7 +5,7 @@ name: Atualizar dados de Portugal
 on:
   push:
     branches: [main]
-    paths: ["tools/build_data.py", "tools/pt_region.geojson", ".github/workflows/dados.yml"]
+    paths: ["tools/build_data.py", "tools/official.py", "tools/pt_region.geojson", ".github/workflows/dados.yml"]
   schedule:
     - cron: "23 3 1 * *"
   workflow_dispatch:

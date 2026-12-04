@@ -14,6 +14,7 @@
     "weather-sheet": "weather-sheet-scrim",
     "trip-sheet": "trip-sheet-scrim",
     "trips-sheet": "trips-sheet-scrim",
+    "fav-sheet": "fav-sheet-scrim",
     "arrival-sheet": "arrival-sheet-scrim"
   };
   function isOpen(id) { return $(id).classList.contains("open"); }
@@ -190,6 +191,7 @@
     });
     $("btn-open-loop").addEventListener("click", function () { openPanel("loop-sheet"); });
     $("btn-trips").addEventListener("click", function () { openPanel("trips-sheet"); RC.trips.renderList(); });
+    $("btn-favs").addEventListener("click", function () { openPanel("fav-sheet"); });
     $("btn-offline").addEventListener("click", function () { RC.offmap.menu(); });
     $("btn-curvy").addEventListener("click", function () { RC.curvyMap.toggle(); });
     $("btn-live").addEventListener("click", function () { RC.live.toggle(); });
@@ -214,6 +216,7 @@
     $("choices-handle").addEventListener("click", function () { toggleChoices(); });
     $("choices-title").addEventListener("click", function () { toggleChoices(false); });
     $("btn-choices-cancel").addEventListener("click", function () { closePanel("route-choices-sheet"); });
+    enableDrag(toggleChoices);
     RC.map.on("click", function (e) {
       if (isOpen("route-choices-sheet")) { toggleChoices(); return; }
       if (openPanels().length) { closeAll(); return; }
@@ -272,6 +275,65 @@
     history.replaceState({ rc: 0 }, "");
     armBackGuard();
     window.addEventListener("popstate", onBack);
+  }
+
+  /* ---------- Arrastar painéis ----------
+     Painéis de baixo: arrastar pela pega (ou pelo título) para baixo fecha; a escolha de rotas
+     desce até ficar só o título e sobe outra vez. Definições: arrastar para a direita fecha. */
+  function enableDrag(toggleChoices) {
+    var suppressClick = false;
+    document.addEventListener("click", function (e) { if (suppressClick) { suppressClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
+    function track(el, axis, onEnd, canStart) {
+      var st = null;
+      el.addEventListener("pointerdown", function (e) {
+        if (e.button > 0 || !canStart(e)) return;
+        st = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId, moved: false, base: 0 };
+        st.base = axis === "y" && el.classList.contains("mini") ? el.offsetHeight - 92 : 0;
+      });
+      el.addEventListener("pointermove", function (e) {
+        if (!st || e.pointerId !== st.id) return;
+        var dx = e.clientX - st.x, dy = e.clientY - st.y, d = axis === "y" ? dy : dx;
+        if (!st.moved) {
+          var main = Math.abs(d), other = Math.abs(axis === "y" ? dx : dy);
+          if (main < 8) return;
+          if (other > main) { st = null; return; } // gesto na outra direção (deslizar a lista, por exemplo)
+          if (axis === "x" && d < 0) { st = null; return; }
+          st.moved = true;
+          try { el.setPointerCapture(e.pointerId); } catch (err) {}
+          el.style.transition = "none";
+        }
+        var off = Math.max(0, st.base + d);
+        el.style.transform = axis === "y" ? "translateY(" + off + "px)" : "translateX(" + off + "px)";
+        st.off = off; st.d = d;
+      });
+      function end(e) {
+        if (!st || e.pointerId !== st.id) return;
+        var s0 = st; st = null;
+        if (!s0.moved) return;
+        suppressClick = true; setTimeout(function () { suppressClick = false; }, 350);
+        el.style.transition = ""; el.style.transform = "";
+        var v = s0.d / Math.max(1, Date.now() - s0.t); // px/ms
+        onEnd(s0.off, v);
+      }
+      el.addEventListener("pointerup", end);
+      el.addEventListener("pointercancel", end);
+    }
+    var header = function (e) { return !e.target.closest("button, input, select, a") && !!e.target.closest(".sheet-handle, h3, .sheet-title-row"); };
+    Object.keys(PANELS).forEach(function (id) {
+      var el = $(id);
+      if (!el || !el.classList.contains("sheet")) return;
+      track(el, "y", function (off, v) {
+        var h = el.offsetHeight;
+        // um gesto rápido conta, mas só se o dedo andou pelo menos 40 px (um toque tremido não fecha nada)
+        var fling = Math.abs(off - (el.classList.contains("mini") ? h - 92 : 0)) > 40;
+        if (id === "route-choices-sheet") toggleChoices((fling && v > 0.4) || (!(fling && v < -0.4) && off > h * 0.35));
+        else if (off > Math.min(140, h * 0.3) || (fling && v > 0.5)) closePanel(id);
+      }, header);
+    });
+    var drawer = $("drawer");
+    track(drawer, "x", function (off, v) {
+      if (off > drawer.offsetWidth * 0.3 || (off > 40 && v > 0.5)) closePanel("drawer");
+    }, function (e) { return !e.target.closest("input, select, textarea, .seg, .swatches"); });
   }
 
   RC.ui = {

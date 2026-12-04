@@ -33,7 +33,8 @@
     });
   }
   function renderList() {
-    var el = RC.$("fav-list");
+    var el = RC.$("fav-list"), cnt = RC.$("fav-count");
+    if (cnt) cnt.textContent = favorites.length ? favorites.length + (favorites.length === 1 ? " sítio" : " sítios") : "";
     if (!favorites.length) { el.innerHTML = '<div class="fav-list-empty">Ainda sem favoritos. Escolhe um local e toca em "☆ Favorito".</div>'; return; }
     el.innerHTML = "";
     favorites.forEach(function (f) {

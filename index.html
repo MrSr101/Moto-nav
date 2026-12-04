@@ -57,6 +57,7 @@
   </svg>
 </div>
 <button class="chip wx-chip" id="wx-chip" aria-label="Meteorologia da rota"></button>
+<div class="road-sign" id="road-sign" aria-live="polite"></div>
 
 <div class="lean-perm chip" id="lean-perm">
   Ativar sensor de inclinação do telemóvel?
@@ -166,9 +167,16 @@
     <button class="menu-tile" id="btn-curvy"><span>〰️</span>Estradas com curvas</button>
     <button class="menu-tile" id="btn-live"><span>📡</span>Partilhar posição</button>
     <button class="menu-tile" id="btn-refuel"><span>⛽</span>Atestei<small id="fuel-status"></small></button>
+    <button class="menu-tile" id="btn-favs"><span>⭐</span>Favoritos<small id="fav-count"></small></button>
     <button class="menu-tile" id="btn-gpx-export"><span>⤓</span>Rota em GPX</button>
   </div>
-  <label class="field-label mt">★ Favoritos</label>
+</div>
+
+<!-- Favoritos (abre a partir do menu Viagem, como as voltas gravadas) -->
+<div class="sheet-scrim" id="fav-sheet-scrim"></div>
+<div class="sheet" id="fav-sheet">
+  <div class="sheet-handle"></div>
+  <h3>Favoritos</h3>
   <div id="fav-list"></div>
 </div>
 

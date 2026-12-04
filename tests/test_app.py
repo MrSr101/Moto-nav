@@ -74,6 +74,7 @@ R_FREE_NEAR = route(STRAIGHT, shift_x=7600, speed=9.0)    # 2 min mais lenta: co
 R_FREE_SLOW = route(STRAIGHT, shift_x=7600, speed=4.0)    # muito mais lenta: aí vale a pena pagar
 R_SILLY = route(BASE, shift_x=500, speed=9.0, toll_km=3)  # mais lenta, mais longa e com portagem: não faz sentido
 R_LONGER = route(Path().wiggle(3000, 60, 400), shift_x=8000, speed=14.0)  # mais rápida mas com mais km
+R_FERRY = None  # definido depois de with_step
 
 state = {"mode": "base", "osrm": [], "overpass": 0}
 def osrm_body(url):
@@ -93,6 +94,13 @@ def osrm_body(url):
         return [R_TOLLD, R_FREE_NEAR]
     if state["mode"] == "tollrule2":
         return [R_TOLLD, R_FREE_SLOW]
+    if state["mode"] == "freesearch":
+        return [R_TOLLD]
+    if state["mode"] == "ferry":
+        return [with_step(R_TOLLD, mode="ferry", name="Ferry"), R_FREE_NEAR]
+    if state["mode"] == "roadref":
+        r = json.loads(json.dumps(R1)); r["legs"][0]["steps"][0].update({"ref": "A 1", "name": "Autoestrada do Norte"})
+        return [r]
     if state["mode"] == "offroad":
         return [R_PAVED] if n_pts == 2 else [R_DIRT]
     if state["mode"] == "tight":
@@ -125,7 +133,12 @@ _ea = [round(_a[0] * 1e5), round(_a[1] * 1e5)]; _eb = [round(_b[0] * 1e5), round
 UNPAVED_TILE = {"w": [[_ea[0], _ea[1], _eb[0] - _ea[0], _eb[1] - _ea[1]]]}
 INDEX = {"tile": 0.25, "built": "2026-12-01", "total": 5, "radars": 2, "tiles": {TILE_KEY: 5}, "unpaved": {TILE_KEY: 1}, "curvy": {TILE_KEY: 1}, "speed": {TILE_KEY: 1}, "toll": {TILE_KEY: 1}}
 _t0, _t1 = ll(7000, -10), ll(7000, 3010)
-TOLL_TILE = {"w": [[round(_t0[0] * 1e5), round(_t0[1] * 1e5), round(_t1[0] * 1e5) - round(_t0[0] * 1e5), round(_t1[1] * 1e5) - round(_t0[1] * 1e5)]]}
+TOLL_TILE = {"w": [[round(_t0[0] * 1e5), round(_t0[1] * 1e5), round(_t1[0] * 1e5) - round(_t0[0] * 1e5), round(_t1[1] * 1e5) - round(_t0[1] * 1e5)]], "r": [0], "refs": ["A1"]}
+# caminho com ferry (passo de barco a meio) e caminho com a estrada indicada (A1)
+def with_step(r, **extra):
+    r = json.loads(json.dumps(r)); n = len(r["legs"][0]["steps"])
+    r["legs"][0]["steps"].insert(1, dict({"distance": 800, "maneuver": {"type": "notification", "location": r["geometry"]["coordinates"][len(r["geometry"]["coordinates"]) // 2]}, "intersections": [{"classes": []}]}, **extra))
+    return r
 _c0 = ll(1000, -1000); _cpts = [ll(1000 + 30 * math.sin(i / 3.0), -1000 + i * 20) for i in range(60)]
 _enc = [3, round(_cpts[0][0] * 1e5), round(_cpts[0][1] * 1e5)]
 for _a, _b in zip(_cpts, _cpts[1:]):
@@ -176,6 +189,11 @@ def handle(rt):
         state.setdefault("valhalla", []).append(q)
         if state["mode"] == "shortest":
             return js({"trip": valhalla_trip(STRAIGHT, shift_x=8000, speed=8.0)})
+        if state["mode"] == "freesearch":
+            # só encontra o caminho grátis quando lhe dizem para evitar a praça de portagem
+            if q.get("exclude_polygons"):
+                return js({"trip": valhalla_trip(STRAIGHT, shift_x=7600, speed=9.0)})
+            return js({"trip": valhalla_trip(STRAIGHT, shift_x=7000, speed=14.0, toll=True)})
         return rt.fulfill(status=400, content_type="application/json", body=json.dumps({"error": "sem dados (teste)", "error_code": 442}))
     if "router.project-osrm.org" in url:
         state["osrm"].append(url)
@@ -235,7 +253,7 @@ def handle(rt):
         if name == "data/speed/%s.json" % TILE_KEY: return js(SPEED_TILE)
         if name == "data/map.json": return js(MAP_JSON)
         if name == "data/toll/%s.json" % TILE_KEY: return js(TOLL_TILE)
-        if name == "data/toll/points.json": return js({"p": state.get("tollpts", [])})
+        if name == "data/toll/points.json": return js({"p": state.get("tollpts", []), "refs": ["A1"], "rates": {"A1": 0.1}, "rate": 0.09, "bridges": [["Ponte 25 de Abril", 2.2]]})
         if name == "data/poi/%s.json" % TILE_KEY: return js(TILE)
         path = os.path.join(ROOT, name)
         if os.path.isfile(path):
@@ -566,7 +584,11 @@ with sync_playwright() as pw:
     # ---------- favoritos: mudar o nome; mapa só com um mundo ----------
     page.evaluate("RC.favorites.add('Sitio X', %s)" % json.dumps(ll(100, 100)))
     page.click("#btn-plan-trip"); page.wait_for_timeout(300)
-    check("favoritos estão no menu Viagem", page.locator("#trip-sheet .fav-list-item").count() >= 1)
+    check("menu Viagem tem a pasta Favoritos (com quantos são)", "1 sítio" in page.inner_text("#btn-favs") or "sítios" in page.inner_text("#btn-favs"), page.inner_text("#btn-favs"))
+    page.screenshot(path=os.path.join(OUT, "menu_viagem.png"))
+    page.click("#btn-favs"); page.wait_for_timeout(300)
+    page.screenshot(path=os.path.join(OUT, "favoritos.png"))
+    check("Favoritos abrem numa lista própria", visible_open(page, "#fav-sheet") and page.locator("#fav-sheet .fav-list-item").count() >= 1)
     page.once("dialog", lambda d: d.accept("Casa da Mãe"))
     page.locator(".fav-list-item .fav-edit").last.click(); page.wait_for_timeout(300)
     check("mudar o nome de um favorito", "Casa da Mãe" in (page.evaluate("localStorage.getItem('motonav_favorites_v1')") or ""))
@@ -899,6 +921,65 @@ with sync_playwright() as pw:
     check("cancelar a rota cala a voz", page.evaluate("window.__cancels") > 0)
     page.evaluate("window.__cancels = 0; document.dispatchEvent(new Event('visibilitychange'))")
     page.evaluate("RC.settings.tollPref = 'without'")
+
+    # ---------- caminho grátis a sério: evita a praça onde a outra paga ----------
+    INDEX["tollpts"] = 1
+    state["tollpts"] = [[round(ll(7000, 1500)[0] * 1e5), round(ll(7000, 1500)[1] * 1e5), 0, -1]]
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("RC.settings.tollPref = 'without'; RC.saveSettings(); RC.state.lastLatLng = %s" % json.dumps(ll(7000, 0)))
+    state["mode"] = "freesearch"; state["valhalla"] = []
+    page.evaluate("RC.requestRoute(%s, %s, 'Teste', 'fast')" % (json.dumps(ll(7000, 0)), json.dumps(ll(7000, 3000))))
+    page.wait_for_timeout(3000)
+    titles = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
+    subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
+    check("sem portagens: encontra o caminho grátis evitando a praça (pede ao Valhalla para não passar lá)",
+          any(q.get("exclude_polygons") for q in state["valhalla"]) and titles and "sem portagens" in titles[0], (titles, len(state["valhalla"])))
+    check("e mostra também a mais rápida, com o preço da portagem (preço da A1 por km)", len(titles) >= 2 and "mais rápida" in titles[1] and "0,30 € de portagem" in subs[1], (titles, subs))
+    page.go_back(); page.wait_for_timeout(300)
+
+    # ---------- ferry conta como pago ----------
+    state["mode"] = "ferry"; state["tollpts"] = []
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("RC.settings.tollPref = 'without'; RC.state.lastLatLng = %s" % json.dumps(ll(7000, 0)))
+    page.evaluate("RC.requestRoute(%s, %s, 'Teste', 'fast')" % (json.dumps(ll(7000, 0)), json.dumps(ll(7000, 3000))))
+    page.wait_for_timeout(2500)
+    titles = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
+    subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
+    check("ferry: com 'sem portagens' a primeira é por estrada; a de ferry aparece com o preço", len(subs) == 2 and "ferry" not in subs[0] and "⛴ ferry ~13,00 €" in subs[1] and "de ferry" in titles[1], (titles, subs))
+    page.go_back(); page.wait_for_timeout(300)
+    del INDEX["tollpts"]; state["tollpts"] = []
+
+    # ---------- placa com a estrada em que vais ----------
+    state["mode"] = "roadref"
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.requestRoute(%s, %s, 'Teste', 'fast')" % (json.dumps(ll(0, 0)), json.dumps(ll(0, 3000))))
+    page.wait_for_timeout(2000)
+    drive(page, Path(0, 0).straight(200, step=20), every=1)
+    rs = page.evaluate("[document.getElementById('road-sign').className, document.getElementById('road-sign').innerText]")
+    page.screenshot(path=os.path.join(OUT, "placa_estrada.png"))
+    check("mostra a estrada em que vais (A1 · Autoestrada do Norte)", "show" in rs[0] and "A1" in rs[1] and "Autoestrada do Norte" in rs[1], rs)
+    page.evaluate("RC.nav.clear()")
+    check("a placa desaparece ao terminar a rota", "show" not in page.evaluate("document.getElementById('road-sign').className"))
+
+    # ---------- arrastar painéis ----------
+    page.click("#btn-plan-trip"); page.wait_for_timeout(400)
+    hb = page.locator("#trip-sheet .sheet-handle").bounding_box()
+    page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2); page.mouse.down()
+    for k in range(1, 9): page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2 + k * 30); page.wait_for_timeout(16)
+    page.mouse.up(); page.wait_for_timeout(500)
+    check("arrastar o menu Viagem para baixo fecha-o", not visible_open(page, "#trip-sheet"))
+    page.click("#btn-plan-trip"); page.wait_for_timeout(400)
+    page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2); page.mouse.down()
+    page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2 + 20); page.mouse.up(); page.wait_for_timeout(400)
+    check("arrastar só um bocadinho não fecha (volta ao sítio)", visible_open(page, "#trip-sheet") and page.evaluate("getComputedStyle(document.getElementById('trip-sheet')).transform") in ("none", "matrix(1, 0, 0, 1, 0, 0)"))
+    page.go_back(); page.wait_for_timeout(300)
+    page.click("#btn-settings"); page.wait_for_timeout(400)
+    db = page.locator("#drawer h2").bounding_box()
+    page.mouse.move(db["x"] + 20, db["y"] + 10); page.mouse.down()
+    for k in range(1, 9): page.mouse.move(db["x"] + 20 + k * 30, db["y"] + 12); page.wait_for_timeout(16)
+    page.mouse.up(); page.wait_for_timeout(500)
+    check("arrastar as Definições para a direita fecha-as", not visible_open(page, "#drawer"))
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()
