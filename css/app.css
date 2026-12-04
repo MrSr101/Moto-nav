@@ -306,3 +306,5 @@ body.routing .plan-btn { bottom: 168px; }
 .sheet .sheet-handle::before { content: ""; position: absolute; left: 50%; top: 10px; width: 44px; height: 5px; margin-left: -22px; border-radius: 3px; background: var(--line); }
 .sheet h3, .sheet .sheet-title-row { touch-action: none; }
 .drawer { touch-action: pan-y; }
+/* a navegar, os avisos curtos aparecem por cima da placa da estrada (não por cima dela) */
+body.routing .toast { bottom: calc(158px + env(safe-area-inset-bottom)); }
