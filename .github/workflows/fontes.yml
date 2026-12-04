@@ -7,6 +7,9 @@ on:
     paths: [".github/workflows/fontes.yml"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   fontes:
     runs-on: ubuntu-latest
@@ -54,8 +57,12 @@ jobs:
           g "https://radaresavista.pt/concelhos/" rav_concelhos.html
           grep -oE '(src|href)="[^"]+"' rav.html rav_concelhos.html | sort -u > rav_links.txt
           g "https://transitoagora.pt/radares" ta.html
+          grep -oE 'https?://[^"'"'"' ]+\.(json|geojson|kml|js)[^"'"'"' ]*' rav.html rav_concelhos.html ta.html | sort -u > data_links.txt
           ls -la
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fontes
-          path: f/
+      - name: Guardar no ramo "fontes" (os artefactos não chegam ao contentor do Claude)
+        run: |
+          cd f
+          git init -q -b fontes
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git add -A && git commit -qm "fontes $(date -u +%F)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" fontes
