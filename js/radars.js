@@ -49,10 +49,19 @@
   // radares a menos de 40 m da rota
   function setRoute(coords) {
     if (!coords) { onRoute = null; render(); return; }
-    var grid = RC.SpatialGrid(RC.resample(coords, 20), 50);
+    var P = RC.resample(coords, 20), grid = RC.SpatialGrid(P, 50);
     onRoute = {};
     var count = 0;
-    osm.forEach(function (r) { if (grid.near([r.lat, r.lon], 40)) { onRoute[r.id] = true; count++; } });
+    osm.forEach(function (r) {
+      var q = [r.lat, r.lon], h = grid.near(q, 40);
+      if (!h) return;
+      // sentido da rota ali e de que lado da rota fica o radar
+      var i = h.i, rb = RC.bearingOf(P[Math.max(0, i - 1)], P[Math.min(P.length - 1, i + 1)]);
+      if (r.dir >= 0 && Math.abs(RC.angleDiff(rb, r.dir)) > 70) return; // controla o outro sentido
+      var side = RC.fastDist(P[i], q) * Math.sin(RC.toRad(RC.bearingOf(P[i], q) - rb));
+      if (r.dir < 0 && side < -12) return; // está na faixa do outro lado (à esquerda de quem vai na rota)
+      onRoute[r.id] = true; count++;
+    });
     onRoute._count = count;
     render();
   }

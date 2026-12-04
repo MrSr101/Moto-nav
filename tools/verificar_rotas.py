@@ -12,6 +12,9 @@ CASOS = [
     ("Setúbal -> Soltroia (sem portagens)", [38.5244, -8.8882], [38.3920, -8.8460], "without", "fast"),
     ("Amadora -> Pontinha (sem portagens)", [38.7590, -9.2390], [38.7680, -9.1990], "without", "fast"),
     ("Lisboa -> Guarda (sem portagens)", [38.7369, -9.1427], [40.5373, -7.2676], "without", "fast"),
+    ("Lisboa -> Decathlon Viseu MAIS CURTA (sem portagens)", [38.7369, -9.1427], [40.6448, -7.9097], "without", "shortest"),
+    ("Lisboa -> Decathlon Viseu CURVAS (sem portagens)", [38.7369, -9.1427], [40.6448, -7.9097], "without", "curvy"),
+    ("Lisboa -> Esposende MAIS CURTA (com portagens)", [38.7369, -9.1427], [41.5330, -8.7810], "with", "shortest"),
     ("Volta com curvas 20 km (São João das Lampas)", [38.8700, -9.3300], None, "without", "loop:curvy:20"),
     ("Volta rápida 40 km (São João das Lampas)", [38.8700, -9.3300], None, "without", "loop:fast:40"),
 ]

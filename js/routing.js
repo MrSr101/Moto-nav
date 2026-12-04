@@ -247,7 +247,7 @@
   /* Caminho SEM pagar: pede ao Valhalla para não passar nas praças e pórticos onde os outros caminhos
      pagam (e sem ferry). Se o novo caminho ainda passar noutra praça, junta-a e tenta outra vez (até 3 vezes).
      Assim as autoestradas que deixaram de pagar (A22, A23, A24, A25…) continuam a poder ser usadas. */
-  function findFree(points, seeds) {
+  function findFree(points, seeds, extra) {
     var excl = [], found = [];
     function addPaid(list) {
       list.forEach(function (c) {
@@ -264,7 +264,9 @@
     function round(n, seedList) {
       addPaid(seedList);
       if (!excl.length && !seedList.some(function (c) { return c.ferry; })) return Promise.resolve(found);
-      return collect([valhallaRoutes(points, { tolls: 1, ferry: 0, exclude: excl.slice(), alternates: n === 0 ? 1 : 0 })]).then(function (list) {
+      var vo = { tolls: 1, ferry: 0, exclude: excl.slice(), alternates: n === 0 ? 1 : 0 };
+      for (var k in extra || {}) vo[k] = extra[k];
+      return collect([valhallaRoutes(points, vo)]).then(function (list) {
         debug("sem pagar, volta " + (n + 1) + " (" + excl.length + " praças a evitar)", list);
         found = found.concat(list);
         if (!list.length || list.some(isFree) || n >= 2) return found;
@@ -278,6 +280,21 @@
     var paidSeeds = cheapest === fastest ? [cheapest] : [cheapest, fastest].filter(Boolean);
     if (!paidSeeds.length) return Promise.resolve([]);
     return round(0, paidSeeds).catch(function () { return found; });
+  }
+  /* "Sem portagens" é mesmo sem portagens, em todos os modos: só ficam opções que não pagam nada (nem ferry).
+     Se nenhuma for grátis, procura uma (findFree). Se mesmo assim não houver, fica só a que paga menos,
+     marcada "Não há caminho sem portagens". Com "Com portagens" não se tira nada. */
+  function strictFree(points, list, extra) {
+    if (S.tollPref !== "without" || !list.length) return Promise.resolve(list);
+    var free = list.filter(isFree);
+    if (free.length) return Promise.resolve(free);
+    return findFree(points, list, extra).then(function (found) {
+      var f2 = found.filter(isFree);
+      if (f2.length) return f2;
+      var cheapest = list.concat(found).sort(function (a, b) { return paid(a) - paid(b) || a.duration - b.duration; })[0];
+      cheapest.noFree = true;
+      return [cheapest];
+    });
   }
   function pointAlong(coords, along) {
     var cum = RC.cumDist(coords), k = 1;
@@ -357,6 +374,11 @@
       if (dominated(c)) return;
       add(c);
     });
+    // "Com portagens": há sempre uma opção sem portagens à vista (se existir) e uma com portagem (se poupar tempo)
+    if (S.tollPref !== "without") {
+      var bestFree = byCost.filter(function (c) { return isFree(c) && !c.remaining.length; })[0];
+      if (bestFree && !list.some(isFree) && !dup(bestFree)) { if (list.length >= 3) list.pop(); list.push(bestFree); }
+    }
     // Só uma opção? Junta a melhor alternativa por outro caminho que não pague mais, mesmo que demore
     // um pouco mais (até +15 min ou +40%): podes sempre escolher. Mais lenta E mais cara continua fora.
     if (list.length < 2) {
@@ -394,7 +416,9 @@
         base = all.sort(function (a, b) { return cost(a) - cost(b); });
         return avoidDirt([origin, dest], base[0]);
       }).then(function (clean) {
-        var pool = base.concat(clean);
+        return strictFree([origin, dest], base.concat(clean));
+      }).then(function (pool0) {
+        var pool = pool0;
         debug("pool", pool.slice().sort(function (a, b) { return cost(a) - cost(b); }));
         var list = choose(pool);
         if (list.length >= 2 || straight < 2) { debug("escolha", list); return label(list, "fast"); }
@@ -403,7 +427,7 @@
         var vias = viaPoints(origin, dest, [0.5], [off]);
         return collect(vias.map(function (v) { return osrmRoutes([origin, v, dest]); })).then(function (extra) {
           var limit = list[0].duration * 1.35;
-          extra = extra.filter(function (c) { return c.duration <= limit && !c.fixed && !c.remaining.length; });
+          extra = extra.filter(function (c) { return c.duration <= limit && !c.fixed && !c.remaining.length && (S.tollPref !== "without" || isFree(c) || pool[0].noFree); });
           list = choose(pool.concat(extra));
           debug("escolha", list);
           return label(list, "fast");
@@ -420,6 +444,8 @@
         ? viaPoints(origin, dest, [1 / 3, 1 / 2, 2 / 3], [clamp(straight * 0.04, 0.4, 3)])
         : viaPoints(origin, dest, [1 / 2], [clamp(straight * 0.15, 1.5, 15), clamp(straight * 0.3, 3, 30)]);
       vias.forEach(function (v) { jobs.push(osrmRoutes([origin, v, dest])); });
+      // "Sem portagens": a OSRM não sabe evitar portagens, por isso os mesmos desvios também pelo Valhalla sem portagens
+      if (S.tollPref === "without") vias.slice(0, 3).forEach(function (v) { jobs.push(valhallaRoutes([origin, v, dest], { tolls: 0, ferry: 0 })); });
       if (!tight) {
         // dois pontos do mesmo lado, para um arco largo
         var brg = RC.bearingOf(origin, dest), off = clamp(straight * 0.2, 2, 20);
@@ -440,11 +466,11 @@
         return tight ? (!c.fixed && !c.remaining.length) : !c.remaining.length;
       });
       if (!ok.length) ok = all.slice().sort(function (a, b) { return a.distance - b.distance; }).slice(0, 1);
-      // "Sem portagens": se houver caminhos sem portagem, ficam só esses
-      if (S.tollPref === "without") {
-        var free = ok.filter(isFree);
-        if (free.length) ok = free;
-      }
+      // "Sem portagens": só as que não pagam (procura uma, se nenhuma for grátis)
+      return strictFree([origin, dest], ok).then(function (ok2) { return [ok2, shortest, maxDist]; });
+    }).then(function (r) {
+      if (!r.length) return [];
+      var ok = r[0], shortest = r[1], maxDist = r[2];
       // "Só alcatrão": se houver caminhos sem terra, ficam só esses
       var clean = ok.filter(function (c) { return c.unpavedM < 50; });
       if (RC.surface.avoid() && !clean.length) ok.sort(function (a, b) { return a.unpavedM - b.unpavedM; }); // todos têm terra: menos terra primeiro
@@ -454,7 +480,7 @@
       }
       var list = distinct(ok, 3);
       return avoidDirt([origin, dest], list[0]).then(function (extra) {
-        extra = extra.filter(function (c) { return c.distance <= maxDist; });
+        extra = extra.filter(function (c) { return c.distance <= maxDist && (S.tollPref !== "without" || isFree(c)); });
         if (extra.length) { extra.sort(function (a, b) { return a.unpavedM - b.unpavedM; }); list = distinct([extra[0]].concat(list), 3); }
         return label(list, tight ? "curvy_tight" : "curvy", shortest);
       });
@@ -465,11 +491,13 @@
      fica primeiro a de menos km (respeitando "sem portagens" e "só alcatrão" sempre que possível). */
   function planShortest(origin, dest) {
     var jobs = [valhallaRoutes([origin, dest], { shortest: true }), osrmRoutes([origin, dest], "&alternatives=3")];
+    if (S.tollPref === "without") jobs.push(valhallaRoutes([origin, dest], { shortest: true, tolls: 0, ferry: 0 }));
     if (RC.surface.avoid()) jobs.push(valhallaRoutes([origin, dest], { shortest: true, paved: true }));
     return collect(jobs).then(function (all) {
       if (!all.length) return [];
-      var ok = all;
-      if (S.tollPref === "without") { var free = ok.filter(isFree); if (free.length) ok = free; }
+      return strictFree([origin, dest], all, { shortest: true });
+    }).then(function (ok) {
+      if (!ok.length) return [];
       if (RC.surface.avoid()) { var clean = ok.filter(function (c) { return c.unpavedM < 50; }); if (clean.length) ok = clean; }
       ok.sort(function (a, b) { return a.distance - b.distance; });
       return label(distinct(ok, 3), "shortest", ok[0].distance);
@@ -496,8 +524,10 @@
       if (!all.length) return [];
       var shortest = Math.min.apply(null, all.map(function (c) { return c.distance; }));
       var ok = all.filter(function (c) { return c.distance <= Math.max(shortest * 3, shortest + 30000) && !c.remaining.length; });
-      if (!ok.length) ok = all;
-      if (S.tollPref === "without") { var free = ok.filter(isFree); if (free.length) ok = free; }
+      return strictFree([origin, dest], ok.length ? ok : all, { trails: 1 }).then(function (ok2) { return [ok2, shortest]; });
+    }).then(function (r) {
+      if (!r.length) return [];
+      var ok = r[0], shortest = r[1];
       ok.sort(function (a, b) { return b.unpavedM - a.unpavedM || a.distance - b.distance; });
       return label(distinct(ok, 3), "offroad", shortest);
     });
@@ -554,8 +584,10 @@
     function finish(res) {
       var list = res.filter(Boolean);
       if (S.tollPref === "without") {
+        // sem portagens é sem portagens: só as voltas grátis; se nenhuma for, fica a que paga menos (avisada)
         var free = list.filter(isFree);
-        if (free.length) list = free.concat(list.filter(function (c) { return free.indexOf(c) === -1; }));
+        if (free.length) list = free;
+        else if (list.length) { list = [list.sort(function (a, b) { return paid(a) - paid(b); })[0]]; list[0].noFree = true; }
       }
       if (dirt) list.sort(function (a, b) { return b.unpavedM - a.unpavedM; });
       else {
@@ -568,7 +600,7 @@
       out.forEach(function (c) {
         var n = dirName(c.dir);
         names[n] = (names[n] || 0) + 1;
-        c.title = "Para " + n + (names[n] > 1 ? " (" + names[n] + ".ª)" : "");
+        c.title = (c.noFree ? "Não há volta sem portagens · " : "") + "Para " + n + (names[n] > 1 ? " (" + names[n] + ".ª)" : "");
         c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta) +
           (dirt ? (c.unpavedM >= 50 ? " · 🟫 " + RC.fmtDist(c.unpavedM) + " de terra" : " · sem terra por perto") : RC.surface.text(c.unpavedM));
       });
@@ -606,6 +638,7 @@
         c.title = (i === 0 ? "Mais curvas" : "Opção " + (i + 1)) + (extraKm >= 0.1 ? " · +" + extraKm.toFixed(1).replace(".", ",") + " km" : " · a mais curta");
       }
       c.subtitle = parts.join(" · ") + RC.tollText(c.toll, c.ferry) + (mode === "offroad" ? "" : RC.surface.text(c.unpavedM));
+      if (c.noFree) c.title = "Não há caminho sem portagens · " + c.title;
     });
     return list;
   }
@@ -714,9 +747,14 @@
     }
     for (var k = list.length - 1; k >= 0; k--) {
       (function (idx) {
-        var pl = L.polyline(list[idx].coords, { color: COLORS[idx], weight: idx === 0 ? 8 : 6, opacity: idx === 0 ? 0.95 : 0.8, lineCap: "round" }).addTo(RC.map);
+        // linhas finas (contorno leve), para se ver o mapa e os nomes das estradas por baixo;
+        // uma linha larga invisível por cima para ser fácil tocar com luvas
+        var c0 = list[idx].coords, main = idx === 0;
+        var casing = L.polyline(c0, { color: "#0B1215", weight: main ? 6 : 5, opacity: 0.35, lineCap: "round", interactive: false }).addTo(RC.map);
+        var line = L.polyline(c0, { color: COLORS[idx], weight: main ? 3.5 : 2.5, opacity: main ? 0.95 : 0.85, lineCap: "round", interactive: false }).addTo(RC.map);
+        var pl = L.polyline(c0, { color: "#000", weight: 22, opacity: 0, lineCap: "round" }).addTo(RC.map);
         pl.on("click", function (ev) { L.DomEvent.stopPropagation(ev); pick(idx); });
-        previewLayers.push(pl);
+        previewLayers.push(casing, line, pl);
         bounds = bounds ? bounds.extend(pl.getBounds()) : L.latLngBounds(pl.getBounds().getSouthWest(), pl.getBounds().getNorthEast());
       })(k);
     }

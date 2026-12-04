@@ -177,7 +177,9 @@ _sa, _sb = ll(5000, 1000), ll(5000, 3000)
 _tw1, _tw2, _sb2 = ll(9008, 1500), ll(8992, 1500), ll(9000, 2500)
 RADARS = {"r": [[round(RADAR_ON[0] * 1e5), round(RADAR_ON[1] * 1e5), 50, 0, -1], [round(RADAR_OFF[0] * 1e5), round(RADAR_OFF[1] * 1e5), 0, 0, -1],
                 [round(_tw1[0] * 1e5), round(_tw1[1] * 1e5), 70, 0, -1], [round(_tw2[0] * 1e5), round(_tw2[1] * 1e5), 70, 0, -1],
-                [round(_sb2[0] * 1e5), round(_sb2[1] * 1e5), 70, 0, 180]],
+                [round(_sb2[0] * 1e5), round(_sb2[1] * 1e5), 70, 0, 180],
+                # na faixa do outro lado da rota (15 m à esquerda) e um que só controla o sentido oposto
+                [round(ll(-15, 470)[0] * 1e5), round(ll(-15, 470)[1] * 1e5), 50, 0, -1], [round(ll(0, 520)[0] * 1e5), round(ll(0, 520)[1] * 1e5), 50, 0, 180]],
           "s": [[round(_sa[0] * 1e5), round(_sa[1] * 1e5), round(_sb[0] * 1e5), round(_sb[1] * 1e5), 100]]}
 # limite: estrada em x = 5000, de y = -1000 a 3000: 90 no sentido norte, 50 no sentido sul
 _la, _lb = ll(5000, 0), ll(5000, 4000)
@@ -307,7 +309,7 @@ Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u) => window
 
 results = []
 def check(name, ok, info=""):
-    results.append(ok)
+    results.append(bool(ok))
     print(("PASS " if ok else "FAIL ") + name + ((" — " + str(info)) if info and not ok else ""))
 
 def drive(page, path, every=3, speed=14, keep_arrival=False):
@@ -345,7 +347,7 @@ with sync_playwright() as pw:
 
     # ---------- radares: escondidos sem rota ----------
     n_circles = lambda: page.evaluate("RC.radars.shown()")
-    check("radares carregados da base de dados", page.evaluate("RC.radars.count()") == 5)
+    check("radares carregados da base de dados", page.evaluate("RC.radars.count()") == 7)
     check("sem rota, radares não aparecem no mapa (por omissão)", n_circles() == 0, n_circles())
 
     # ---------- análise de geometria (unitários) ----------
@@ -382,7 +384,7 @@ with sync_playwright() as pw:
     page.locator("#route-choices-list .sheet-opt").first.click(); page.wait_for_timeout(500)
     check("rota ativa depois de escolher", page.evaluate("RC.nav.active()"))
     page.evaluate("RC.radars.render()")
-    check("com rota, só aparece o radar que está na rota", n_circles() == 1, n_circles())
+    check("com rota, só aparece o radar que está na rota (não os do sentido oposto)", n_circles() == 1, n_circles())
 
     # ---------- andar pela rota: curvas e radar por voz ----------
     page.wait_for_timeout(500)
@@ -422,7 +424,7 @@ with sync_playwright() as pw:
     # ---------- definições: mostrar todos os radares ----------
     page.click("#btn-settings"); page.wait_for_timeout(300)
     page.click('#radar-seg button[data-v="all"]')
-    check("opção 'Todos' mostra todos os radares", n_circles() == 5, n_circles())
+    check("opção 'Todos' mostra todos os radares", n_circles() == 7, n_circles())
     page.click('#radar-seg button[data-v="route"]')
     check("estado da base de dados nas definições", "5 locais" in page.locator("#data-status").inner_text(), page.locator("#data-status").inner_text())
     page.go_back(); page.wait_for_timeout(300)
@@ -936,12 +938,27 @@ with sync_playwright() as pw:
     state["mode"] = "freesearch"; state["valhalla"] = []
     page.evaluate("RC.requestRoute(%s, %s, 'Teste', 'fast')" % (json.dumps(ll(7000, 0)), json.dumps(ll(7000, 3000))))
     page.wait_for_timeout(3000)
-    titles = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
-    subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
+    def shown_opts():
+        """opções à vista (ou a rota que arrancou sozinha): [(título, descrição)]"""
+        if page.evaluate("RC.nav.active()"):
+            return [("ativa", page.inner_text("#search-sub"))]
+        return list(zip(page.locator("#route-choices-list .sheet-opt b").all_inner_texts(), page.locator("#route-choices-list .sheet-opt span").all_inner_texts()))
+    def back_out():
+        if page.evaluate("RC.nav.active()"): page.evaluate("RC.nav.clear()")
+        else: page.go_back()
+        page.wait_for_timeout(300)
+    opts = shown_opts()
     check("sem portagens: encontra o caminho grátis evitando a praça (pede ao Valhalla para não passar lá)",
-          any(q.get("exclude_polygons") for q in state["valhalla"]) and titles and "sem portagens" in titles[0], (titles, len(state["valhalla"])))
-    check("e mostra também a mais rápida, com o preço da portagem (preço da A1 por km)", len(titles) >= 2 and "mais rápida" in titles[1] and "0,30 € de portagem" in subs[1], (titles, subs))
-    page.go_back(); page.wait_for_timeout(300)
+          bool(any(q.get("exclude_polygons") for q in state["valhalla"]) and opts), (opts, len(state["valhalla"])))
+    check("sem portagens é mesmo sem portagens: nenhuma opção com portagem", bool(opts) and not any("portagem" in d for _, d in opts), opts)
+    back_out()
+    # com "Com portagens": aparecem as duas (com e sem), com o preço
+    page.evaluate("RC.settings.tollPref = 'with'; RC.saveSettings()")
+    page.evaluate("RC.requestRoute(%s, %s, 'Teste', 'fast')" % (json.dumps(ll(7000, 0)), json.dumps(ll(7000, 3000))))
+    page.wait_for_timeout(3000)
+    opts = shown_opts()
+    check("com portagens: mostra a opção com portagem (preço da A1 por km)", any("0,30 € de portagem" in d for _, d in opts), opts)
+    back_out()
 
     # ---------- ferry conta como pago ----------
     state["mode"] = "ferry"; state["tollpts"] = []
@@ -949,10 +966,16 @@ with sync_playwright() as pw:
     page.evaluate("RC.settings.tollPref = 'without'; RC.state.lastLatLng = %s" % json.dumps(ll(7000, 0)))
     page.evaluate("RC.requestRoute(%s, %s, 'Teste', 'fast')" % (json.dumps(ll(7000, 0)), json.dumps(ll(7000, 3000))))
     page.wait_for_timeout(2500)
-    titles = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
-    subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
-    check("ferry: com 'sem portagens' a primeira é por estrada; a de ferry aparece com o preço", len(subs) == 2 and "ferry" not in subs[0] and "⛴ ferry ~13,00 €" in subs[1] and "de ferry" in titles[1], (titles, subs))
-    page.go_back(); page.wait_for_timeout(300)
+    opts = shown_opts()
+    check("ferry: com 'sem portagens' não aparece a opção de ferry", bool(opts) and not any("ferry" in d for _, d in opts), opts)
+    back_out()
+    page.evaluate("RC.settings.tollPref = 'with'; RC.saveSettings()")
+    page.evaluate("RC.requestRoute(%s, %s, 'Teste', 'fast')" % (json.dumps(ll(7000, 0)), json.dumps(ll(7000, 3000))))
+    page.wait_for_timeout(2500)
+    opts = shown_opts()
+    check("ferry: com 'com portagens' aparece a de ferry com o preço", any("⛴ ferry ~13,00 €" in d for _, d in opts), opts)
+    back_out()
+    page.evaluate("RC.settings.tollPref = 'without'; RC.saveSettings()")
     del INDEX["tollpts"]; state["tollpts"] = []
 
     # ---------- placa com a estrada em que vais ----------
