@@ -348,6 +348,16 @@
       if (dominated(c)) return;
       add(c);
     });
+    // Só uma opção? Junta a melhor alternativa por outro caminho que não pague mais, mesmo que demore
+    // um pouco mais (até +15 min ou +40%): podes sempre escolher. Mais lenta E mais cara continua fora.
+    if (list.length < 2) {
+      var relaxed = primary.duration + Math.max(900, primary.duration * 0.4);
+      byCost.forEach(function (c) {
+        if (list.length >= 2 || dup(c) || c.remaining.length || c.duration > relaxed) return;
+        if (paid(c) > paid(primary) + 0.05) return;
+        add(c);
+      });
+    }
     return list;
   }
   RC.chooseRoutes = choose;

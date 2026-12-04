@@ -96,6 +96,8 @@ def osrm_body(url):
         return [R_TOLLD, R_FREE_SLOW]
     if state["mode"] == "freesearch":
         return [R_TOLLD]
+    if state["mode"] == "relaxed":
+        return [R1, route(BASE, shift_x=400, speed=9.0)]
     if state["mode"] == "ferry":
         return [with_step(R_TOLLD, mode="ferry", name="Ferry"), R_FREE_NEAR]
     if state["mode"] == "roadref":
@@ -980,6 +982,23 @@ with sync_playwright() as pw:
     for k in range(1, 9): page.mouse.move(db["x"] + 20 + k * 30, db["y"] + 12); page.wait_for_timeout(16)
     page.mouse.up(); page.wait_for_timeout(500)
     check("arrastar as Definições para a direita fecha-as", not visible_open(page, "#drawer"))
+
+    # ---------- sempre que há outro caminho que não paga mais, mostra-o (não escolhe sozinha) ----------
+    state["mode"] = "relaxed"
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.requestRoute(%s, %s, 'Teste', 'fast')" % (json.dumps(ll(0, 0)), json.dumps(ll(0, 3000))))
+    page.wait_for_timeout(2000)
+    titles = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
+    check("mostra a alternativa mais lenta (mesmo preço) em vez de escolher sozinha", len(titles) == 2 and titles[1].startswith("+"), (titles, page.evaluate("RC.nav.active()")))
+    page.go_back(); page.wait_for_timeout(300)
+
+    # ---------- categorias da pesquisa numa só linha ----------
+    page.click("#search-chip"); page.wait_for_timeout(300)
+    h = page.evaluate("document.getElementById('poi-chips').getBoundingClientRect().height")
+    check("categorias numa só linha (deslizam para o lado)", h < 60, h)
+    page.screenshot(path=os.path.join(OUT, "pesquisa.png"))
+    page.go_back(); page.wait_for_timeout(300)
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

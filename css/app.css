@@ -171,8 +171,12 @@
 .result-title, .result-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .route-opt-meta { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
 /* categorias todas visíveis (sem deslizar), para ser um só toque */
-#poi-chips { flex-wrap: wrap; overflow: visible; }
-#poi-chips button { padding: 10px 14px; min-height: 44px; font-size: 13.5px; }
+/* categorias e favoritos: uma linha só, desliza para o lado (como filtros), para os resultados caberem
+   por cima do teclado */
+#poi-chips, #fav-chips { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding: 8px 12px; gap: 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+#poi-chips::-webkit-scrollbar, #fav-chips::-webkit-scrollbar { display: none; }
+#poi-chips button, #fav-chips button { padding: 7px 12px; min-height: 36px; font-size: 13px; border-radius: 18px; }
+#fav-chips { border-bottom: none; padding-bottom: 0; }
 
 /* meteorologia */
 .wx-chip { position: absolute; z-index: 15; right: 14px; top: 80px; display: none; align-items: baseline; gap: 4px; padding: 8px 12px; font-family: inherit; font-size: 18px; color: var(--text); pointer-events: auto; }
