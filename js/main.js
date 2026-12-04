@@ -73,8 +73,27 @@
     });
 
     if (!window.isSecureContext) RC.showErr("Esta página não está em HTTPS — a localização e os sensores não vão funcionar.");
-    if ("geolocation" in navigator) navigator.geolocation.watchPosition(onPosition, onPositionError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
-    else RC.$("status-text").textContent = "GPS não suportado neste navegador";
+    /* GPS que se recompõe sozinho: se abrires a app com a localização desligada (ou ela falhar), o Android
+       não volta a dar posições a esse pedido mesmo depois de ligares a localização. Por isso, sem posição há
+       mais de 10 s, o pedido é refeito (de 5 em 5 s), e também ao voltar à app ou quando a permissão muda. */
+    var watchId = null, lastStart = 0;
+    function startGps() {
+      if (!("geolocation" in navigator)) return;
+      if (watchId !== null) { try { navigator.geolocation.clearWatch(watchId); } catch (e) {} }
+      lastStart = Date.now();
+      watchId = navigator.geolocation.watchPosition(onPosition, onPositionError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+    }
+    function gpsStale() { return !st.lastFixAt || Date.now() - st.lastFixAt > 10000; }
+    RC.restartGps = startGps;
+    if ("geolocation" in navigator) {
+      startGps();
+      setInterval(function () { if (gpsStale() && Date.now() - lastStart > 5000) startGps(); }, 2500);
+      document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && gpsStale()) startGps(); });
+      window.addEventListener("focus", function () { if (gpsStale()) startGps(); });
+      if (navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({ name: "geolocation" }).then(function (p) { p.onchange = function () { deniedWarned = false; startGps(); }; }).catch(function () {});
+      }
+    } else RC.$("status-text").textContent = "GPS não suportado neste navegador";
 
     setInterval(function () {
       if (!st.lastFixAt || RC.nav.active()) return;

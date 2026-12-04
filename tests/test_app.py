@@ -302,6 +302,14 @@ def valhalla_trip(path, shift_x=0.0, speed=14.0, toll=False):
 
 INIT = """
 window.RC = { valhallaGap: 30 };
+// GPS simulado: o 1.º pedido dá uma posição; os seguintes (a app refaz o pedido quando não há posição) só se contam
+window.__watches = 0;
+navigator.geolocation.watchPosition = function (ok) {
+  window.__watches++;
+  if (window.__watches === 1) setTimeout(function () { ok({ coords: { latitude: %LAT0%, longitude: %LON0%, accuracy: 8, speed: null, heading: null, altitude: null }, timestamp: Date.now() }); }, 300);
+  return window.__watches;
+};
+navigator.geolocation.clearWatch = function () {};
 window.__spoken = [];
 Object.defineProperty(document, 'visibilityState', { get: () => window.__vis || 'visible', configurable: true });
 Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u) => window.__spoken.push(u.text), getVoices: () => [], cancel: () => { window.__cancels = (window.__cancels || 0) + 1; }, onvoiceschanged: null }, configurable: true });
@@ -331,7 +339,7 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch()
     ctx = browser.new_context(viewport={"width": 412, "height": 860}, geolocation={"latitude": LAT0, "longitude": LON0, "accuracy": 8},
                               permissions=["geolocation", "accelerometer", "gyroscope"], service_workers="block")
-    ctx.add_init_script(INIT)
+    ctx.add_init_script(INIT.replace("%LAT0%", str(LAT0)).replace("%LON0%", str(LON0)))
     ctx.route("**/*", handle)
     page = ctx.new_page()
     errors = []
@@ -395,8 +403,10 @@ with sync_playwright() as pw:
     check("anuncia curva à direita", any("direita" in s for s in spoken), spoken)
     check("anuncia o gancho (em cotovelo à esquerda)", any("cotovelo à esquerda" in s for s in spoken), spoken)
     check("avisa o radar da rota", any("radar" in s.lower() for s in spoken), spoken)
-    rs = [t for t in spoken if t.startswith("Radar a")]
-    check("radar avisado à distância e outra vez perto", len(rs) == 2 and "limite 50" in rs[0], (rs, spoken))
+    # (o aviso à distância pode sair logo ao arrancar a rota, antes de começar a andar)
+    rs = [t for t in start_spoken + spoken if t.startswith("Radar a")]
+    check("radar avisado à distância e outra vez perto, sempre com o limite",
+          any("450 metros" in t for t in rs) and any("120 metros" in t for t in rs) and all("limite 50" in t for t in rs), (rs, spoken))
     check("diz o tempo pelo caminho e no destino", any("Tempo pelo caminho" in s and "máxima de 17" in s for s in start_spoken), start_spoken)
     check("aviso de chuva (80%) no fim do caminho", any("80 por cento" in s for s in start_spoken), start_spoken)
     check("ícone do tempo no ecrã", page.locator("#wx-chip").is_visible())
@@ -425,6 +435,7 @@ with sync_playwright() as pw:
     page.click("#btn-settings"); page.wait_for_timeout(300)
     page.click('#radar-seg button[data-v="all"]')
     check("opção 'Todos' mostra todos os radares", n_circles() == 7, n_circles())
+    check("velocidade média desenhada como troço contínuo (não um ponto)", page.evaluate("document.querySelectorAll('path[stroke-dasharray=\"10 7\"]').length") >= 1)
     page.click('#radar-seg button[data-v="route"]')
     check("estado da base de dados nas definições", "5 locais" in page.locator("#data-status").inner_text(), page.locator("#data-status").inner_text())
     page.go_back(); page.wait_for_timeout(300)
@@ -1028,6 +1039,12 @@ with sync_playwright() as pw:
     check("categorias numa só linha (deslizam para o lado)", h < 60, h)
     page.screenshot(path=os.path.join(OUT, "pesquisa.png"))
     page.go_back(); page.wait_for_timeout(300)
+
+    # ---------- GPS que se recompõe: sem posições, a app volta a pedir a localização ----------
+    w0 = page.evaluate("window.__watches")
+    page.evaluate("RC.state.lastFixAt = Date.now() - 60000")
+    page.wait_for_timeout(6000)
+    check("sem posição do GPS, a app volta a pedir a localização sozinha", page.evaluate("window.__watches") > w0, (w0, page.evaluate("window.__watches")))
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

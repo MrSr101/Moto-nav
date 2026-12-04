@@ -10,7 +10,8 @@
   var manual = RC.load(MANUAL_KEY, []);   // os que marcaste tu: [{id, lat, lon, maxspeed}]
   var osm = [];                            // do OpenStreetMap
   var onRoute = null;                      // ids dos radares na rota ativa (null = sem rota)
-  var layer = L.layerGroup().addTo(RC.map), manualLayer = L.layerGroup().addTo(RC.map);
+  var layer = L.layerGroup().addTo(RC.map), manualLayer = L.layerGroup().addTo(RC.map), secLayer = L.layerGroup().addTo(RC.map);
+  var secOnRoute = [], secPaths = {}; // troços de velocidade média na rota (com o desenho) e desenhos já pedidos
   var warned = {}, buckets = {}, sections = [], secWarned = {}, active = null;
   var CELL = 0.015; // ~1,5 km
 
@@ -32,6 +33,33 @@
       if (!showAll && !(onRoute && onRoute[r.id])) return;
       L.circleMarker([r.lat, r.lon], { radius: 5, color: "#fff", weight: 1, fillColor: "#F59E0B", fillOpacity: 0.9 })
         .bindPopup((r.kind === 1 ? "Radar de velocidade média" : "Radar") + (r.maxspeed ? " · limite " + r.maxspeed + " km/h" : "")).addTo(layer);
+    });
+    renderSections();
+  }
+
+  /* Controlo de velocidade média desenhado como um troço contínuo (faixa laranja às riscas, do início ao fim),
+     não como um ponto. Na rota: o bocado da rota entre o início e o fim. Com "Todos": o caminho pela estrada
+     entre o início e o fim (pedido uma vez e guardado). */
+  function secLine(path, sec) {
+    var label = "Controlo de velocidade média" + (sec.ms ? " · limite " + sec.ms + " km/h" : "");
+    L.polyline(path, { color: "#F59E0B", weight: 9, opacity: 0.35, lineCap: "butt", interactive: false }).addTo(secLayer);
+    L.polyline(path, { color: "#F59E0B", weight: 4, opacity: 0.95, dashArray: "10 7", lineCap: "butt" }).bindPopup(label).addTo(secLayer);
+    [path[0], path[path.length - 1]].forEach(function (p) {
+      L.circleMarker(p, { radius: 4, color: "#fff", weight: 1.5, fillColor: "#F59E0B", fillOpacity: 1 }).bindPopup(label).addTo(secLayer);
+    });
+  }
+  function renderSections() {
+    secLayer.clearLayers();
+    if (onRoute) { secOnRoute.forEach(function (x) { secLine(x.path, x.sec); }); if (S.radarShow !== "all") return; }
+    if (S.radarShow !== "all") return;
+    sections.forEach(function (sec, i) {
+      if (onRoute && secOnRoute.some(function (x) { return x.sec === sec; })) return;
+      if (secPaths[i]) { secLine(secPaths[i], sec); return; }
+      secPaths[i] = [sec.a, sec.b]; // enquanto não chega o caminho pela estrada
+      secLine(secPaths[i], sec);
+      if (RC.quickRoute) RC.quickRoute([sec.a, sec.b]).then(function (c) {
+        if (c && c.coords && c.distance < RC.fastDist(sec.a, sec.b) * 2 + 500) { secPaths[i] = c.coords; renderSections(); }
+      }).catch(function () {});
     });
   }
   function renderManual() {
@@ -61,6 +89,16 @@
       var side = RC.fastDist(P[i], q) * Math.sin(RC.toRad(RC.bearingOf(P[i], q) - rb));
       if (r.dir < 0 && side < -12) return; // está na faixa do outro lado (à esquerda de quem vai na rota)
       onRoute[r.id] = true; count++;
+    });
+    secOnRoute = [];
+    var cum = RC.cumDist(coords);
+    sections.forEach(function (sec) {
+      var ha = grid.near(sec.a, 60), hb = grid.near(sec.b, 60);
+      if (!ha || !hb || hb.i <= ha.i) return; // o troço não está na rota, ou é do outro sentido
+      var from = ha.i * 20, to = hb.i * 20, path = [];
+      for (var k = 0; k < coords.length; k++) if (cum[k] >= from && cum[k] <= to) path.push(coords[k]);
+      path.unshift(sec.a); path.push(sec.b);
+      secOnRoute.push({ sec: sec, path: path });
     });
     onRoute._count = count;
     render();
@@ -104,7 +142,7 @@
         RC.toast("📷 " + what + " a " + RC.fmtDist(round50(d)) + (r.maxspeed ? " · " + r.maxspeed + " km/h" : ""), 5000);
       } else if (!w.near && d <= 120) {
         w.near = w.far = true;
-        RC.speak(what + " a " + RC.sayDist(round50(d)) + (w.farSaid ? "." : lim + "."), { urgent: true });
+        RC.speak(what + " a " + RC.sayDist(round50(d)) + lim + ".", { urgent: true }); // diz sempre o limite do radar
       }
       if (w.far) w.farSaid = true;
     });

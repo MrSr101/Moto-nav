@@ -70,6 +70,10 @@ multiply no claro) e largura que acompanha o zoom: o David quer que pareça part
   com portagem nem ferry (`strictFree`: filtra; se nenhuma for grátis procura com `findFree`; se não houver mesmo,
   fica só a que paga menos com o título "Não há caminho sem portagens"). "Com portagens": tenta sem, mas mostra
   sempre opções com e sem portagens.
+- Radares: a voz diz sempre o limite ("Radar a 120 metros, limite 50"); velocidade média desenhada como troço contínuo
+  (faixa laranja às riscas do início ao fim: na rota recorta a rota, com "Todos" pede o caminho à OSRM).
+- GPS: sem posição há > 10 s a app refaz o `watchPosition` (de 5 em 5 s), ao voltar à app e quando a permissão muda
+  (abrir com a localização desligada e ligá-la depois tem de funcionar sem reabrir a app).
 - Radares: na rota só os do teu sentido (fora os com `dir` oposto e os da faixa do outro lado, > 12 m à esquerda).
 - Linhas das opções finas (2,5–3,5 px com contorno leve) para se verem os nomes das estradas; toque numa linha larga invisível.
 - "Só alcatrão": havendo caminho sem terra, as opções com terra nem aparecem (A→B e voltas Rápida/Curvas; as voltas
