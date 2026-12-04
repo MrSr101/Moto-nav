@@ -331,10 +331,14 @@
      Fora: mais lentas E mais caras do que outra opção (não fazem sentido). */
   function choose(pool) {
     if (!pool.length) return [];
-    // "Só alcatrão": havendo caminhos sem terra, os que têm terra nem entram
+    // "Só alcatrão": uma opção com terra sai se houver outra sem terra que não pague mais e não demore muito
+    // mais (+20% ou +15 min). Assim a terra não obriga a pagar portagens nem a voltas enormes.
     if (RC.surface.avoid()) {
-      var paved = pool.filter(function (c) { return (c.unpavedM || 0) < 50; });
-      if (paved.length) pool = paved;
+      var clean = pool.filter(function (c) { return (c.unpavedM || 0) < 50; });
+      pool = pool.filter(function (c) {
+        if ((c.unpavedM || 0) < 50) return true;
+        return !clean.some(function (k) { return paid(k) <= paid(c) + 0.05 && k.duration <= c.duration * 1.2 + 900; });
+      });
     }
     var byTime = pool.slice().sort(function (a, b) { return a.duration - b.duration; });
     var byCost = pool.slice().sort(function (a, b) { return cost(a) - cost(b); });
@@ -538,7 +542,7 @@
         // a fugir à terra (exclude_unpaved) e fica com a que tiver menos
         if (!c || dirt || c.unpavedM < 50 || !mid0 || c.paved) return c;
         return collect([valhallaRoutes([origin].concat(mid0, [origin]), { paved: true })]).then(function (l) {
-          var v = l.filter(function (x) { return x.unpavedM < c.unpavedM && x.distance < c.distance * 1.6; })[0];
+          var v = l.filter(function (x) { return x.unpavedM < c.unpavedM && x.distance < c.distance * 1.5 && x.duration < c.duration * 1.5; })[0];
           if (!v) return c;
           v.paved = true;
           return withDir(v, c.dir);
@@ -560,9 +564,11 @@
         list = ok.length ? ok : list.sort(function (a, b) { return a.unpavedM - b.unpavedM; }).slice(0, 1);
         if (style === "curvy") list.sort(function (a, b) { return b.meta.curveScore - a.meta.curveScore; });
       }
-      var out = distinct(list, 3);
+      var out = distinct(list, 3), names = {};
       out.forEach(function (c) {
-        c.title = "Para " + dirName(c.dir);
+        var n = dirName(c.dir);
+        names[n] = (names[n] || 0) + 1;
+        c.title = "Para " + n + (names[n] > 1 ? " (" + names[n] + ".ª)" : "");
         c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta) +
           (dirt ? (c.unpavedM >= 50 ? " · 🟫 " + RC.fmtDist(c.unpavedM) + " de terra" : " · sem terra por perto") : RC.surface.text(c.unpavedM));
       });
