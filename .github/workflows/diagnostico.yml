@@ -61,3 +61,19 @@ jobs:
           jq -r '.elements[] | [.id, .tags.highway, (.tags.ref // "-"), (.tags.name // "-"), .tags.toll, (.tags["toll:motorcycle"] // "-"), (.tags["toll:motorcar"] // "-")] | @tsv' t.json | sort -k3 | head -150
           echo "== resumo por ref/toll"
           jq -r '.elements[] | "\(.tags.ref // .tags.name // "?") toll=\(.tags.toll)"' t.json | sort | uniq -c | sort -rn | head -40
+      - name: Valhalla exclude_polygons (quantos quadrados aceita)
+        run: |
+          set +e
+          V="https://valhalla1.openstreetmap.de/route"
+          A='{"lat":38.7369,"lon":-9.1427}'; B='{"lat":41.5330,"lon":-8.7810}'
+          for n in 1 5 10 20 45; do
+            P=$(python3 -c "
+          import json
+          sq=lambda la,lo,m=30: [[lo-m/111320/0.77,la-m/111320],[lo+m/111320/0.77,la-m/111320],[lo+m/111320/0.77,la+m/111320],[lo-m/111320/0.77,la+m/111320],[lo-m/111320/0.77,la-m/111320]]
+          print(json.dumps([sq(39.0+i*0.05,-8.9) for i in range($n)]))")
+            echo "== $n quadrados"
+            curl -s -G "$V" --data-urlencode "json={\"locations\":[$A,$B],\"costing\":\"motorcycle\",\"costing_options\":{\"motorcycle\":{\"use_tolls\":1,\"use_ferry\":0}},\"exclude_polygons\":$P}" | jq -c '{err: .error, code: .error_code, km: .trip.summary.length}'
+          done
+          echo "== exclude_locations (10 pontos)"
+          L=$(python3 -c "import json;print(json.dumps([{'lat':39.0+i*0.05,'lon':-8.9} for i in range(10)]))")
+          curl -s -G "$V" --data-urlencode "json={\"locations\":[$A,$B],\"costing\":\"motorcycle\",\"exclude_locations\":$L}" | jq -c '{err: .error, code: .error_code, km: .trip.summary.length}'
