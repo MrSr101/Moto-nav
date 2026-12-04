@@ -318,3 +318,52 @@ body.routing .plan-btn { bottom: 168px; }
 .sheet .sheet-handle::before { content: ""; position: absolute; left: 50%; top: 10px; width: 44px; height: 5px; margin-left: -22px; border-radius: 3px; background: var(--line); }
 .sheet h3, .sheet .sheet-title-row { touch-action: none; }
 .drawer { touch-action: pan-y; }
+
+/* ---- telemóvel no guiador (450MT, ao lado do painel): mais mapa, números que se leem de longe ---- */
+/* o botão de centrar só aparece quando deixaste de seguir */
+.recenter { transition: opacity .2s, transform .2s; }
+body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.85); }
+/* a próxima indicação é o que mais importa: maior e a cheio */
+.search-chip.has-route #search-sub { font-size: 14px; font-weight: 700; color: var(--text); }
+@media (orientation: landscape) and (max-height: 560px) {
+  .topbar { padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 4px max(10px, env(safe-area-inset-left)); gap: 6px; }
+  .search-chip { flex: 0 1 auto; width: min(400px, 46vw); margin-right: auto; padding: 8px 12px; }
+  .search-chip.has-route { padding: 4px 4px 4px 12px; column-gap: 8px; border-radius: 14px; }
+  .search-chip.has-route #search-label { font-size: 14px; }
+  .search-chip.has-route #search-sub { font-size: 17px; }
+  .chip-x, .search-chip.has-route .chip-x { width: 46px; height: 46px; font-size: 20px; }
+  .icon-btn { width: 44px; height: 44px; border-radius: 14px; }
+  .icon-btn svg { width: 20px; height: 20px; }
+  .lean-gauge { left: max(10px, env(safe-area-inset-left)); top: calc(var(--top-h, 56px) + 4px); width: 58px; padding: 4px 2px 2px; border-radius: 12px; }
+  .lean-gauge .deg { font-size: 17px; }
+  .lean-gauge .lbl { display: none; }
+  .lean-gauge svg { width: 48px; height: 26px; margin-top: 0; }
+  .lean-perm { top: calc(var(--top-h, 56px) + 4px); left: 10px; }
+  .wx-chip { right: max(10px, env(safe-area-inset-right)); top: calc(var(--top-h, 56px) + 4px); padding: 4px 9px; font-size: 15px; border-radius: 12px; }
+  .wx-chip b { font-size: 14px; }
+  .road-sign { top: calc(var(--top-h, 56px) + 4px); max-width: calc(100vw - 220px); padding: 4px 8px 4px 4px; }
+  .road-sign b { font-size: 14px; }
+  .road-sign span { font-size: 13px; -webkit-line-clamp: 1; }
+  .hud-bottom { padding: 0 10px max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); gap: 8px; }
+  .status-pod { padding: 0 4px; gap: 16px; }
+  .route-metric .n { font-size: 30px; }
+  .route-metric .u { font-size: 10px; margin-top: 0; }
+  .speed-pod { padding: 5px 10px 4px; min-width: 66px; border-radius: 14px; }
+  .speed-pod .val { font-size: 28px; }
+  .speed-pod .unit { font-size: 9px; margin-top: 1px; }
+  /* comandos numa coluna à direita, em baixo (a esquerda fica para os números) */
+  .recenter { right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); width: 56px; height: 56px; border-radius: 18px; }
+  .recenter svg { width: 26px; height: 26px; }
+  .plan-btn, body.routing .plan-btn { left: auto; right: max(13px, env(safe-area-inset-right)); bottom: 76px; width: 50px; height: 50px; }
+  .compass { left: auto; right: max(15px, env(safe-area-inset-right)); bottom: 136px; width: 46px; height: 46px; }
+  .compass svg { width: 24px; height: 24px; }
+  .ask-bar { bottom: 70px; left: 10px; right: 76px; }
+  /* painéis de baixo viram painel à esquerda: o mapa (e as linhas das rotas) continua à vista à direita */
+  .sheet { right: auto; width: min(420px, 50vw); max-height: 100vh; border-radius: 0 22px 0 0; border-right: 1px solid var(--line);
+    padding: 6px 16px max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  .sheet .sheet-handle { margin: -2px -16px 2px -16px; }
+  .sheet h3 { margin-bottom: 10px; }
+  .sheet-opt { padding: 12px 14px; min-height: 52px; }
+  .sheet-options { gap: 6px; margin-bottom: 12px; }
+  .sheet-scrim.open { background: rgba(0,0,0,0.15); }
+}

@@ -773,7 +773,11 @@
     list.forEach(function (c, idx) {
       roadLabels(c, COLORS[idx], idx === 0 ? 4 : 3).forEach(function (m) { m.addTo(RC.map); previewLayers.push(m); });
     });
-    RC.fitTemporarily(bounds, { paddingTopLeft: [40, 90], paddingBottomRight: [40, Math.round(RC.map.getSize().y * 0.45)] });
+    // telemóvel deitado: as opções ficam num painel à esquerda, as linhas à direita dele
+    var sz = RC.map.getSize(), side = sz.x > sz.y && sz.y <= 560;
+    RC.fitTemporarily(bounds, side
+      ? { paddingTopLeft: [Math.round(Math.min(420, sz.x * 0.5)) + 30, 60], paddingBottomRight: [30, 30] }
+      : { paddingTopLeft: [40, 90], paddingBottomRight: [40, Math.round(sz.y * 0.45)] });
     var el = RC.$("route-choices-list");
     el.innerHTML = "";
     list.forEach(function (c, idx) {

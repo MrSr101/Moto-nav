@@ -566,7 +566,13 @@ with sync_playwright() as pw:
     check("de noite mostra a lua, não o sol", "🌙" in pins and "☀" not in pins, pins)
     check("resumo diz o tempo à chegada", any("Quando chegares" in t for t in page.evaluate("window.__spoken")), page.evaluate("window.__spoken"))
     box = lambda sel: page.locator(sel).bounding_box()
+    page.evaluate("RC.recenter()"); page.wait_for_timeout(300)
+    check("a seguir a mota, o botão de centrar não aparece (mais mapa)", page.evaluate("getComputedStyle(document.getElementById('btn-recenter')).pointerEvents") == "none")
+    page.evaluate("RC.follow.on = false"); page.wait_for_timeout(300)
+    check("ao deixar de seguir, aparece o botão de centrar", page.evaluate("+getComputedStyle(document.getElementById('btn-recenter')).opacity") == 1)
     check("botão de centrar grande (≥ 70 px)", box("#btn-recenter")["width"] >= 70, box("#btn-recenter"))
+    page.click("#btn-recenter"); page.wait_for_timeout(200)
+    check("centrar volta a seguir", page.evaluate("RC.follow.on") is True)
     check("botão de cancelar grande (≥ 58 px)", box("#chip-x")["width"] >= 58, box("#chip-x"))
     fs = page.evaluate("parseFloat(getComputedStyle(document.querySelector('.route-metric .n')).fontSize)")
     check("km e tempo restantes em letra grande", fs >= 34, fs)
@@ -1045,6 +1051,49 @@ with sync_playwright() as pw:
     page.evaluate("RC.state.lastFixAt = Date.now() - 60000")
     page.wait_for_timeout(6000)
     check("sem posição do GPS, a app volta a pedir a localização sozinha", page.evaluate("window.__watches") > w0, (w0, page.evaluate("window.__watches")))
+
+    # ---------- telemóvel deitado (no guiador): o mapa tem de ocupar quase todo o ecrã ----------
+    state["mode"] = "single"
+    page.set_viewport_size({"width": 892, "height": 412}); page.wait_for_timeout(400)
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Viseu')" % json.dumps(ll(0, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]')
+    page.click("#btn-confirm-route"); page.wait_for_timeout(2000)
+    if not page.evaluate("RC.nav.active()"):
+        page.locator("#route-choices-list .sheet-opt").first.click(); page.wait_for_timeout(500)
+    drive(page, Path(0, 0).straight(200, step=20), every=1, speed=20)
+    page.evaluate("document.getElementById('lean-gauge').classList.add('show'); document.getElementById('wx-chip').classList.add('show'); document.getElementById('wx-chip').innerHTML = '☀️<b>18°</b>'")
+    page.evaluate("RC.recenter()"); page.wait_for_timeout(800)
+    cover = page.evaluate("""() => {
+      const sel = ['#search-chip', '#btn-theme', '#btn-settings', '#lean-gauge', '#wx-chip', '#road-sign', '#status-pod', '.speed-pod', '#btn-recenter', '#btn-plan-trip', '#btn-compass'];
+      const W = innerWidth, H = innerHeight, g = new Uint8Array(W * H / 16); let n = 0;
+      for (const s of sel) { const e = document.querySelector(s); if (!e) continue; const cs = getComputedStyle(e);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) continue;
+        const r = e.getBoundingClientRect();
+        for (let y = Math.max(0, r.top | 0); y < Math.min(H, r.bottom); y += 4) for (let x = Math.max(0, r.left | 0); x < Math.min(W, r.right); x += 4) { const k = (y >> 2) * (W >> 2) + (x >> 2); if (!g[k]) { g[k] = 1; n++; } } }
+      return n / (W * H / 16); }""")
+    page.screenshot(path=os.path.join(OUT, "paisagem.png"))
+    print("paisagem: comandos ocupam %.1f%% do ecrã" % (cover * 100))
+    check("deitado: os comandos ocupam pouco ecrã (< 20%)", cover < 0.20, round(cover * 100, 1))
+    bx = lambda sel: page.locator(sel).bounding_box()
+    check("deitado: próxima indicação e números legíveis de longe", page.evaluate("parseFloat(getComputedStyle(document.querySelector('.route-metric .n')).fontSize)") >= 28 and page.evaluate("parseFloat(getComputedStyle(document.getElementById('speed-val')).fontSize)") >= 26)
+    check("deitado: comandos com tamanho para luvas (≥ 44 px)", all(bx(s)["width"] >= 44 for s in ("#chip-x", "#btn-plan-trip", "#btn-compass", "#btn-settings")), [bx(s)["width"] for s in ("#chip-x", "#btn-plan-trip", "#btn-compass", "#btn-settings")])
+    check("deitado: o destino não ocupa a largura toda", bx("#search-chip")["width"] <= 0.5 * 892, bx("#search-chip"))
+    lb, wb = bx("#lean-gauge"), bx("#wx-chip")
+    check("deitado: inclinómetro e tempo por baixo da barra de cima", lb["y"] >= bx(".topbar")["y"] + bx(".topbar")["height"] - 1 and wb["y"] >= bx(".topbar")["y"] + bx(".topbar")["height"] - 1)
+    page.evaluate("RC.nav.clear()")
+    # escolha de rotas deitado: painel à esquerda, linhas à direita dele
+    state["mode"] = "base"; state["osrm"] = []
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Viseu')" % json.dumps(ll(0, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]')
+    page.click("#btn-confirm-route"); page.wait_for_timeout(2000)
+    sb = page.locator("#route-choices-sheet").bounding_box()
+    page.screenshot(path=os.path.join(OUT, "paisagem_opcoes.png"))
+    check("deitado: as opções ficam num painel à esquerda (o mapa vê-se à direita)", sb and sb["width"] <= 0.5 * 892 + 1 and sb["x"] < 5, sb)
+    page.go_back(); page.wait_for_timeout(300)
+    page.set_viewport_size({"width": 412, "height": 860}); page.wait_for_timeout(300)
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

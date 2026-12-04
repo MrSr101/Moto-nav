@@ -86,6 +86,11 @@ multiply no claro) e largura que acompanha o zoom: o David quer que pareça part
 O David não quer o ecrã cheio: funções novas vão para o menu ☰ Viagem (`trip-sheet`) ou para as Definições,
 nunca botões novos a flutuar no mapa. Na lista de favoritos: tocar no nome = ir, ✎ = mudar o nome.
 Os favoritos são uma "pasta" no menu Viagem (`fav-sheet`, como as voltas gravadas). "Mapa sem rede" e "Abrir GPX" estão nas Definições. Na pesquisa, favoritos e categorias são duas linhas que deslizam para o lado (os resultados cabem por cima do teclado). Nas Definições não há textos de explicação (ocupam espaço).
+O telemóvel vai no guiador de uma CFMoto 450MT (ao lado do painel, um pouco longe): o mapa ocupa quase tudo. Deitado
+(`orientation: landscape` e altura ≤ 560 px): destino estreito à esquerda com a próxima indicação a cheio, inclinómetro e
+tempo pequenos, números em baixo à esquerda, comandos numa coluna à direita, painéis de baixo como painel à esquerda (as
+linhas das opções enquadram-se à direita dele). O botão de centrar só aparece quando deixas de seguir (`body.following`).
+Teste "deitado": os comandos têm de ocupar < 20% do ecrã.
 
 ## Verificar os servidores reais
 O contentor do Claude não chega à OSRM/Valhalla. `.github/workflows/diagnostico.yml` consulta-os no GitHub

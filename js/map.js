@@ -100,7 +100,17 @@
 
   /* ---------- Seguir a posição ----------
      Gestos do utilizador (arrastar, zoom) desligam o "seguir-me"; movimentos feitos pela app não. */
-  RC.follow = { on: true, resumeTimer: null };
+  RC.follow = { resumeTimer: null };
+  // body.following esconde o botão de centrar (só aparece quando deixas de seguir: mais mapa à vista)
+  (function () {
+    var on = true;
+    Object.defineProperty(RC.follow, "on", {
+      get: function () { return on; },
+      set: function (v) { on = !!v; document.body.classList.toggle("following", on); },
+      enumerable: true
+    });
+    document.body.classList.add("following");
+  })();
   var suppress = 0, suppressTimer = null;
   function programmatic(fn) {
     suppress++;
