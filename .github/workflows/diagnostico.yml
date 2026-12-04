@@ -62,5 +62,5 @@ jobs:
           echo "== resumo por ref/toll"
           jq -r '.elements[] | "\(.tags.ref // .tags.name // "?") toll=\(.tags.toll)"' t.json | sort | uniq -c | sort -rn | head -40
       - uses: actions/checkout@v4
-      - name: Valhalla exclude_polygons / exclude_locations
+      - name: Valhalla evitar praças de portagem
         run: python3 tools/diag_valhalla.py

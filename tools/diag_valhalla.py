@@ -1,7 +1,7 @@
-"""Diagnóstico: o Valhalla público aceita exclude_polygons / exclude_locations / use_ferry? Quantos?"""
-import json, urllib.parse, urllib.request
+"""Diagnóstico: evitar praças de portagem no Valhalla público funciona? (exclude_locations vs exclude_polygons)"""
+import json, math, urllib.parse, urllib.request
 V = "https://valhalla1.openstreetmap.de/route"
-A, B = {"lat": 38.7369, "lon": -9.1427}, {"lat": 41.5330, "lon": -8.7810}
+LIS, VIS = {"lat": 38.7369, "lon": -9.1427}, {"lat": 40.6448, "lon": -7.9097}
 
 def q(body, label):
     url = V + "?json=" + urllib.parse.quote(json.dumps(body))
@@ -13,21 +13,36 @@ def q(body, label):
         try:
             d = json.loads(raw)
         except ValueError:
-            d = {"error": f"HTTP {e.code} {raw[:80]!r}"}
-    print(label, "->", json.dumps({"err": d.get("error"), "code": d.get("error_code"), "km": (d.get("trip") or {}).get("summary", {}).get("length"), "url_len": len(url)}))
+            d = {"error": f"HTTP {e.code}"}
+    t = d.get("trip") or {}
+    names = []
+    for m in (t.get("legs") or [{}])[0].get("maneuvers", []):
+        for n in m.get("street_names") or []:
+            if n.startswith("A") and n not in names:
+                names.append(n)
+    print(label, "->", json.dumps({"err": d.get("error"), "km": t.get("summary", {}).get("length"), "min": round(t.get("summary", {}).get("time", 0) / 60), "toll": t.get("summary", {}).get("has_toll"), "A": names[:12]}, ensure_ascii=False))
 
-def sq(la, lo, m=30):
+def dist(a, b):
+    return math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * math.cos(math.radians(a[0])))
+
+d = json.load(open("data/toll/points.json"))
+refs = d["refs"]
+pts = [(p[0] / 1e5, p[1] / 1e5, refs[p[2]] if p[2] >= 0 else "") for p in d["p"]]
+a1 = [p for p in pts if p[2] == "A1" and 38.75 < p[0] < 40.7]
+print("praças da A1 entre Lisboa e Viseu:", len(a1))
+# grupos (praça com várias cabines = um grupo)
+groups = []
+for p in a1:
+    g = next((g for g in groups if dist(g[0], p) < 300), None)
+    (g.append(p) if g else groups.append([p]))
+print("grupos:", len(groups))
+def sq(g, m=40):
+    la = [p[0] for p in g]; lo = [p[1] for p in g]
     a, b = m / 111320, m / 111320 / 0.77
     r = lambda v: round(v, 5)
-    return [[r(lo - b), r(la - a)], [r(lo + b), r(la - a)], [r(lo + b), r(la + a)], [r(lo - b), r(la + a)], [r(lo - b), r(la - a)]]
-
-base = {"locations": [A, B], "costing": "motorcycle", "costing_options": {"motorcycle": {"use_tolls": 1, "use_ferry": 0}}}
-q(base, "sem exclusões")
-for n in (20, 30, 40, 60):
-    q(dict(base, exclude_polygons=[sq(39.0 + i * 0.05, -8.9) for i in range(n)]), f"{n} quadrados de 60 m")
-q(dict(base, exclude_locations=[{"lat": 39.0 + i * 0.05, "lon": -8.9} for i in range(10)]), "10 exclude_locations")
-q(dict(base, exclude_locations=[{"lat": 39.0 + i * 0.02, "lon": -8.9} for i in range(50)]), "50 exclude_locations")
-q(dict(base, exclude_polygons=[sq(39.0 + i * 0.05, -8.9, 300) for i in range(10)]), "10 quadrados de 600 m")
-q(dict(base, exclude_polygons=[sq(39.0 + i * 0.05, -8.9, 1000) for i in range(5)]), "5 quadrados de 2 km")
-# passar a A1 de Lisboa ao Porto: excluir a praça de Alverca/Castanheira obriga a outro caminho?
-q(dict(base, exclude_polygons=[sq(38.988, -8.985, 150)]), "praça de portagem perto de Alverca (A1)")
+    return [[r(min(lo) - b), r(min(la) - a)], [r(max(lo) + b), r(min(la) - a)], [r(max(lo) + b), r(max(la) + a)], [r(min(lo) - b), r(max(la) + a)], [r(min(lo) - b), r(min(la) - a)]]
+base = {"locations": [LIS, VIS], "costing": "motorcycle", "costing_options": {"motorcycle": {"use_tolls": 1, "use_ferry": 0}}}
+q(base, "normal (use_tolls 1)")
+q(dict(base, costing_options={"motorcycle": {"use_tolls": 0}}), "use_tolls 0")
+q(dict(base, exclude_locations=[{"lat": round(p[0], 5), "lon": round(p[1], 5)} for p in a1[:50]]), f"exclude_locations ({min(50, len(a1))} cabines)")
+q(dict(base, exclude_polygons=[sq(g) for g in groups[:20]]), f"exclude_polygons ({min(20, len(groups))} praças)")
