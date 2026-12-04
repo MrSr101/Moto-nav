@@ -68,5 +68,35 @@
     return out;
   }
 
-  RC.turns = { build: build, phrase: phrase };
+  /* Estrada em que se vai em cada troço da rota: [{along, ref, name}] (ref "A1", name "Autoestrada do Norte").
+     Serve para mostrar no ecrã em que estrada estás. */
+  function roads(raw, coords, cuts) {
+    if (!raw || !raw.legs) return [];
+    cuts = cuts || [];
+    var cum = RC.cumDist(coords), n = coords.length, last = 0, out = [];
+    raw.legs.forEach(function (leg) {
+      (leg.steps || []).forEach(function (st) {
+        var loc = st.maneuver && st.maneuver.location;
+        if (!loc || (st.maneuver.type === "arrive")) return;
+        var q = [loc[1], loc[0]], best = -1, bd = 60;
+        for (var i = last; i < n; i++) {
+          var dd = RC.fastDist(q, coords[i]);
+          if (dd < bd) { bd = dd; best = i; if (dd < 1) break; }
+          else if (best >= 0 && cum[i] - cum[best] > 300) break;
+        }
+        if (best < 0) return;
+        last = best;
+        var a = cum[best];
+        if (cuts.some(function (c) { return a > c.from - 25 && a < c.to + 25; })) return;
+        var shift = cuts.reduce(function (s, c) { return c.to < a ? s + (c.to - c.from) : s; }, 0);
+        var ref = (st.ref || "").split(";")[0].trim().replace(/^([A-Z]+)\s+(\d)/, "$1$2");
+        var name = (st.name || "").trim();
+        if (st.mode === "ferry") { ref = ""; name = name || "Ferry"; }
+        out.push({ along: a - shift, ref: ref, name: name === ref ? "" : name });
+      });
+    });
+    return out;
+  }
+
+  RC.turns = { build: build, phrase: phrase, roads: roads };
 })(window.RC);
