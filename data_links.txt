@@ -1,0 +1,4 @@
+rav.html:https://radaresavista.pt/wp-content/plugins/webp-express/js/picturefill.min.js
+rav.html:https://unpkg.com/leaflet@1.9.4/dist/leaflet.js
+rav_concelhos.html:https://radaresavista.pt/wp-content/plugins/webp-express/js/picturefill.min.js
+rav_concelhos.html:https://unpkg.com/leaflet@1.9.4/dist/leaflet.js
