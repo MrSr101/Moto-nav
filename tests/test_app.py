@@ -191,7 +191,7 @@ def handle(rt):
             return js({"trip": valhalla_trip(STRAIGHT, shift_x=8000, speed=8.0)})
         if state["mode"] == "freesearch":
             # só encontra o caminho grátis quando lhe dizem para evitar a praça de portagem
-            if q.get("exclude_polygons"):
+            if q.get("exclude_locations"):
                 return js({"trip": valhalla_trip(STRAIGHT, shift_x=7600, speed=9.0)})
             return js({"trip": valhalla_trip(STRAIGHT, shift_x=7000, speed=14.0, toll=True)})
         return rt.fulfill(status=400, content_type="application/json", body=json.dumps({"error": "sem dados (teste)", "error_code": 442}))
@@ -933,7 +933,7 @@ with sync_playwright() as pw:
     titles = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
     subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
     check("sem portagens: encontra o caminho grátis evitando a praça (pede ao Valhalla para não passar lá)",
-          any(q.get("exclude_polygons") for q in state["valhalla"]) and titles and "sem portagens" in titles[0], (titles, len(state["valhalla"])))
+          any(q.get("exclude_locations") for q in state["valhalla"]) and titles and "sem portagens" in titles[0], (titles, len(state["valhalla"])))
     check("e mostra também a mais rápida, com o preço da portagem (preço da A1 por km)", len(titles) >= 2 and "mais rápida" in titles[1] and "0,30 € de portagem" in subs[1], (titles, subs))
     page.go_back(); page.wait_for_timeout(300)
 

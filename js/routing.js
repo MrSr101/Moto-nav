@@ -123,7 +123,8 @@
       locations: points.map(function (p, i) { return { lat: +p[0].toFixed(6), lon: +p[1].toFixed(6), type: i === 0 || i === points.length - 1 ? "break" : "through" }; }) };
     body.costing_options[costing] = co;
     if (opts.alternates && points.length === 2) body.alternates = opts.alternates;
-    if (opts.exclude && opts.exclude.length) body.exclude_polygons = opts.exclude.map(function (p) { return square(p, 30); });
+    // sítios onde não pode passar: cada praça/pórtico tira a estrada onde está (máx. 50 no servidor público)
+    if (opts.exclude && opts.exclude.length) body.exclude_locations = opts.exclude.map(function (p) { return { lat: +p[0].toFixed(5), lon: +p[1].toFixed(5) }; });
     return valhallaGet(body).then(function (d) {
       if (!d || !d.trip) return [];
       return [d.trip].concat((d.alternates || []).map(function (a) { return a.trip; })).filter(Boolean).map(vToOsrm);
@@ -131,10 +132,7 @@
   }
   RC.valhallaRoutes = valhallaRoutes;
   // quadrado de lado 2·m metros à volta de p, no formato do Valhalla ([lon, lat])
-  function square(p, m) {
-    var dla = m / 111320, dlo = m / (111320 * Math.cos(RC.toRad(p[0])));
-    return [[p[1] - dlo, p[0] - dla], [p[1] + dlo, p[0] - dla], [p[1] + dlo, p[0] + dla], [p[1] - dlo, p[0] + dla], [p[1] - dlo, p[0] - dla]];
-  }
+  var MAX_EXCLUDE = 50; // o Valhalla público aceita até 50 sítios a evitar por pedido (confirmado no diagnóstico)
 
   /* ---------- Portagens ----------
      Primeira estimativa pelas manobras com "toll" (só o Valhalla as marca); depois RC.surface.annotate
@@ -246,7 +244,7 @@
       list.forEach(function (c) {
         if (isFree(c)) return;
         (c.tollPoints || []).forEach(function (x) {
-          if (excl.length < 45 && !excl.some(function (e) { return RC.fastDist(e, x.p) < 60; })) excl.push(x.p);
+          if (excl.length < MAX_EXCLUDE && !excl.some(function (e) { return RC.fastDist(e, x.p) < 12; })) excl.push(x.p);
         });
       });
     }
@@ -254,6 +252,7 @@
       addPaid(seedList);
       if (!excl.length && !seedList.some(function (c) { return c.ferry; })) return Promise.resolve(found);
       return collect([valhallaRoutes(points, { tolls: 1, ferry: 0, exclude: excl.slice(), alternates: n === 0 ? 1 : 0 })]).then(function (list) {
+        debug("sem pagar, volta " + (n + 1) + " (" + excl.length + " praças a evitar)", list);
         found = found.concat(list);
         if (!list.length || list.some(isFree) || n >= 2) return found;
         return round(n + 1, list);

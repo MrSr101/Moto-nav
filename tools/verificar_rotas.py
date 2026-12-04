@@ -43,7 +43,8 @@ def main(base):
             print("\n=== " + nome + " (" + str(info["secs"]) + " s)")
             for x in info["opts"]: print("  - " + x)
             if info["active"]: print("  (rota única ativa) " + info["label"] + " · " + info["chip"])
-            for x in info["dbg"]: print("    dbg: " + json.dumps(x, ensure_ascii=False)[:400])
+            for x in info["dbg"]:
+                if x["w"] != "collect": print("    dbg: " + json.dumps(x, ensure_ascii=False)[:900])
             page.screenshot(path="verificar_%d.png" % len(out))
             out.append({"caso": nome, **info})
             if page.evaluate("RC.nav.active()"): page.evaluate("RC.nav.clear()")
