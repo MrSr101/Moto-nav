@@ -94,5 +94,6 @@ jobs:
           git add data
           if git diff --cached --quiet; then echo "Sem alterações nos dados"; exit 0; fi
           git commit -q -m "Atualizar dados de Portugal (OpenStreetMap)"
-          git push
+          # entretanto pode ter havido outros envios (o gerador demora): junta-os antes de enviar
+          for i in 1 2 3; do git pull -q --rebase origin main && git push && break; sleep 5; done
           gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "pedido de publicação falhou (a página atualiza no próximo envio)"
