@@ -547,6 +547,8 @@ with sync_playwright() as pw:
     page.click("#btn-confirm-loop"); page.wait_for_timeout(3500)
     subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
     check("volta de terra: a com mais terra primeiro", bool(subs) and "de terra" in subs[0], subs)
+    check("volta de terra: pede ao Valhalla de mota a preferir terra (a OSRM de carro não anda em caminhos)",
+          any(q.get("costing") == "motorcycle" and q["costing_options"]["motorcycle"].get("use_trails") == 1 for q in state.get("valhalla", [])))
     page.go_back(); page.wait_for_timeout(300)
     state["osrm"] = []
     page.click("#btn-plan-trip"); page.wait_for_timeout(150); page.click("#btn-open-loop"); page.wait_for_timeout(200)
@@ -874,7 +876,14 @@ with sync_playwright() as pw:
     page.evaluate("RC.ui.chooseDest(%s, 'Teste terra')" % json.dumps(ll(2400, 3000)))
     page.click('#route-sheet .sheet-opt[data-mode="offroad"]'); page.click("#btn-confirm-route"); page.wait_for_timeout(3000)
     opts = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
-    check("off-road: primeira opção é a que passa pela terra", bool(opts) and opts[0].startswith("Mais terra"), opts)
+    ob = Path(0, 0).straight(1500, step=20); ob.h = 180; ob.straight(1500, step=20)
+    check("deteta idas e voltas (vai e volta pelo mesmo caminho)", page.evaluate("(c) => RC.revisit(c)", [ll(x, y) for x, y in ob.pts]) > 0.4)
+    check("caminho normal não é ida e volta", page.evaluate("(c) => RC.revisit(c)", [ll(x, y) for x, y in Path(0, 0).straight(3000, step=20).pts]) < 0.02)
+    # estrada de terra AO LADO da rota (a 7 m, paralela): não é a rota a ir por terra
+    side = page.evaluate("(c) => RC.surface.analyse(c).then(r => r.length)", [ll(2007, y) for y in range(900, 1900, 20)])
+    on = page.evaluate("(c) => RC.surface.analyse(c).then(r => r.length)", [ll(2001, y) for y in range(900, 1900, 20)])
+    check("terra: uma estrada de terra paralela a 7 m não conta; por cima dela conta", side == 0 and on == 1, (side, on))
+    check("off-road: primeira opção é a que passa pela terra", bool(opts) and opts[0].startswith("Terra"), opts)
     page.go_back(); page.wait_for_timeout(300)
 
     # ---------- radares aos pares (um em cada sentido) ----------
@@ -1094,6 +1103,36 @@ with sync_playwright() as pw:
     check("deitado: as opções ficam num painel à esquerda (o mapa vê-se à direita)", sb and sb["width"] <= 0.5 * 892 + 1 and sb["x"] < 5, sb)
     page.go_back(); page.wait_for_timeout(300)
     page.set_viewport_size({"width": 412, "height": 860}); page.wait_for_timeout(300)
+
+    # ---------- zoom e rotação com dois dedos (telemóvel) ----------
+    cdp = ctx.new_cdp_session(page)
+    cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+    page.evaluate("window.__ze = 0; RC.map.on('zoomend', () => window.__ze++); window.__z0 = RC.map.getZoom(); window.__b0 = RC.map.getBearing()")
+    def touch(kind, pts):
+        cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(pts)]})
+    touch("touchStart", [(156, 430), (256, 430)])
+    for k in range(1, 21):
+        touch("touchMove", [(156 - 4 * k, 430 + 0.4 * k), (256 + 4 * k, 430 - 0.4 * k)]); page.wait_for_timeout(16)
+    ze_mid = page.evaluate("window.__ze")
+    touch("touchEnd", [])
+    page.wait_for_timeout(800)
+    r = page.evaluate("[window.__ze, RC.map.getZoom() - window.__z0, RC.map.getBearing() - window.__b0]")
+    print("zoomend durante o gesto:", ze_mid, "fim:", r)
+    check("zoom com dois dedos: não redesenha tudo a meio do gesto", ze_mid == 0, ze_mid)
+    check("zoom com dois dedos: aproxima e termina uma vez", r[1] > 0.5 and r[0] >= 1, r)
+    check("zoom com dois dedos ligeiramente torto não roda o mapa", abs(r[2]) < 0.01, r)
+    import math as _m
+    page.evaluate("window.__b0 = RC.map.getBearing()")
+    cx, cy, R0 = 206, 430, 60
+    pts = lambda a: [(cx - R0 * _m.cos(a), cy - R0 * _m.sin(a)), (cx + R0 * _m.cos(a), cy + R0 * _m.sin(a))]
+    touch("touchStart", pts(_m.radians(30)))
+    for k in range(1, 21):
+        touch("touchMove", pts(_m.radians(30 + 2 * k))); page.wait_for_timeout(16)
+    touch("touchEnd", []); page.wait_for_timeout(500)
+    db = page.evaluate("((RC.map.getBearing() - window.__b0) % 360 + 540) % 360 - 180")
+    print("rodou", db)
+    check("rodar com dois dedos continua a funcionar (depois de 15° de torção)", 15 < abs(db) < 35, db)
+    check("só a mota desliza: os outros marcadores não têm atraso", page.evaluate("getComputedStyle(document.querySelector('.leaflet-marker-icon:not(.bike-marker)') || document.body).transitionDuration") in ("0s", "") )
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

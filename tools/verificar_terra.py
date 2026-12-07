@@ -22,6 +22,8 @@ CASOS = [
     ("Casa -> Ericeira off-road", HOME, [38.9630, -9.4150], "offroad", "any"),
     ("Casa -> Montelavar off-road", HOME, [38.8480, -9.2780], "offroad", "any"),
     ("Volta de terra 40 km", HOME, None, "loop:dirt:40", "any"),
+    ("Volta de terra 25 km", HOME, None, "loop:dirt:25", "any"),
+    ("Volta rápida 40 km (só alcatrão)", HOME, None, "loop:fast:40", "paved"),
 ]
 
 last = [0.0]
@@ -62,7 +64,7 @@ def main(base):
         page = ctx.new_page()
         for nome, o, d, mode, surf in CASOS:
             page.goto(base + "/index.html"); page.wait_for_timeout(4000)
-            page.evaluate("(a) => { window.__rcKeep = true; window.__rcCands = []; RC.settings.tollPref = 'without'; RC.settings.surface = a[0]; RC.saveSettings(); RC.state.lastLatLng = a[1]; }", [surf, o])
+            page.evaluate("(a) => { window.__rcKeep = true; window.__rcMaxMed = 99; window.__rcCands = []; RC.settings.tollPref = 'without'; RC.settings.surface = a[0]; RC.saveSettings(); RC.state.lastLatLng = a[1]; }", [surf, o])
             t0 = time.time()
             if mode.startswith("loop:"):
                 _, style, km = mode.split(":")
@@ -83,7 +85,7 @@ def main(base):
                 const cum = RC.cumDist(c.coords);
                 const cut = (a, b) => c.coords.filter((_, i) => cum[i] >= a && cum[i] <= b);
                 cands.push({ km: +(c.distance / 1000).toFixed(1), min: Math.round(c.duration / 60), eng: (c.raw && c.raw.engine) || 'osrm', terra: Math.round(c.unpavedM || 0),
-                  runs: (c.unpaved || []).map(r => ({ len: Math.round(r.len), coords: cut(r.from - 20, r.to + 20) })),
+                  runs: (c.unpaved || []).map(r => ({ len: Math.round(r.len), md: r.md, coords: cut(r.from - 20, r.to + 20) })),
                   coords: c.distance < 60000 ? RC.resample(c.coords, 25) : null });
               }
               return { opts, active: RC.nav.active(), label: document.getElementById('search-label').textContent, cands };
@@ -105,7 +107,7 @@ def main(base):
                         ways.append("%s %s surf=%s tt=%s val=%s/%s %.0fm" % (e.get("way_id"), t.get("highway", "?"), t.get("surface", "-"), t.get("tracktype", "-"),
                                     e.get("surface"), "terra" if e.get("unpaved") else "alc", e.get("length", 0) * 1000))
                     ok = val_unp >= 0.4 * r["len"]
-                    print("    troço %d m (%.5f,%.5f): Valhalla diz %d m sem alcatrão -> %s%s" % (r["len"], r["coords"][len(r["coords"]) // 2][0], r["coords"][len(r["coords"]) // 2][1],
+                    print("    troço %d m, mediana %.1f m (%.5f,%.5f): Valhalla diz %d m sem alcatrão -> %s%s" % (r["len"], r.get("md") or 0, r["coords"][len(r["coords"]) // 2][0], r["coords"][len(r["coords"]) // 2][1],
                           val_unp, "CONFIRMADO" if ok else "FALSO POSITIVO?", (" erro: " + str(err)) if err else ""))
                     for w in ways[:8]: print("       " + w)
                     caso["runs"].append({"len": r["len"], "val_unp": val_unp, "ok": ok, "ways": ways, "erro": err})

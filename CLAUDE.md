@@ -11,9 +11,9 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 |---|---|
 | `js/core.js` | definições (`RC.settings`, localStorage `motonav_settings_v1`), estado do GPS (`RC.state`), geometria (`haversine`, `fastDist`, `resample`, `SpatialGrid`, `overlap`), `toast`, `fetchJson` com tempo limite |
 | `js/voice.js` | `RC.speak(texto, {urgent})`, escolha da voz mais natural (pt-PT primeiro), `sayDist`/`sayDur` para falar números; `RC.stopSpeech` ao cancelar; ao sair da app só se cala se NÃO houver viagem |
-| `js/map.js` | mapa (rodar com dois dedos, bússola), estilos (`osmfr` por omissão; NUNCA usar tile.openstreetmap.org), seguir/rodar (bearing = 360 − rumo), marcador |
+| `js/map.js` | mapa (rodar com dois dedos, bússola), estilos (`osmfr` por omissão; NUNCA usar tile.openstreetmap.org), seguir/rodar (bearing = 360 − rumo), marcador; correção do leaflet-rotate: durante o gesto de dois dedos NÃO dá o zoom por terminado a cada movimento (`_animateZoomNoDelay` parado enquanto há gesto: antes redesenhava tudo ~60×/s e no telemóvel as linhas e estrelas atrasavam-se) e só roda depois de 15° de torção; só a mota (`.bike-marker`) tem transição |
 | `js/curves.js` | `analyseCurves` (curvas e gravidade), `findSpikes`/`trimSpikes` (troços "ida e volta"), `curveSummary` |
-| `js/surface.js` | terra (`data/unpaved/`, troços ≥ 50 m, inclui caminhos `track` com acesso) e portagens (`data/toll/`, ≥ 250 m, mesmo sentido; só contam se a rota passar numa praça/pórtico de `data/toll/points.json` ou tiver ≥ 15 km — sistema aberto; a Valhalla sem portagem manda) de cada rota; valor = km × preço da autoestrada (`rates`) + pontes do Tejo (valor fixo); `c.tollPoints` = praças por onde passa; `settings.surface` = "paved" evita terra; `nearestDirt` para off-road |
+| `js/surface.js` | terra (`data/unpaved/`, troços ≥ 50 m, inclui caminhos `track` com acesso; qualidade `q` 0 boa/1 normal/2 má → `c.dirtValue`; um troço só conta se a mediana da distância da rota à estrada de terra for ≤ 5 m: estradas de terra AO LADO da rota não contam; `dirtSpot` = sítio com mais terra boa num raio) e portagens (`data/toll/`, ≥ 250 m, mesmo sentido; só contam se a rota passar numa praça/pórtico de `data/toll/points.json` ou tiver ≥ 15 km — sistema aberto; a Valhalla sem portagem manda) de cada rota; valor = km × preço da autoestrada (`rates`) + pontes do Tejo (valor fixo); `c.tollPoints` = praças por onde passa; `settings.surface` = "paved" evita terra; `nearestDirt` para off-road |
 | `js/routing.js` | OSRM (fila de 2 pedidos; a pública NÃO exclui nem marca portagens) + Valhalla FOSSGIS de mota (1 pedido/s: `use_tolls`, `use_trails`, `shortest`, `exclude_unpaved`), convertido para o formato OSRM (`vToOsrm`); modos fast / shortest / curvy_tight / curvy / offroad / loop; "Com portagens" só paga se poupar > 5 min ou 10%; ferry (Setúbal–Tróia, ~13 €) conta como pago (`ferryOf`, `use_ferry`); caminho grátis a sério com `findFree` (só com "Sem"; Valhalla `exclude_polygons`: um retângulo por praça onde os outros pagam, máx. 20 e 10 km de perímetro no servidor público, até 3 voltas; `exclude_locations` não serve: só tira uma faixa); com "Sem" cada € pesa 15 min; `choose()` dá a recomendada + a mais rápida (se poupar ≥ 5 min, com o preço) + outra que faça sentido; se só sobrar uma, junta a melhor por outro caminho que não pague mais (até +15 min/+40%), para o David poder escolher; `window.__rcDebug` regista os candidatos; escolha de rotas minimizável |
 | `js/nav.js` | rota ativa: desenho, projeção, avisos por voz, recálculo (fast/shortest → destino; outros → volta a juntar-se à rota); chegada (fim da rota, perto do destino, ou parado 8 s perto) → resumo (`arrival-sheet`) e a rota termina 5 s depois; sair da app a meio → notificação "toca para voltar" (o `sw.js` foca a app) e, ao voltar, segue-te e diz a próxima indicação |
 | `js/radars.js` | radares de `data/radars.json` (lista oficial da ANSR + Câmara de Lisboa; reserva: Overpass); no mapa só os da rota, ou todos se `radarShow = "all"`; voz à distância `radarWarn` e a 100 m, só no teu sentido (`direction` do OSM ou, nos pares, o da direita); controlos de velocidade média (`s` no JSON) com média em tempo real |
@@ -47,6 +47,10 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 - `.github/workflows/verificar.yml` + `tools/verificar_rotas.py`: abre a app no GitHub e pede rotas REAIS (Lisboa→Viseu,
   Esposende, Setúbal→Tróia, Guarda…) e escreve as opções no registo. Usar para confirmar mudanças de rotas.
 
+- Terra: `.github/workflows/terra.yml` + `tools/verificar_terra.py` conferem cada troço que a app marca como terra em
+  rotas reais com o Valhalla `trace_attributes` (piso de cada estrada) e as etiquetas do OSM (API). 1.ª verificação:
+  28 de 35 confirmados; os 7 falsos eram todos o mesmo troço de terra paralelo a uma estrada (daí a regra dos 5 m).
+
 ## Dados de Portugal
 `tools/build_data.py` + `.github/workflows/dados.yml` geram `data/` a partir do OpenStreetMap (Geofabrik) no dia 1 de
 cada mês, ou quando o gerador muda, ou à mão no separador Actions. Formato de cada zona:
@@ -76,6 +80,13 @@ multiply no claro) e largura que acompanha o zoom: o David quer que pareça part
   (abrir com a localização desligada e ligá-la depois tem de funcionar sem reabrir a app).
 - Radares: na rota só os do teu sentido (fora os com `dir` oposto e os da faixa do outro lado, > 12 m à esquerda).
 - Linhas das opções finas (2,5–3,5 px com contorno leve) para se verem os nomes das estradas; toque numa linha larga invisível.
+- Off-road A→B: terra boa que faça sentido, NUNCA idas e voltas (`RC.revisit` < 4%, sem cortes `fixed`), no máx.
+  1,6× o tempo da mais rápida + 10 min; ordem = terra boa por minuto a mais (1 km = 4 min); se só houver uma com terra
+  junta a normal sem terra. Volta de terra: Valhalla de mota `use_trails: 1` pelos `dirtSpot` (a OSRM de carro não anda
+  em caminhos), só voltas com terra a sério (≥ 10% e ≥ 500 m); se não houver, "Pouca terra por aqui".
+- "Só alcatrão" é SEMPRE sem terra, seja qual for o desvio (`onlyPaved`); se todas tiverem (destino em terra),
+  ficam as com menos e o título diz "Não há caminho só de alcatrão". Opções: com poucas, pede caminhos pelos lados
+  também ao Valhalla (sem portagens/terra), para haver alternativas.
 - "Só alcatrão": havendo caminho sem terra, as opções com terra nem aparecem (A→B e voltas Rápida/Curvas; as voltas
   com terra pedem a mesma volta ao Valhalla com `exclude_unpaved`). O recálculo a meio respeita "sem portagens" e
   "só alcatrão" (`RC.quickRoute(points, {free, paved})`).

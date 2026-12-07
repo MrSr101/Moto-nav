@@ -360,17 +360,18 @@
      2) a mais rápida de todas, se poupar pelo menos 5 min (com o preço à vista: podes escolher pagar);
      3) outra que faça sentido: grátis sem demorar muito mais, ou que paga menos sem demorar muito mais.
      Fora: mais lentas E mais caras do que outra opção (não fazem sentido). */
+  function onlyPaved(pool) {
+    if (!RC.surface.avoid() || !pool.length) return pool;
+    var clean = pool.filter(function (c) { return (c.unpavedM || 0) < 50; });
+    if (clean.length) return clean;
+    var minU = Math.min.apply(null, pool.map(function (c) { return c.unpavedM || 0; }));
+    return pool.filter(function (c) { c.noPaved = true; return (c.unpavedM || 0) <= minU + 100; });
+  }
   function choose(pool) {
     if (!pool.length) return [];
-    // "Só alcatrão": uma opção com terra sai se houver outra sem terra que não pague mais e não demore muito
-    // mais (+20% ou +15 min). Assim a terra não obriga a pagar portagens nem a voltas enormes.
-    if (RC.surface.avoid()) {
-      var clean = pool.filter(function (c) { return (c.unpavedM || 0) < 50; });
-      pool = pool.filter(function (c) {
-        if ((c.unpavedM || 0) < 50) return true;
-        return !clean.some(function (k) { return paid(k) <= paid(c) + 0.05 && k.duration <= c.duration * 1.2 + 900; });
-      });
-    }
+    // "Só alcatrão" é só alcatrão: havendo caminhos sem terra, os com terra nem aparecem (seja qual for o
+    // desvio). Se TODOS tiverem terra (o destino é numa estrada de terra, por exemplo), ficam os com menos.
+    pool = onlyPaved(pool);
     var byTime = pool.slice().sort(function (a, b) { return a.duration - b.duration; });
     var byCost = pool.slice().sort(function (a, b) { return cost(a) - cost(b); });
     var primary = byCost[0], list = [primary];
@@ -441,7 +442,10 @@
         // poucas alternativas: tenta caminhos pelos lados
         var off = clamp(straight * 0.12, 0.8, 10);
         var vias = viaPoints(origin, dest, [0.5], [off]);
-        return collect(vias.map(function (v) { return osrmRoutes([origin, v, dest]); })).then(function (extra) {
+        // pela OSRM e pelo Valhalla (este sabe fugir às portagens e à terra), um de cada lado
+        var ej = vias.map(function (v) { return osrmRoutes([origin, v, dest]); });
+        vias.forEach(function (v) { ej.push(valhallaRoutes([origin, v, dest], { paved: RC.surface.avoid(), tolls: S.tollPref === "without" ? 0 : 0.5 })); });
+        return collect(ej).then(function (extra) {
           var limit = list[0].duration * 1.35;
           extra = extra.filter(function (c) { return c.duration <= limit && !c.fixed && !c.remaining.length && (S.tollPref !== "without" || isFree(c) || pool[0].noFree); });
           list = choose(pool.concat(extra));
@@ -488,17 +492,13 @@
     }).then(function (r) {
       if (!r.length) return [];
       var ok = r[0], shortest = r[1], maxDist = r[2];
-      // "Só alcatrão": se houver caminhos sem terra, ficam só esses
-      var clean = ok.filter(function (c) { return c.unpavedM < 50; });
-      if (RC.surface.avoid() && !clean.length) ok.sort(function (a, b) { return a.unpavedM - b.unpavedM; }); // todos têm terra: menos terra primeiro
-      else {
-        if (RC.surface.avoid()) ok = clean;
-        ok.sort(function (a, b) { return b.meta.curveScore - a.meta.curveScore; });
-      }
+      // "Só alcatrão": se houver caminhos sem terra, ficam só esses (senão os com menos terra)
+      ok = onlyPaved(ok);
+      ok.sort(function (a, b) { return b.meta.curveScore - a.meta.curveScore; });
       var list = distinct(ok, 3);
       return avoidDirt([origin, dest], list[0]).then(function (extra) {
         extra = extra.filter(function (c) { return c.distance <= maxDist && (S.tollPref !== "without" || isFree(c)); });
-        if (extra.length) { extra.sort(function (a, b) { return a.unpavedM - b.unpavedM; }); list = distinct([extra[0]].concat(list), 3); }
+        if (extra.length) { extra.sort(function (a, b) { return a.unpavedM - b.unpavedM; }); list = distinct(onlyPaved([extra[0]].concat(list)), 3); }
         return label(ensureFreeOption(list, ok), tight ? "curvy_tight" : "curvy", shortest);
       });
     });
@@ -515,38 +515,67 @@
       return strictFree([origin, dest], all, { shortest: true });
     }).then(function (ok) {
       if (!ok.length) return [];
-      if (RC.surface.avoid()) { var clean = ok.filter(function (c) { return c.unpavedM < 50; }); if (clean.length) ok = clean; }
+      ok = onlyPaved(ok);
       ok.sort(function (a, b) { return a.distance - b.distance; });
       return label(ensureFreeOption(distinct(ok, 3), ok), "shortest", ok[0].distance);
     });
   }
 
-  /* Off-road: vai à procura de estradas de terra até ao destino.
-     1) Valhalla de mota com "use_trails = 1" (prefere terra e caminhos);
-     2) pontos de passagem "agarrados" às estradas de terra mais perto da linha reta (data/unpaved);
-     Fica primeiro a opção com MAIS km de terra (até 3x a distância mais curta). */
-  function planOffroad(origin, dest) {
-    var straight = RC.haversine(origin, dest) / 1000, r = clamp(straight * 300, 1500, 12000);
-    var spots = [0.3, 0.5, 0.7].map(function (f) { return [origin[0] + (dest[0] - origin[0]) * f, origin[1] + (dest[1] - origin[1]) * f]; });
-    return Promise.all(spots.map(function (p) { return RC.surface.nearestDirt(p, r); })).then(function (dirt) {
-      dirt = dirt.filter(Boolean).filter(function (d, i, a) { return !a.slice(0, i).some(function (e) { return RC.fastDist(d, e) < 800; }); });
-      var jobs = [valhallaRoutes([origin, dest], { trails: 1, alternates: 2 }), osrmRoutes([origin, dest])];
-      if (dirt.length) {
-        jobs.push(valhallaRoutes([origin].concat(dirt, [dest]), { trails: 1 }));
-        jobs.push(osrmRoutes([origin].concat(dirt, [dest])));
-        dirt.forEach(function (d) { jobs.push(osrmRoutes([origin, d, dest])); });
+  /* quanto de um caminho volta a passar por onde já passou (ida e volta, laçadas): 0 a 1 */
+  function revisit(coords, skipM) {
+    var P = RC.resample(coords, 25), grid = {}, cell = 25 / 111320, again = 0, n = 0, skip = Math.round((skipM || 0) / 25);
+    P.forEach(function (q, i) {
+      var cy = Math.floor(q[0] / cell), cx = Math.floor(q[1] / cell), hit = false;
+      for (var dy = -1; dy <= 1 && !hit; dy++) for (var dx = -1; dx <= 1 && !hit; dx++) {
+        var l = grid[(cy + dy) + ":" + (cx + dx)];
+        if (l) for (var j = 0; j < l.length; j++) if (i - l[j] > 12 && RC.fastDist(q, P[l[j]]) < 20) { hit = true; break; }
       }
+      // nas voltas, sair e chegar pela mesma estrada perto de casa é normal: não conta
+      if (i >= skip && i < P.length - skip) { n++; if (hit) again++; }
+      (grid[cy + ":" + cx] || (grid[cy + ":" + cx] = [])).push(i);
+    });
+    return n ? again / n : 0;
+  }
+  RC.revisit = revisit;
+
+  /* Off-road até um destino: estradas de terra BOAS que façam sentido para lá chegar, sem idas e voltas.
+     - pontos de passagem nos sítios com mais terra boa perto da linha reta (data/unpaved, com a qualidade);
+     - Valhalla de mota a preferir terra (use_trails), direto e por esses sítios;
+     - fora: as que demoram muito mais (> 1,6× a mais rápida + 10 min), as muito mais compridas, e as que
+       voltam para trás ou passam duas vezes no mesmo sítio (para isso há a volta circular);
+     - ficam primeiro as com mais terra boa por cada minuto a mais (1 km de terra "vale" 4 min). */
+  function planOffroad(origin, dest) {
+    var straight = RC.haversine(origin, dest) / 1000, r = clamp(straight * 250, 1000, 6000);
+    var fr = straight >= 3 ? [0.3, 0.5, 0.7] : [0.5];
+    var spots = fr.map(function (f) { return [origin[0] + (dest[0] - origin[0]) * f, origin[1] + (dest[1] - origin[1]) * f]; });
+    return Promise.all(spots.map(function (p) { return RC.surface.dirtSpot(p, r); })).then(function (dirt) {
+      dirt = dirt.filter(Boolean).filter(function (d, i, a) { return !a.slice(0, i).some(function (e) { return RC.fastDist(d, e) < 800; }); });
+      var jobs = [osrmRoutes([origin, dest], "&alternatives=2"), valhallaRoutes([origin, dest], { trails: 1, alternates: 2 }), valhallaRoutes([origin, dest], { trails: 0.6 })];
+      dirt.forEach(function (d) { jobs.push(valhallaRoutes([origin, d, dest], { trails: 1 })); jobs.push(osrmRoutes([origin, d, dest])); });
+      if (dirt.length > 1) jobs.push(valhallaRoutes([origin].concat(dirt, [dest]), { trails: 1 }));
       return collect(jobs);
     }).then(function (all) {
       if (!all.length) return [];
+      var fastDur = Math.min.apply(null, all.map(function (c) { return c.duration; }));
       var shortest = Math.min.apply(null, all.map(function (c) { return c.distance; }));
-      var ok = all.filter(function (c) { return c.distance <= Math.max(shortest * 3, shortest + 30000) && !c.remaining.length; });
-      return strictFree([origin, dest], ok.length ? ok : all, { trails: 1 }).then(function (ok2) { return [ok2, shortest]; });
+      var sane = all.filter(function (c) {
+        return c.duration <= fastDur * 1.6 + 600 && c.distance <= shortest * 1.6 + 3000 && !c.remaining.length && !c.fixed && revisit(c.coords) < 0.04;
+      });
+      if (!sane.length) sane = all.slice().sort(function (a, b) { return a.duration - b.duration; }).slice(0, 1);
+      return strictFree([origin, dest], sane, { trails: 1 }).then(function (ok) { return [ok, fastDur, shortest]; });
     }).then(function (r) {
       if (!r.length) return [];
-      var ok = r[0], shortest = r[1];
-      ok.sort(function (a, b) { return b.unpavedM - a.unpavedM || a.distance - b.distance; });
-      return label(distinct(ok, 3), "offroad", shortest);
+      var ok = r[0], fastDur = r[1], shortest = r[2];
+      ok.forEach(function (c) { c.extraMin = Math.max(0, Math.round((c.duration - fastDur) / 60)); c.offScore = (c.dirtValue || 0) / 1000 - (c.duration - fastDur) / 240; });
+      var withDirt = ok.filter(function (c) { return (c.dirtValue || 0) >= 300; }).sort(function (a, b) { return b.offScore - a.offScore; });
+      // há terra: só opções com terra. Não há: a mais rápida (e a app diz que não encontrou terra)
+      var byTime = ok.slice().sort(function (a, b) { return a.duration - b.duration; });
+      var list = withDirt.length ? distinct(withDirt, 3) : [byTime[0]];
+      // só uma com terra: mostra também o caminho normal (o mais rápido sem terra), para poderes escolher
+      var normal = byTime.filter(function (c) { return list.indexOf(c) < 0 && (c.dirtValue || 0) < 300; })[0];
+      if (list.length === 1 && withDirt.length && normal) list.push(normal);
+      debug("offroad", list);
+      return label(list, "offroad", shortest);
     });
   }
 
@@ -566,13 +595,17 @@
       var c = RC.destPoint(origin, rho, dir);
       var pts = [RC.destPoint(c, rho, dir + 270), RC.destPoint(c, rho, dir), RC.destPoint(c, rho, dir + 90)];
       if (!dirt) return Promise.resolve(pts);
-      var r = Math.max(800, Math.min(4000, rho * 400));
-      return Promise.all(pts.map(function (p) { return RC.surface.nearestDirt(p, r).then(function (q) { return q || p; }); }));
+      // volta de terra: cada ponto vai para o sítio com mais terra boa ali à volta (não só o pedacinho mais perto)
+      var r = Math.max(1000, Math.min(5000, rho * 500));
+      return Promise.all(pts.map(function (p) { return RC.surface.dirtSpot(p, r).then(function (q) { return q || p; }); }));
     }
     function one(dir, km, attempt) {
       var mid0 = null;
       return circle(dir, km).then(function (mid) {
         mid0 = mid;
+        // terra: a OSRM (carro) não anda em caminhos de terra, por isso a volta vai pelo Valhalla de mota a
+        // preferir terra (use_trails); a OSRM fica de reserva
+        if (dirt) return safe(valhallaRoutes([origin].concat(mid, [origin]), { trails: 1 })).then(function (rs) { return rs.length ? rs : safe(osrmRoutes([origin].concat(mid, [origin]))); });
         return safe(osrmRoutes([origin].concat(mid, [origin])));
       }).then(function (rs) {
         if (!rs.length) return null;
@@ -606,18 +639,29 @@
         if (free.length) list = free;
         else if (list.length) { list = [list.sort(function (a, b) { return paid(a) - paid(b); })[0]]; list[0].noFree = true; }
       }
-      if (dirt) list.sort(function (a, b) { return b.unpavedM - a.unpavedM; });
-      else {
+      if (dirt) {
+        // sem idas e voltas pelo mesmo caminho (sair e chegar pela mesma estrada perto de casa pode ser)
+        var sane = list.filter(function (c) { return revisit(c.coords, 1500) < 0.12; });
+        if (sane.length) list = sane;
+        // primeiro as com mais terra boa; as que quase não têm terra só ficam se não houver outras
+        list.sort(function (a, b) { return (b.dirtValue || 0) / b.distance - (a.dirtValue || 0) / a.distance; });
+        list = distinct(list, 6);
+        var real = list.filter(function (c) { return (c.dirtValue || 0) >= Math.max(500, 0.1 * c.distance); });
+        var little = list.filter(function (c) { return real.indexOf(c) < 0; }).slice(0, real.length === 1 ? 1 : real.length ? 0 : 1);
+        little.forEach(function (c) { c.littleDirt = true; });
+        list = real.concat(little);
+      } else {
         // só alcatrão: as voltas com terra ficam de fora; se TODAS tiverem, fica só a que tem menos
         var ok = list.filter(clean);
-        list = ok.length ? ok : list.sort(function (a, b) { return a.unpavedM - b.unpavedM; }).slice(0, 1);
+        list = ok.length ? ok : list.sort(function (a, b) { return a.unpavedM - b.unpavedM; }).slice(0, 1).map(function (c) { c.noPaved = RC.surface.avoid(); return c; });
         if (style === "curvy") list.sort(function (a, b) { return b.meta.curveScore - a.meta.curveScore; });
       }
-      var out = distinct(list, 3), names = {};
+      var all0 = list.length, out = distinct(list, 3), names = {};
+      debug("volta " + style + " (" + res.filter(Boolean).length + " pedidas, " + all0 + " ficaram)", out);
       out.forEach(function (c) {
         var n = dirName(c.dir);
         names[n] = (names[n] || 0) + 1;
-        c.title = (c.noFree ? "Não há volta sem portagens · " : "") + "Para " + n + (names[n] > 1 ? " (" + names[n] + ".ª)" : "");
+        c.title = (c.noFree ? "Não há volta sem portagens · " : "") + (c.littleDirt ? "Pouca terra por aqui · " : "") + (c.noPaved ? "Não há volta só de alcatrão · " : "") + "Para " + n + (names[n] > 1 ? " (" + names[n] + ".ª)" : "");
         c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta) +
           (dirt ? (c.unpavedM >= 50 ? " · 🟫 " + RC.fmtDist(c.unpavedM) + " de terra" : " · sem terra por perto") : RC.surface.text(c.unpavedM));
       });
@@ -647,15 +691,15 @@
         var mk = (c.distance - shortest) / 1000;
         c.title = (i === 0 ? "Mais curta" : "Opção " + (i + 1)) + (mk >= 0.1 ? " · +" + mk.toFixed(1).replace(".", ",") + " km" : "");
       } else if (mode === "offroad") {
-        var ek = (c.distance - shortest) / 1000;
-        c.title = (c.unpavedM >= 50 ? (i === 0 ? "Mais terra · " : "Opção " + (i + 1) + " · ") + RC.fmtDist(c.unpavedM) + " de terra" : "Sem terra no caminho") +
-          (ek >= 0.1 ? " · +" + ek.toFixed(1).replace(".", ",") + " km" : "");
+        c.title = (c.unpavedM >= 50 ? (i === 0 ? "Terra · " : "Opção " + (i + 1) + " · ") + RC.fmtDist(c.unpavedM) + " de terra" : "Sem terra no caminho") +
+          (c.extraMin >= 1 ? " · +" + c.extraMin + " min" : "");
       } else {
         var extraKm = (c.distance - shortest) / 1000;
         c.title = (i === 0 ? "Mais curvas" : "Opção " + (i + 1)) + (extraKm >= 0.1 ? " · +" + extraKm.toFixed(1).replace(".", ",") + " km" : " · a mais curta");
       }
       c.subtitle = parts.join(" · ") + RC.tollText(c.toll, c.ferry) + (mode === "offroad" ? "" : RC.surface.text(c.unpavedM));
       if (c.noFree) c.title = "Não há caminho sem portagens · " + c.title;
+      if (c.noPaved && mode !== "offroad") c.title = "Não há caminho só de alcatrão · " + c.title;
     });
     return list;
   }

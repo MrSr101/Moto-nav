@@ -18,7 +18,9 @@
      deixava o mapa cinzento e lavado. O satélite nunca é invertido. */
   html[data-theme="dark"] .leaflet-tile-pane.invertible { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.92) saturate(0.75); will-change: filter; }
   .hud-num { font-family: 'Space Grotesk', system-ui, sans-serif; font-variant-numeric: tabular-nums; font-weight: 700; }
-  .leaflet-marker-icon { transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+  /* só a mota desliza entre posições do GPS; as estrelas, nomes das estradas, radares… ficam colados ao mapa */
+  .bike-marker { transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+  .rc-zooming .bike-marker { transition: none; }
 
   .err-banner { position: absolute; top: 0; left: 0; right: 0; z-index: 999; background: #B3261E; color: #fff; padding: 10px 14px; font-size: 12px; display: none; line-height: 1.4; }
 

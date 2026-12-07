@@ -18,9 +18,10 @@
       (d.w || []).forEach(function (enc, wi) {
         var pts = [[enc[0] / 1e5, enc[1] / 1e5]], la = enc[0], lo = enc[1];
         var ref = d.r ? refs[d.r[wi]] || "" : ""; // portagens: em que autoestrada (A1, A9…) para o preço por km
+        var q = d.q ? d.q[wi] : 1; // terra: 0 boa (gravilha, terra batida), 1 normal, 2 má (erva, areia, lama, só 4x4)
         for (var i = 2; i + 1 < enc.length; i += 2) { la += enc[i]; lo += enc[i + 1]; pts.push([la / 1e5, lo / 1e5]); }
         for (var j = 1; j < pts.length; j++) {
-          var a = pts[j - 1], b = pts[j], seg = [a, b, ref], n = Math.max(1, Math.ceil(RC.fastDist(a, b) / 40)), seen = {};
+          var a = pts[j - 1], b = pts[j], seg = [a, b, ref, q], n = Math.max(1, Math.ceil(RC.fastDist(a, b) / 40)), seen = {};
           for (var t = 0; t <= n; t++) {
             var k = Math.floor((a[0] + (b[0] - a[0]) * t / n) / CELL) + ":" + Math.floor((a[1] + (b[1] - a[1]) * t / n) / CELL);
             if (!seen[k]) { seen[k] = 1; (grid[k] || (grid[k] = [])).push(seg); }
@@ -43,7 +44,9 @@
       var list = grid[(cy + dy) + ":" + (cx + dx)];
       if (list) for (var i = 0; i < list.length; i++) {
         var a = list[i][0], b = list[i][1];
-        if (RC.segNear(q, a, b).d >= 9) continue;
+        var dd = RC.segNear(q, a, b).d;
+        if (dd >= 9) continue;
+        nearUnpaved.d = dd;
         if (h == null || RC.fastDist(a, b) < 8) return list[i];
         var diff = Math.abs(RC.angleDiff(h, RC.bearingOf(a, b)));
         if (diff < 30 || diff > 150) return list[i];
@@ -66,7 +69,7 @@
       return Promise.all(list.map(function (k) { return loadTile(k, kind); })).then(function (grids) {
         var byKey = {};
         list.forEach(function (k, i) { byKey[k] = grids[i]; });
-        var runs = [], start = -1, lastHit = -1, refs = {};
+        var runs = [], start = -1, lastHit = -1, refs = {}, qs = [0, 0, 0], ds = [];
         P.forEach(function (q, i) {
           var k = Math.floor(q[0] / size) + "_" + Math.floor(q[1] / size);
           // a estrada encontrada tem de ir no mesmo sentido da rota (uma estrada de terra que cruza ou
@@ -74,22 +77,29 @@
           var h = RC.bearingOf(P[Math.max(0, i - 1)], P[Math.min(P.length - 1, i + 1)]);
           var hit = byKey[k] ? nearUnpaved(byKey[k], q, h) : null;
           if (hit) {
-            if (start < 0 || i - lastHit > 3) { if (start >= 0) push(); start = i; refs = {}; }
+            if (start < 0 || i - lastHit > 3) { if (start >= 0) push(); start = i; refs = {}; qs = [0, 0, 0]; ds = []; }
             lastHit = i;
+            ds.push(nearUnpaved.d);
             if (hit[2]) refs[hit[2]] = (refs[hit[2]] || 0) + 1;
+            qs[hit[3] != null ? hit[3] : 1]++;
           }
         });
         if (start >= 0) push();
         function push() {
           var len = (lastHit - start) * STEP;
           var ref = Object.keys(refs).sort(function (x, y) { return refs[y] - refs[x]; })[0] || "";
-          if (len >= minLen) runs.push({ from: start * STEP, to: lastHit * STEP, len: len, ref: ref });
+          var nq = qs[0] + qs[1] + qs[2] || 1;
+          // distância típica (mediana) da rota à estrada encontrada: a rota e os nossos dados vêm do mesmo mapa,
+          // por isso quando a rota vai MESMO por essa estrada fica a 1–4 m; uma estrada ao lado fica mais longe
+          var md = ds.slice().sort(function (x, y) { return x - y; })[ds.length >> 1] || 0;
+          if (len >= minLen && !(kind === "unpaved" && md > maxMed())) runs.push({ from: start * STEP, to: lastHit * STEP, len: len, ref: ref, good: qs[0] / nq, bad: qs[2] / nq, md: md });
         }
         return runs;
       });
     });
   }
 
+  function maxMed() { return window.__rcMaxMed || 5; } // m (tools/verificar_terra.py mostra-a para cada troço)
   function total(runs) { return runs.reduce(function (s, r) { return s + r.len; }, 0); }
 
   /* Praças e pórticos de portagem (data/toll/points.json), só das autoestradas onde hoje se paga (lista
@@ -129,8 +139,11 @@
   // junta a cada candidato os troços de terra (c.unpaved, c.unpavedM) e de portagem (c.tollRuns, c.toll)
   function annotate(cands) {
     return Promise.all(cands.map(function (c) {
-      var a = analyse(c.coords).then(function (runs) { c.unpaved = runs; c.unpavedM = total(runs); })
-        .catch(function () { c.unpaved = []; c.unpavedM = 0; });
+      var a = analyse(c.coords).then(function (runs) {
+        c.unpaved = runs; c.unpavedM = total(runs);
+        // terra que vale a pena de mota (a má — erva, areia, lama — quase não conta)
+        c.dirtValue = runs.reduce(function (t, r) { return t + r.len * (1 - 0.8 * r.bad) * (1 + 0.3 * r.good); }, 0);
+      }).catch(function () { c.unpaved = []; c.unpavedM = 0; c.dirtValue = 0; });
       var b = Promise.all([analyse(c.coords, "toll", 250), tollPointsOn(c.coords)]).then(function (r) {
         var runs = r[0], pays = r[1], T = pays && pays.T;
         // a Valhalla diz que não há portagem: acredita nela (a nossa comparação pode enganar-se num nó ou numa paralela)
@@ -171,8 +184,52 @@
     }).catch(function () { return null; });
   }
 
+  /* Sítio com MUITA terra boa perto de p (até radiusM): em vez do pedacinho de terra mais perto, procura o
+     quadrado de ~600 m com mais km de estradas de terra (a boa vale mais, a má quase nada), um pouco
+     penalizado pela distância. Devolve um ponto em cima de uma dessas estradas, ou null. */
+  function dirtSpot(p, radiusM) {
+    return RC.poi.index().then(function (idx) {
+      if (!idx || !idx.unpaved) return null;
+      var keys = {}, size = idx.tile, dl = radiusM / 111320, dlo = dl / Math.cos(RC.toRad(p[0]));
+      [[-dl, -dlo], [-dl, dlo], [dl, -dlo], [dl, dlo], [0, 0]].forEach(function (o) {
+        var k = Math.floor((p[0] + o[0]) / size) + "_" + Math.floor((p[1] + o[1]) / size);
+        if (idx.unpaved[k]) keys[k] = 1;
+      });
+      var list = Object.keys(keys);
+      if (!list.length) return null;
+      return Promise.all(list.map(function (k) { return loadTile(k); })).then(function (grids) {
+        var B = 12, blocks = {}, cy = p[0] / CELL, cx = p[1] / CELL, lim = radiusM / 50, k2 = Math.cos(RC.toRad(p[0]));
+        grids.forEach(function (grid) {
+          Object.keys(grid).forEach(function (key) {
+            var ij = key.split(":"), y = +ij[0], x = +ij[1];
+            if (Math.abs(y - cy) > lim || Math.abs(x - cx) * k2 > lim) return;
+            var bk = Math.floor(y / B) + ":" + Math.floor(x / B), b = blocks[bk] || (blocks[bk] = { v: 0, segs: [] });
+            grid[key].forEach(function (sg) {
+              var q = sg[3] != null ? sg[3] : 1;
+              b.v += Math.min(50, RC.fastDist(sg[0], sg[1])) * (q === 0 ? 1.3 : q === 2 ? 0.15 : 1);
+              if (q !== 2) b.segs.push(sg);
+            });
+          });
+        });
+        var best = null, bv = 0;
+        Object.keys(blocks).forEach(function (bk) {
+          var b = blocks[bk];
+          if (!b.segs.length) return;
+          var ij = bk.split(":"), c = [(+ij[0] + 0.5) * B * CELL, (+ij[1] + 0.5) * B * CELL], d = RC.fastDist(p, c);
+          if (d > radiusM) return;
+          var v = b.v * (1 - 0.5 * d / radiusM);
+          if (v > bv) { bv = v; best = { c: c, segs: b.segs }; }
+        });
+        if (!best || bv < 400) return null; // menos de ~400 m de terra no quadrado: não vale a pena ir lá
+        var pt = null, pd = Infinity;
+        best.segs.forEach(function (sg) { var r = RC.segNear(best.c, sg[0], sg[1]); if (r.d < pd) { pd = r.d; pt = r.p; } });
+        return pt;
+      });
+    }).catch(function () { return null; });
+  }
+
   RC.surface = {
-    analyse: analyse, annotate: annotate, passesTollPoint: passesTollPoint, tollPointsOn: tollPointsOn, total: total, nearestDirt: nearestDirt,
+    analyse: analyse, annotate: annotate, passesTollPoint: passesTollPoint, tollPointsOn: tollPointsOn, total: total, nearestDirt: nearestDirt, dirtSpot: dirtSpot,
     avoid: function () { return RC.settings.surface !== "any"; },
     text: function (m) { return m >= 50 ? " · ⚠ " + RC.fmtDist(m) + " de terra" : ""; }
   };

@@ -75,6 +75,23 @@ def is_unpaved(tags):
     return tt in ("grade2", "grade3", "grade4", "grade5")
 
 
+# qualidade da terra para a mota: 0 boa (gravilha, terra batida, "grade2"), 1 normal, 2 má (erva, areia, lama,
+# pedra, "grade4/5", smoothness má, só 4x4). O modo off-road prefere a boa; a má quase não conta.
+GOOD_SURF = {"compacted", "fine_gravel", "gravel"}
+BAD_SURF = {"grass", "sand", "mud", "rock", "woodchips", "shells"}
+BAD_SMOOTH = {"bad", "very_bad", "horrible", "very_horrible", "impassable"}
+
+
+def dirt_quality(tags):
+    surf = (tags.get("surface") or "").split(";")[0].strip()
+    tt = tags.get("tracktype")
+    if tags.get("smoothness") in BAD_SMOOTH or tags.get("4wd_only") == "yes" or surf in BAD_SURF or tt in ("grade4", "grade5"):
+        return 2
+    if surf in GOOD_SURF or tt == "grade2" or tags.get("smoothness") in ("good", "intermediate"):
+        return 0
+    return 1
+
+
 def is_toll(tags):
     if tags.get("highway") not in SPEED_CLASSES:
         return False
@@ -361,7 +378,7 @@ class Collector(osmium.SimpleHandler):
                 except osmium.InvalidLocationError:
                     pass
             if len(pts) >= 2:
-                self.unpaved.append(simplify(pts, 4))
+                self.unpaved.append((simplify(pts, 4), dirt_quality(w.tags)))
         hw = w.tags.get("highway")
         if hw in RADAR_ROADS and self.radar_cells:
             ids, pts, near = [], [], False
@@ -659,26 +676,27 @@ def main(src, out):
         index[name] = len(rows)
 
     # estradas de terra: cada estrada entra em todas as zonas por onde passa
-    # formato: {"w": [[lat0E5, lon0E5, dlat, dlon, dlat, dlon, ...], ...]} (diferenças em 1e-5 graus)
+    # formato: {"w": [[lat0E5, lon0E5, dlat, dlon, dlat, dlon, ...], ...], "q": [qualidade de cada uma]}
+    # (diferenças em 1e-5 graus; qualidade 0 boa, 1 normal, 2 má — ver dirt_quality)
     un_dir = os.path.join(out, "unpaved")
     if os.path.isdir(un_dir):
         shutil.rmtree(un_dir)
     os.makedirs(un_dir)
     un_tiles = defaultdict(list)
     un_km = 0.0
-    for pts in h.unpaved:
+    for pts, q in h.unpaved:
         enc = [round(pts[0][0] * 1e5), round(pts[0][1] * 1e5)]
         for a, b in zip(pts, pts[1:]):
             enc.append(round(b[0] * 1e5) - round(a[0] * 1e5))
             enc.append(round(b[1] * 1e5) - round(a[1] * 1e5))
             un_km += ((b[0] - a[0]) ** 2 + ((b[1] - a[1]) * 0.78) ** 2) ** 0.5 * 111.32
         for key in {(int(la // TILE), int(lo // TILE)) for la, lo in pts}:
-            un_tiles[key].append(enc)
+            un_tiles[key].append((enc, q))
     un_index = {}
     for (ty, tx), ways in un_tiles.items():
         name = f"{ty}_{tx}"
         with open(os.path.join(un_dir, name + ".json"), "w", encoding="utf-8") as f:
-            json.dump({"w": ways}, f, separators=(",", ":"))
+            json.dump({"w": [w for w, _ in ways], "q": [q for _, q in ways]}, f, separators=(",", ":"))
         un_index[name] = len(ways)
 
     # estradas sinuosas

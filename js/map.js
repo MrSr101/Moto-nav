@@ -15,6 +15,33 @@
   RC.map = map;
   RC.mapCanRotate = !window.__rotateFailed && typeof map.setBearing === "function";
 
+  /* Zoom com dois dedos sem atraso (no telemóvel). O leaflet-rotate, a cada movimento dos dedos, dava o zoom
+     por "terminado" (zoomend + moveend): redesenhava todas as linhas, os quadrados e o resto, dezenas de vezes
+     por segundo. No PC (roda do rato) isto não acontece. Agora, como no Leaflet normal, durante o gesto o
+     mapa só se escala e o zoom termina uma vez, quando levantas os dedos. Rodar só começa depois de 15° de
+     torção: um zoom normal já não roda o mapa um bocadinho (o que também obrigava a redesenhar tudo). */
+  (function () {
+    var tg = map.touchGestures;
+    if (!tg || !map._animateZoomNoDelay) return;
+    var noDelay = map._animateZoomNoDelay;
+    map._animateZoomNoDelay = function () { if (tg._gesture) return; return noDelay.apply(this, arguments); };
+    var setB = map.setBearing, unlocked = false;
+    map.setBearing = function (b, o) {
+      if (tg._gesture === "pinch" && tg._rotating && !unlocked) {
+        var d = ((b - this.getBearing()) % 360 + 540) % 360 - 180;
+        if (Math.abs(d) < 15) return;
+        unlocked = true;
+        tg._startBearing -= d; // continua a partir daqui, sem saltar os 15°
+        return;
+      }
+      return setB.call(this, b, o);
+    };
+    map.getContainer().addEventListener("touchstart", function (e) { if (e.touches.length >= 2 && !tg._gesture) unlocked = false; }, { passive: true, capture: true });
+    // os marcadores deslizam (a mota entre posições do GPS), mas não durante o zoom: aí ficam colados ao mapa
+    map.on("zoomstart", function () { map.getContainer().classList.add("rc-zooming"); });
+    map.on("zoomend", function () { setTimeout(function () { map.getContainer().classList.remove("rc-zooming"); }, 50); });
+  })();
+
   /* Estilos sem chave de API. NUNCA usar tile.openstreetmap.org (bloqueou a app antes). */
   var MAP_STYLES = {
     osmfr: { url: "https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png", sub: "abc", max: 20, invert: true,
@@ -170,7 +197,7 @@
   };
   var marker = null, accuracyCircle = null, currentHeading = 0;
   function buildIcon() {
-    return L.divIcon({ className: "", html: RC.bikeSvg(S.pinColor, S.pinSize), iconSize: [S.pinSize, S.pinSize], iconAnchor: [S.pinSize / 2, S.pinSize / 2] });
+    return L.divIcon({ className: "bike-marker", html: RC.bikeSvg(S.pinColor, S.pinSize), iconSize: [S.pinSize, S.pinSize], iconAnchor: [S.pinSize / 2, S.pinSize / 2] });
   }
   RC.placeMarker = function (latlng, accuracy) {
     if (!marker) {
