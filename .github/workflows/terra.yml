@@ -1,0 +1,23 @@
+name: Verificar terra
+
+# Confere a fundo os troços que a app marca como terra (Valhalla trace_attributes + etiquetas do OSM).
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/terra.yml", "tools/verificar_terra.py"]
+  workflow_dispatch:
+
+jobs:
+  terra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Servir a app e verificar a terra
+        run: |
+          python -m http.server 8000 >/dev/null 2>&1 &
+          sleep 2
+          python tools/verificar_terra.py http://localhost:8000

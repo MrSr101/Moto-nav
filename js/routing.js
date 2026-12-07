@@ -198,7 +198,12 @@
       var out = [];
       lists.forEach(function (rs) { rs.forEach(function (r) { out.push(candidate(r)); }); });
       return RC.surface.annotate(out);
-    }).then(function (list) { debug("collect", list); return list; });
+    }).then(function (list) {
+      debug("collect", list);
+      // verificação com os servidores reais (tools/verificar_terra.py): guarda os candidatos
+      if (window.__rcKeep) window.__rcCands = (window.__rcCands || []).concat(list).slice(-120);
+      return list;
+    });
   }
   // registo curto para a verificação com os servidores reais (tools/verificar_rotas.py)
   function debug(what, list) {
