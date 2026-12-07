@@ -584,7 +584,8 @@
       var fastDur = Math.min.apply(null, all.map(function (c) { return c.duration; }));
       var shortest = Math.min.apply(null, all.map(function (c) { return c.distance; }));
       var sane = all.filter(function (c) {
-        return c.duration <= fastDur * 1.6 + 600 && c.distance <= shortest * 1.6 + 3000 && !c.remaining.length && !c.fixed && revisit(c.coords) < 0.04;
+        // (um "ida e volta" que já foi cortado do caminho conta como limpo: o que fica não volta para trás)
+        return c.duration <= fastDur * 1.6 + 600 && c.distance <= shortest * 1.6 + 3000 && !c.remaining.length && revisit(c.coords) < 0.04;
       });
       if (!sane.length) sane = all.slice().sort(function (a, b) { return a.duration - b.duration; }).slice(0, 1);
       return strictFree([origin, dest], sane, { trails: 1 }).then(function (ok) { return [ok, fastDur, shortest]; });
@@ -680,7 +681,12 @@
       } else {
         // só alcatrão: as voltas com terra ficam de fora; se TODAS tiverem, fica só a que tem menos
         var ok = list.filter(clean);
-        list = ok.length ? ok : list.sort(function (a, b) { return a.unpavedM - b.unpavedM; }).slice(0, 1).map(function (c) { c.noPaved = RC.surface.avoid(); return c; });
+        if (ok.length) list = ok;
+        else {
+          // todas têm terra (a saída de casa, por exemplo): ficam as com menos, com o aviso
+          var minU = Math.min.apply(null, list.map(function (c) { return c.unpavedM; }));
+          list = list.filter(function (c) { return c.unpavedM <= minU + 150; }).map(function (c) { c.noPaved = RC.surface.avoid(); return c; });
+        }
         if (style === "curvy") list.sort(function (a, b) { return b.meta.curveScore - a.meta.curveScore; });
       }
       var all0 = list.length, out = distinct(list, 3), names = {};

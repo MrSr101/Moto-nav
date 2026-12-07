@@ -80,7 +80,7 @@ multiply no claro) e largura que acompanha o zoom: o David quer que pareça part
   (abrir com a localização desligada e ligá-la depois tem de funcionar sem reabrir a app).
 - Radares: na rota só os do teu sentido (fora os com `dir` oposto e os da faixa do outro lado, > 12 m à esquerda).
 - Linhas das opções finas (2,5–3,5 px com contorno leve) para se verem os nomes das estradas; toque numa linha larga invisível.
-- Off-road A→B: terra boa que faça sentido, NUNCA idas e voltas (`RC.revisit` < 4%, sem cortes `fixed`), no máx.
+- Off-road A→B: terra boa que faça sentido, NUNCA idas e voltas (`RC.revisit` < 4%; um ida-e-volta já cortado por `trimSpikes` não conta), no máx.
   1,6× o tempo da mais rápida + 10 min; ordem = terra boa por minuto a mais (1 km = 4 min); se só houver uma com terra
   junta a normal sem terra. Volta de terra: Valhalla de mota `use_trails: 1` pelos `dirtSpot` (a OSRM de carro não anda
   em caminhos), só voltas com terra a sério (≥ 10% e ≥ 500 m); se não houver, "Pouca terra por aqui".
