@@ -99,7 +99,9 @@
     });
   }
 
-  function maxMed() { return window.__rcMaxMed || 5; } // m (tools/verificar_terra.py mostra-a para cada troço)
+  // m. Verificado com o Valhalla em rotas reais: por cima da estrada de terra a mediana foi 0,2–1,4 m; estradas de
+  // terra ao lado da rota 6,4 m (tools/verificar_terra.py mostra-a para cada troço)
+  function maxMed() { return window.__rcMaxMed || 4; }
   function total(runs) { return runs.reduce(function (s, r) { return s + r.len; }, 0); }
 
   /* Praças e pórticos de portagem (data/toll/points.json), só das autoestradas onde hoje se paga (lista

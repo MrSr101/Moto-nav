@@ -499,8 +499,26 @@
       return avoidDirt([origin, dest], list[0]).then(function (extra) {
         extra = extra.filter(function (c) { return c.distance <= maxDist && (S.tollPref !== "without" || isFree(c)); });
         if (extra.length) { extra.sort(function (a, b) { return a.unpavedM - b.unpavedM; }); list = distinct(onlyPaved([extra[0]].concat(list)), 3); }
-        return label(ensureFreeOption(list, ok), tight ? "curvy_tight" : "curvy", shortest);
+        debug("curvas", list);
+        if (list.length >= 2 || tight) return label(ensureFreeOption(list, ok), tight ? "curvy_tight" : "curvy", shortest);
+        return sideOptions(origin, dest).then(function (more) {
+          more = more.filter(function (c) { return c.distance <= maxDist; });
+          var all = onlyPaved(list.concat(more)).sort(function (a, b) { return b.meta.curveScore - a.meta.curveScore; });
+          return label(ensureFreeOption(distinct(all, 3), ok), "curvy", shortest);
+        });
       });
+    });
+  }
+
+  /* Poucas opções? Caminhos pelos dois lados da linha reta, pelo Valhalla (que respeita "sem portagens" e
+     "só alcatrão"), para haver por onde escolher. */
+  function sideOptions(origin, dest, extra) {
+    var straight = RC.haversine(origin, dest) / 1000;
+    if (straight < 2) return Promise.resolve([]);
+    var vias = viaPoints(origin, dest, [0.5], [clamp(straight * 0.12, 0.8, 10)]);
+    var o = Object.assign({ paved: RC.surface.avoid(), tolls: S.tollPref === "without" ? 0 : 0.5 }, extra || {});
+    return collect(vias.map(function (v) { return valhallaRoutes([origin, v, dest], o); })).then(function (l) {
+      return l.filter(function (c) { return !c.fixed && !c.remaining.length && (S.tollPref !== "without" || isFree(c)); });
     });
   }
 
@@ -517,7 +535,14 @@
       if (!ok.length) return [];
       ok = onlyPaved(ok);
       ok.sort(function (a, b) { return a.distance - b.distance; });
-      return label(ensureFreeOption(distinct(ok, 3), ok), "shortest", ok[0].distance);
+      var list = distinct(ok, 3);
+      debug("mais curta", list);
+      if (list.length >= 2) return label(ensureFreeOption(list, ok), "shortest", ok[0].distance);
+      return sideOptions(origin, dest, { shortest: true }).then(function (extra) {
+        extra = extra.filter(function (c) { return c.distance <= ok[0].distance * 1.2 + 2000; });
+        var all = onlyPaved(ok.concat(extra)).sort(function (a, b) { return a.distance - b.distance; });
+        return label(ensureFreeOption(distinct(all, 3), all), "shortest", all[0].distance);
+      });
     });
   }
 
@@ -595,6 +620,8 @@
       var c = RC.destPoint(origin, rho, dir);
       var pts = [RC.destPoint(c, rho, dir + 270), RC.destPoint(c, rho, dir), RC.destPoint(c, rho, dir + 90)];
       if (!dirt) return Promise.resolve(pts);
+      // terra: 5 pontos à volta do círculo (mais sítios com terra pelo caminho)
+      pts = [240, 300, 0, 60, 120].map(function (a) { return RC.destPoint(c, rho, dir + a); });
       // volta de terra: cada ponto vai para o sítio com mais terra boa ali à volta (não só o pedacinho mais perto)
       var r = Math.max(1000, Math.min(5000, rho * 500));
       return Promise.all(pts.map(function (p) { return RC.surface.dirtSpot(p, r).then(function (q) { return q || p; }); }));
@@ -717,7 +744,8 @@
       var target = { dest: dest, label: label_, mode: mode, dirtWanted: mode === "offroad" };
       var intro = (mode === "curvy" || mode === "curvy_tight") && list.length === 1 ? "Não encontrei alternativas com mais curvas aqui, vou pelo caminho mais direto."
         : mode === "offroad" && !(list[0].unpavedM >= 50) ? "Não encontrei estradas de terra por aqui, vou pelo caminho normal." : "";
-      if (list.length === 1) RC.nav.start(list[0], target, intro);
+      // uma só opção vai logo, a não ser que tenha um aviso (paga portagem com "Sem", ou tem terra com "Só alcatrão")
+      if (list.length === 1 && !list[0].noFree && !list[0].noPaved) RC.nav.start(list[0], target, intro);
       else showChoices(list, target);
     }).catch(function () { failed("Erro ao calcular a rota. Verifica a ligação à internet."); });
   };
@@ -727,7 +755,7 @@
     planLoop(origin, km, style).then(function (list) {
       if (!list.length) return failed("Não foi possível gerar o percurso circular.");
       var target = { dest: null, label: style === "dirt" ? "Volta de terra" : style === "curvy" ? "Volta com curvas" : "Percurso circular", mode: "loop", dirtWanted: style === "dirt" };
-      if (list.length === 1) RC.nav.start(list[0], target);
+      if (list.length === 1 && !list[0].noFree && !list[0].noPaved && !list[0].littleDirt) RC.nav.start(list[0], target);
       else showChoices(list, target);
     }).catch(function () { failed("Erro ao gerar o percurso. Verifica a ligação à internet."); });
   };

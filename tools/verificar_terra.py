@@ -23,6 +23,7 @@ CASOS = [
     ("Casa -> Montelavar off-road", HOME, [38.8480, -9.2780], "offroad", "any"),
     ("Volta de terra 40 km", HOME, None, "loop:dirt:40", "any"),
     ("Volta de terra 25 km", HOME, None, "loop:dirt:25", "any"),
+    ("Volta de terra 40 km (Montemor-o-Novo)", [38.6480, -8.2130], None, "loop:dirt:40", "any"),
     ("Volta rápida 40 km (só alcatrão)", HOME, None, "loop:fast:40", "paved"),
 ]
 
@@ -64,7 +65,7 @@ def main(base):
         page = ctx.new_page()
         for nome, o, d, mode, surf in CASOS:
             page.goto(base + "/index.html"); page.wait_for_timeout(4000)
-            page.evaluate("(a) => { window.__rcKeep = true; window.__rcMaxMed = 99; window.__rcCands = []; RC.settings.tollPref = 'without'; RC.settings.surface = a[0]; RC.saveSettings(); RC.state.lastLatLng = a[1]; }", [surf, o])
+            page.evaluate("(a) => { window.__rcKeep = true; window.__rcCands = []; window.__rcDebug = []; RC.settings.tollPref = 'without'; RC.settings.surface = a[0]; RC.saveSettings(); RC.state.lastLatLng = a[1]; }", [surf, o])
             t0 = time.time()
             if mode.startswith("loop:"):
                 _, style, km = mode.split(":")
@@ -88,11 +89,13 @@ def main(base):
                   runs: (c.unpaved || []).map(r => ({ len: Math.round(r.len), md: r.md, coords: cut(r.from - 20, r.to + 20) })),
                   coords: c.distance < 60000 ? RC.resample(c.coords, 25) : null });
               }
-              return { opts, active: RC.nav.active(), label: document.getElementById('search-label').textContent, cands };
+              const dbg = (window.__rcDebug || []).filter(x => x.w !== 'collect').map(x => x.w + ': ' + x.c.join(' | '));
+              return { opts, active: RC.nav.active(), label: document.getElementById('search-label').textContent, cands, dbg };
             }""")
             print("\n=== %s (%.0f s)" % (nome, time.time() - t0))
             for x in info["opts"]: print("  opção: " + x)
             if info["active"]: print("  (rota única ativa) " + info["label"])
+            for x in info["dbg"]: print("  dbg " + x[:600])
             caso = {"caso": nome, "opts": info["opts"], "runs": [], "falta": []}
             for c in info["cands"][:8]:
                 print("  candidato %s %.1f km %d min, terra segundo a app: %d m em %d troços" % (c["eng"], c["km"], c["min"], c["terra"], len(c["runs"])))
