@@ -1,6 +1,6 @@
 /* grade.js — inclinação da estrada (subida/descida em %), pelo relevo (Open-Meteo, modelo Copernicus de 90 m).
-   Com rota: perfil de altitude ao longo dela, pedido ao começar (de 100 em 100 m; rotas grandes mais espaçado).
-   Sem rota: a altitude 100 m atrás e 100 m à frente no teu rumo, de 15 em 15 s enquanto andas.
+   Com rota: perfil de altitude ao longo dela, pedido ao começar (de 40 em 40 m; rotas grandes mais espaçado).
+   Sem rota: a altitude 60 m atrás e 60 m à frente no teu rumo, de 15 em 15 s enquanto andas.
    Aparece ao lado da velocidade só quando a estrada inclina 3% ou mais (↗ subida, ↘ descida). Sem voz. */
 "use strict";
 (function (RC) {
@@ -18,7 +18,9 @@
     var my = ++gen;
     prof = null; paint(0);
     if (!coords || coords.length < 2) return;
-    var total = RC.cumDist(coords)[coords.length - 1], step = Math.max(100, Math.ceil(total / 1200 / 50) * 50);
+    // de 40 em 40 m (rotas grandes: até 1500 pontos). Com 100 m as rampas curtas ficavam "alisadas":
+    // numa subida de 23% a app dizia 16%
+    var total = RC.cumDist(coords)[coords.length - 1], step = Math.max(40, Math.ceil(total / 1500 / 10) * 10);
     var pts = RC.resample(coords, step), out = new Array(pts.length), i = 0, fails = 0;
     function next() {
       if (my !== gen) return;
@@ -36,10 +38,10 @@
     var x = Math.max(0, Math.min(prof.e.length - 1, a / prof.step)), i = Math.floor(x), f = x - i;
     return prof.e[i] + ((prof.e[Math.min(i + 1, prof.e.length - 1)] - prof.e[i]) * f || 0);
   }
-  // inclinação média nos 200 m à volta de onde estás (um pouco mais à frente: é o que vais subir)
+  // inclinação média nos ~120 m à volta de onde estás (um pouco mais à frente: é o que vais subir)
   function routeGrade(along) {
     if (!prof) return null;
-    var w = Math.max(200, prof.step * 2), a0 = along - w * 0.35, a1 = along + w * 0.65;
+    var w = Math.max(120, prof.step * 3), a0 = along - w * 0.35, a1 = along + w * 0.65;
     return (at(a1) - at(a0)) / (a1 - a0) * 100;
   }
 
@@ -61,8 +63,8 @@
     var now = Date.now();
     if (free.busy || now - free.t < 15000) return;
     free.busy = true; free.t = now;
-    elev([RC.destPoint(latlng, 0.1, heading + 180), RC.destPoint(latlng, 0.1, heading)]).then(function (e) {
-      if (e && !RC.nav.progress()) paint((e[1] - e[0]) / 200 * 100);
+    elev([RC.destPoint(latlng, 0.06, heading + 180), RC.destPoint(latlng, 0.06, heading)]).then(function (e) {
+      if (e && !RC.nav.progress()) paint((e[1] - e[0]) / 120 * 100);
     }).catch(function () {}).then(function () { free.busy = false; });
   }
 

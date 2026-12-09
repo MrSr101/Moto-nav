@@ -1,0 +1,16 @@
+name: Verificar relevo
+
+# Calibra a inclinação da estrada com um sítio medido (tools/verificar_relevo.py).
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/relevo.yml", "tools/verificar_relevo.py"]
+  workflow_dispatch:
+
+jobs:
+  relevo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python tools/verificar_relevo.py

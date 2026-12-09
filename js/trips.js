@@ -115,7 +115,8 @@
   /* ---------- Dados de uma volta (tocar na volta da lista) ----------
      As voltas ficam guardadas no telemóvel (IndexedDB) até as apagares; só se perdem se limpares os
      dados do site/da app no Chrome. */
-  function detail(t) {
+  function detail(t, from) {
+    from = from || (t.kind === "nav" ? "navs-sheet" : "trips-sheet");
     var mov = Math.max(t.moving, 1), total = Math.max(1, (t.end - t.start) / 1000), avg = t.moving >= 60 ? t.km / (mov / 3600) : 0;
     // paragens: mais de 1 minuto sem andar
     var stops = 0, stopT = 0, still = 0;
@@ -123,7 +124,7 @@
       var dt = t.pts[i][2] - t.pts[i - 1][2];
       if ((t.pts[i][3] || 0) < 3 || dt > 60) { still += dt; } else { if (still >= 60) { stops++; stopT += still; } still = 0; }
     }
-    RC.$("tripd-title").textContent = "⏺ " + fmtDate(t.start) + (t.dest ? " → " + t.dest : "");
+    RC.$("tripd-title").textContent = (t.kind === "nav" ? (t.done ? "🏁 " : "⏹ ") : "⏺ ") + fmtDate(t.start) + (t.dest ? " → " + t.dest : "");
     var cells = [
       ["Distância", t.km.toFixed(1).replace(".", ",") + " km"],
       ["Em andamento", RC.fmtDur(t.moving)],
@@ -133,11 +134,17 @@
       ["Paragens", stops ? stops + " · " + RC.fmtDur(stopT) : "nenhuma"]
     ];
     if (t.leanL || t.leanR) cells.push(["Ângulo máx.", Math.round(t.leanL) + "° esq · " + Math.round(t.leanR) + "° dir", "wide"]);
+    if (t.kind === "nav") cells.push(t.done ? ["Previsto", RC.fmtDur(t.plan) + " · demoraste " + RC.fmtDur(t.moving), "wide"] : ["Terminada antes", "faltavam " + RC.fmtDist(t.left || 0), "wide"]);
     RC.$("tripd-body").innerHTML = cells.map(function (c) { return '<div class="' + (c[2] || "") + '"><span>' + c[0] + "</span><b>" + RC.escHtml(c[1]) + "</b></div>"; }).join("");
     RC.$("tripd-chart").innerHTML = speedChart(t);
     RC.$("btn-tripd-map").onclick = function () { showTrip(t, "tripd-sheet"); };
+    RC.$("tripd-sheet").dataset.from = from;
     RC.$("btn-tripd-gpx").onclick = function () { RC.download("volta-" + new Date(t.start).toISOString().slice(0, 10) + ".gpx", toGPX("Volta " + fmtDate(t.start), t.pts), "application/gpx+xml"); };
     RC.$("btn-tripd-close").onclick = function () { RC.ui.close("tripd-sheet"); };
+    RC.$("btn-tripd-del").onclick = function () {
+      if (!window.confirm(t.kind === "nav" ? "Apagar esta viagem?" : "Apagar esta volta?")) return;
+      RC.db.del("trips", t.id).then(function () { RC.ui.close("tripd-sheet"); RC.ui.open(from); if (t.kind === "nav") renderNavs(); else renderList(); });
+    };
     RC.ui.open("tripd-sheet");
   }
   // velocidade ao longo da volta (km no eixo de baixo), em SVG simples
@@ -153,10 +160,34 @@
       '<div class="tripd-axis"><i>0 km</i><i>' + Math.round(vmax / 2) + " km/h a meio · máx. " + vmax + "</i><i>" + d.toFixed(1).replace(".", ",") + " km</i></div>";
   }
 
+  /* ---------- Pasta "Viagens": cada navegação com destino (chegaste, ou terminaste com ≥ 1 km) ---------- */
+  function renderNavs() {
+    var el = RC.$("navs-list");
+    el.innerHTML = '<div class="search-hint">A carregar…</div>';
+    RC.db.all("trips").then(function (list) {
+      list = list.filter(function (t) { return t.kind === "nav"; }).sort(function (a, b) { return b.start - a.start; });
+      if (!list.length) { el.innerHTML = '<div class="search-hint">Ainda não há viagens. Ficam aqui sozinhas quando chegas a um destino (ou terminas depois de andar 1 km).</div>'; return; }
+      el.innerHTML = "";
+      list.forEach(function (t) {
+        var row = document.createElement("div");
+        row.className = "trip-row";
+        row.innerHTML = "<div class='trip-main'><b>" + (t.done ? "🏁 " : "⏹ ") + fmtDate(t.start) + " → " + RC.escHtml(t.dest || "") + "</b><span>" +
+          t.km.toFixed(1).replace(".", ",") + " km · " + RC.fmtDur(t.moving) + " · máx " + Math.round(t.vmax) + " km/h" + (t.done ? "" : " · terminada antes") + "</span></div>";
+        row.querySelector(".trip-main").addEventListener("click", function () { detail(t, "navs-sheet"); });
+        var del = document.createElement("button");
+        del.className = "trip-btn"; del.textContent = "✕"; del.title = "Apagar"; del.setAttribute("aria-label", "Apagar");
+        del.addEventListener("click", function () { if (window.confirm("Apagar esta viagem?")) RC.db.del("trips", t.id).then(renderNavs); });
+        row.appendChild(del);
+        el.appendChild(row);
+      });
+    }).catch(function () { el.innerHTML = '<div class="search-hint">Este telemóvel não deixou guardar as viagens.</div>'; });
+  }
+
   function renderList() {
     var el = RC.$("trips-list");
     el.innerHTML = '<div class="search-hint">A carregar…</div>';
     RC.db.all("trips").then(function (list) {
+      list = list.filter(function (t) { return t.kind !== "nav"; }); // as viagens têm a pasta delas
       list.sort(function (a, b) { return b.start - a.start; });
       if (!list.length) { el.innerHTML = '<div class="search-hint">Ainda não há voltas gravadas. Começam a gravar sozinhas quando passas dos 15 km/h.</div>'; return; }
       el.innerHTML = "";
@@ -181,7 +212,8 @@
   }
 
   RC.trips = {
-    onPosition: onPosition, renderList: renderList, detail: detail, importGPX: importGPX, exportRoute: exportRoute, toGPX: toGPX, parseGPX: parseGPX,
+    onPosition: onPosition, renderList: renderList, renderNavs: renderNavs, detail: detail,
+    saveNav: function (t) { if (t.km >= 1 || t.done) return RC.db.set("trips", t.id, t).catch(function () {}); }, importGPX: importGPX, exportRoute: exportRoute, toGPX: toGPX, parseGPX: parseGPX,
     clearView: function () { if (viewLayer) { RC.map.removeLayer(viewLayer); viewLayer = null; } },
     current: function () { return cur; },
     tag: function (label) { if (cur) cur.dest = label; },

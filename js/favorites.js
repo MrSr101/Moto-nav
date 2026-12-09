@@ -8,16 +8,30 @@
   function save() { RC.save(KEY, favorites); renderAll(); }
 
   /* Símbolo de cada favorito: escolhido por ti (toque no símbolo na lista) ou adivinhado pelo nome. */
-  var SYMBOLS = ["★", "🏠", "💼", "🎓", "❤️", "👥", "⛽", "🔧", "🏍️", "☕", "🍴", "🏖️", "⛰️", "🌲", "🏥", "🛒", "🏋️", "📍"];
+  var SYMBOLS = ["★", "🏠", "🏡", "💼", "🏢", "🎓", "📚", "🏫", "❤️", "👥", "🥊", "🏋️", "⚽", "💅", "💈", "⛽", "🔧", "🏍️", "🛵",
+    "☕", "🍴", "🍕", "🍺", "🛒", "🏪", "💊", "🏥", "🦷", "👓", "🐶", "🏦", "⛪", "🅿️", "🏖️", "⛰️", "🌲", "🏞️", "🏰", "🎣",
+    "🚉", "✈️", "📍"];
+  // pela ordem: o primeiro que bater ganha (mais específico primeiro)
   var GUESS = [
-    [/\b(casa|home|lar)\b/, "🏠"], [/trabalh|emprego|escrit|empresa|office/, "💼"],
-    [/escola|facul|univers|essl|estesl|instituto|colegio|liceu|aulas?\b/, "🎓"],
-    [/\b(mae|pai|avo|avos|tia|tio|familia|namorad|sogr|irma)/, "❤️"], [/amig|malta|grupo/, "👥"],
-    [/bomba|combust|gasolin|galp|repsol|\bbp\b|cepsa|prio|shell/, "⛽"], [/oficina|mecanic|pneu|revis/, "🔧"],
-    [/\bmota|moto|cfmoto|stand|concession/, "🏍️"], [/cafe|pastelar|padaria/, "☕"], [/restaur|tasca|almoc|jantar|churrasq/, "🍴"],
-    [/praia|mar\b/, "🏖️"], [/serra|miradouro|monte|alto\b|pico/, "⛰️"], [/mata|floresta|parque|trilho|pinhal/, "🌲"],
-    [/hospital|clinic|centro de saude|farmac/, "🏥"], [/super|mercado|continente|pingo|lidl|intermarch|shopping/, "🛒"],
-    [/ginasio|gym|boxe|treino/, "🏋️"]
+    [/casa (de ferias|da praia|da aldeia|do campo|da serra|dos avos)|segunda casa|quinta|aldeia|monte\b|retiro/, "🏡"],
+    [/\b(casa|home|lar)\b/, "🏠"],
+    [/boxe|box\b|muay|kickbox|jiu|mma|luta|artes marciais|ginasio|\bgym\b/, "🥊"], [/fitness|crossfit|treino|academia|musculacao/, "🏋️"],
+    [/escola basica|\beb\b|\beb ?[0-9]|primaria|basica|jardim de infancia|infantario|creche/, "📚"],
+    [/escola secundaria|\bes\b|liceu|colegio/, "🏫"],
+    [/facul|univers|essl|estesl|instituto|politecnico|\bise|\bfc\b|\bist\b|aulas?\b|escola/, "🎓"],
+    [/estetica|beleza|unhas|manicure|spa\b|depila|cabeleireir|salao/, "💅"], [/barbe/, "💈"],
+    [/escritorio|empresa|office|sede\b/, "🏢"], [/trabalh|emprego/, "💼"],
+    [/\b(mae|pai|avo|avos|tia|tio|familia|namorad|sogr|irma|primo|prima)/, "❤️"], [/amig|malta|grupo/, "👥"],
+    [/futebol|campo de jogos|estadio|pavilhao|padel|tenis/, "⚽"],
+    [/bomba|combust|gasolin|galp|repsol|\bbp\b|cepsa|prio|shell/, "⛽"], [/oficina|mecanic|pneu|revis|inspe/, "🔧"],
+    [/scooter|lambreta|\bvespa/, "🛵"], [/\bmota|moto|cfmoto|stand|concession/, "🏍️"],
+    [/pizza/, "🍕"], [/\bbar\b|cervej|pub\b|tasca/, "🍺"], [/cafe|pastelar|padaria/, "☕"], [/restaur|almoc|jantar|churrasq|marisq/, "🍴"],
+    [/super|mercado|continente|pingo|lidl|intermarch|aldi|minipreco|shopping/, "🛒"], [/loja|mercearia/, "🏪"],
+    [/farmac/, "💊"], [/dentist|clinica dentaria/, "🦷"], [/otica|oculos/, "👓"], [/veterin|\bvet\b/, "🐶"],
+    [/hospital|clinic|centro de saude|urgencia/, "🏥"], [/banco|multibanco|\batm\b/, "🏦"], [/igreja|capela|santuario|mosteiro/, "⛪"],
+    [/estacionamento|parque de estac|garagem/, "🅿️"], [/praia|mar\b|costa/, "🏖️"], [/castelo|forte\b|palacio/, "🏰"],
+    [/pesca|barragem|albufeira|lagoa|rio\b/, "🎣"], [/estacao|comboio|metro\b|cp\b/, "🚉"], [/aeroporto/, "✈️"],
+    [/serra|miradouro|alto\b|pico|cabo da roca/, "⛰️"], [/cascata|parque natural|vale\b/, "🏞️"], [/mata|floresta|parque|trilho|pinhal/, "🌲"]
   ];
   function iconOf(f) {
     if (f.icon) return f.icon;

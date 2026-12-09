@@ -1261,6 +1261,38 @@ with sync_playwright() as pw:
     check("✕ a 250 m do destino: conta como chegada (resumo)", visible_open(page, "#arrival-sheet") and not page.evaluate("RC.nav.active()"))
     page.evaluate("RC.ui.closeAll()")
 
+    # avenida para norte; aos 500 m vira, dá a volta (300 x 400) e volta à avenida 400 m atrás, seguindo outra vez para norte
+    pk = Path(0, 0).straight(500, step=10); pk.h = 90; pk.straight(300, step=10); pk.h = 180; pk.straight(400, step=10); pk.h = 270; pk.straight(300, step=10); pk.h = 0; pk.straight(900, step=10)
+    r = page.evaluate("(c) => { const t = RC.trimSpikes(c); return [t.fixed, Math.round(t.removedM), t.remaining.length]; }", [ll(x, y) for x, y in pk.pts])
+    print("laço", r)
+    check("laço: a rota que dá a volta a um quarteirão e volta ao mesmo sítio é cortada", r[0] == 1 and 1300 <= r[1] <= 1500, r)
+    e8 = Path(0, 0).straight(500, step=10).arc(270, 150).straight(800, step=10)
+    r8 = page.evaluate("(c) => RC.trimSpikes(c).fixed", [ll(x, y) for x, y in e8.pts])
+    check("laço: um cruzamento (o caminho passa por cima de si mesmo noutro sentido) não é cortado", r8 == 0, r8)
+
+    # ---------- ✕ longe mas depois de andar ≥ 1 km: conta como viagem (pasta Viagens) ----------
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Ginásio')" % json.dumps(ll(0, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]'); page.click("#btn-confirm-route"); page.wait_for_timeout(2000)
+    if not page.evaluate("RC.nav.active()"):
+        page.locator("#route-choices-list .sheet-opt").first.click(); page.wait_for_timeout(500)
+    drive(page, Path(0, 0).straight(1300, step=20), every=1)
+    page.click("#chip-x"); page.wait_for_timeout(500)
+    at = page.evaluate("document.getElementById('arrival-title').textContent")
+    check("✕ longe do destino depois de 1,3 km: conta como viagem (resumo, terminada antes)", visible_open(page, "#arrival-sheet") and "terminada antes" in at, at)
+    page.evaluate("RC.ui.closeAll()"); page.wait_for_timeout(300)
+    page.click("#btn-plan-trip"); page.wait_for_timeout(300); page.click("#btn-navs"); page.wait_for_timeout(600)
+    rows = page.locator("#navs-list .trip-main").all_inner_texts()
+    check("pasta Viagens no menu: tem a viagem (com o destino)", any("Ginásio" in r for r in rows), rows)
+    page.locator("#navs-list .trip-main").first.click(); page.wait_for_timeout(400)
+    check("Viagens: tocar mostra os dados da viagem", visible_open(page, "#tripd-sheet") and "TERMINADA ANTES" in page.evaluate("document.getElementById('tripd-body').innerText").upper())
+    page.once("dialog", lambda d: d.accept())
+    page.click("#btn-tripd-del"); page.wait_for_timeout(600)
+    check("Viagens: apagar na app", visible_open(page, "#navs-sheet") and page.locator("#navs-list .trip-main").count() == len(rows) - 1)
+    page.evaluate("RC.ui.closeAll()"); page.wait_for_timeout(400)
+    ic = page.evaluate("['Ginásio', 'Escola Básica', 'Estética', 'Casa da Aldeia'].map(n => RC.favIcon({ name: n }))")
+    check("favoritos: mais símbolos (luva para o ginásio, livro para a escola básica, estética, casa secundária)", ic == ["🥊", "📚", "💅", "🏡"], ic)
+
     # ---------- notificação para voltar: também sem rota, a andar ----------
     page.evaluate("""() => { window.__notes = []; Object.defineProperty(Notification, 'permission', { get: () => 'granted', configurable: true });
       navigator.serviceWorker.getRegistration = () => Promise.resolve({ showNotification: (t, o) => { window.__notes.push([t, o]); return Promise.resolve(); }, getNotifications: () => Promise.resolve([]) }); }""")

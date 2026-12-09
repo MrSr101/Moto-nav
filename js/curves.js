@@ -150,12 +150,14 @@
   /* ---------- Troços "ida e volta" ----------
      Procura sítios onde a rota sai de um ponto, anda entre 60 m e 4 km, e volta a menos de 25 m desse
      ponto PELO MESMO CAMINHO (pelo menos metade do troço de ida coincide com o de volta, a menos de 20 m).
-     Ganchos de serra não contam: as duas pernas ficam afastadas. Um percurso circular também não. */
+     Ganchos de serra não contam: as duas pernas ficam afastadas. Um percurso circular também não.
+     Também apanha os "laços" (volta a um quarteirão e passa outra vez no mesmo sítio), que também se cortam. */
   var STEP = 15;
   RC.findSpikes = function (coords) {
     var cum = RC.cumDist(coords), total = cum[cum.length - 1];
     if (total < 300) return [];
     var P = RC.resample(coords, STEP), m = P.length, maxPts = Math.min(4000, total * 0.35) / STEP;
+    var maxPocket = Math.min(4000, total * 0.6) / STEP; // laços: até 4 km e 60% da rota (uma volta inteira nunca)
     var cell = 30 / 111320, map = {};
     function key(p) { return Math.floor(p[0] / cell) + ":" + Math.floor(p[1] / cell); }
     P.forEach(function (p, idx) { var k = key(p); (map[k] || (map[k] = [])).push(idx); });
@@ -172,7 +174,7 @@
     }
     var spikes = [];
     for (var i = 0; i < m; i++) {
-      var cands = within(P[i], 25, i + 4, i + maxPts);
+      var cands = within(P[i], 25, i + 4, i + maxPocket);
       if (!cands.length) continue;
       var j = Math.max.apply(null, cands);
       // confirma que é mesmo ida e volta pelo mesmo caminho
@@ -181,9 +183,18 @@
         checked++;
         if (within(P[k], 20, mid, j).length) hit++;
       }
-      if (checked && hit / checked >= 0.5) {
+      if (checked && hit / checked >= 0.5 && j <= i + maxPts) {
         spikes.push({ from: i * STEP, to: Math.min(total, j * STEP), len: (j - i) * STEP });
         i = j;
+      } else if ((j - i) * STEP >= 200 && i > 0 && j < m - 1) {
+        /* "Laço": a rota dá uma volta a um quarteirão (ou a um bairro) e volta a passar no MESMO sítio, a
+           seguir no mesmo sentido — como subir a avenida, virar, descer por outra rua e voltar à avenida.
+           Não serve para nada: corta-se (segue em frente). Um cruzamento em "8" não conta (o sentido muda). */
+        var hIn = RC.bearingOf(P[i - 1], P[i]), hOut = RC.bearingOf(P[j], P[j + 1]);
+        if (Math.abs(RC.angleDiff(hIn, hOut)) < 60) {
+          spikes.push({ from: i * STEP, to: Math.min(total, j * STEP), len: (j - i) * STEP, pocket: true });
+          i = j;
+        }
       }
     }
     return spikes;
@@ -198,7 +209,8 @@
     var cum = RC.cumDist(coords), total = cum[cum.length - 1];
     var out = [], removed = 0, fixed = 0, remaining = [], idx = 0, cuts = [];
     spikes.forEach(function (s) {
-      if (s.from < 150 || s.to > total - 150) { remaining.push(s); return; }
+      // os laços cortam-se sempre (não obrigam a inverter a marcha); as idas e voltas no início/fim ficam
+      if (!s.pocket && (s.from < 150 || s.to > total - 150)) { remaining.push(s); return; }
       var a = idx; while (a < cum.length - 1 && cum[a + 1] <= s.from) a++;
       var b = a; while (b < cum.length - 1 && cum[b] < s.to) b++;
       for (var k = idx; k <= a; k++) out.push(coords[k]);

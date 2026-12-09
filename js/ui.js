@@ -13,6 +13,7 @@
     "route-choices-sheet": "route-choices-scrim",
     "weather-sheet": "weather-sheet-scrim",
     "tripd-sheet": "tripd-sheet-scrim",
+    "navs-sheet": "navs-sheet-scrim",
     "trip-sheet": "trip-sheet-scrim",
     "trips-sheet": "trips-sheet-scrim",
     "fav-sheet": "fav-sheet-scrim",
@@ -243,6 +244,7 @@
     });
     $("btn-open-loop").addEventListener("click", function () { openPanel("loop-sheet"); });
     $("btn-trips").addEventListener("click", function () { openPanel("trips-sheet"); RC.trips.renderList(); });
+    $("btn-navs").addEventListener("click", function () { openPanel("navs-sheet"); RC.trips.renderNavs(); });
     $("btn-favs").addEventListener("click", function () { openPanel("fav-sheet"); });
     $("btn-offline").addEventListener("click", function () { RC.offmap.menu(); });
     $("btn-curvy").addEventListener("click", function () { RC.curvyMap.toggle(); });

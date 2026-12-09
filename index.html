@@ -163,6 +163,7 @@
   <h3>Viagem</h3>
   <div class="menu-grid">
     <button class="menu-tile" id="btn-open-loop"><span>🔁</span>Percurso circular</button>
+    <button class="menu-tile" id="btn-navs"><span>🏁</span>Viagens</button>
     <button class="menu-tile" id="btn-trips"><span>⏺</span>Voltas gravadas</button>
     <button class="menu-tile" id="btn-curvy"><span>〰️</span>Estradas com curvas</button>
     <button class="menu-tile" id="btn-live"><span>📡</span>Partilhar posição</button>
@@ -197,6 +198,14 @@
   <div id="trips-list" class="trips-list"></div>
 </div>
 
+<!-- Viagens (navegações com destino, de pelo menos 1 km) -->
+<div class="sheet-scrim" id="navs-sheet-scrim"></div>
+<div class="sheet" id="navs-sheet">
+  <div class="sheet-handle"></div>
+  <h3>Viagens</h3>
+  <div id="navs-list" class="trips-list"></div>
+</div>
+
 <!-- Dados de uma volta gravada -->
 <div class="sheet-scrim" id="tripd-sheet-scrim"></div>
 <div class="sheet" id="tripd-sheet">
@@ -204,7 +213,7 @@
   <h3 id="tripd-title">Volta</h3>
   <div class="arrival-grid" id="tripd-body"></div>
   <div class="tripd-chart" id="tripd-chart"></div>
-  <div class="arrival-btns"><button class="btn-secondary" id="btn-tripd-map">🗺 Ver no mapa</button><button class="btn-secondary" id="btn-tripd-gpx">⤓ GPX</button><button class="btn-primary" id="btn-tripd-close">Fechar</button></div>
+  <div class="arrival-btns"><button class="btn-secondary" id="btn-tripd-map">🗺 Ver no mapa</button><button class="btn-secondary" id="btn-tripd-gpx">⤓ GPX</button><button class="btn-secondary" id="btn-tripd-del" aria-label="Apagar">🗑</button><button class="btn-primary" id="btn-tripd-close">Fechar</button></div>
 </div>
 
 <!-- Percurso circular -->

@@ -317,16 +317,21 @@
   }
 
   /* ---------- Chegada: como correu a viagem ---------- */
-  function arrived() {
+  // partial: terminaste a viagem antes de chegar (✕ longe do destino), mas já tinhas andado ≥ 1 km
+  function arrived(partial) {
     if (RC.trips) RC.trips.tag(R.target.label);
     if (!ride) { RC.speak("Chegaste ao destino."); RC.toast("🏁 Chegaste"); return; }
     var secs = (Date.now() - ride.t0) / 1000, avg = secs > 30 ? ride.km / (secs / 3600) : 0, diff = Math.round((secs - ride.plan) / 60);
     var vs = Math.abs(diff) < 2 ? "mesmo à hora prevista" : diff < 0 ? (-diff) + " min antes do previsto" : diff + " min depois do previsto";
-    var said = (ride.loop ? "Percurso concluído. " : "Chegaste ao destino. ") + "Foram " + RC.sayDist(ride.km * 1000) + " em " + RC.sayDur(secs) +
-      (avg ? ", média de " + Math.round(avg) + " à hora" : "") + ". " +
-      (Math.abs(diff) < 2 ? "Mesmo à hora prevista." : diff < 0 ? "Chegaste " + RC.sayDur(-diff * 60) + " antes do previsto." : "Chegaste " + RC.sayDur(diff * 60) + " depois do previsto.");
+    var left = Math.max(0, R.meta.total - (R.lastAlong || 0));
+    var said = (partial ? "Viagem terminada. " : ride.loop ? "Percurso concluído. " : "Chegaste ao destino. ") + "Foram " + RC.sayDist(ride.km * 1000) + " em " + RC.sayDur(secs) +
+      (avg ? ", média de " + Math.round(avg) + " à hora" : "") + "." +
+      (partial ? "" : " " + (Math.abs(diff) < 2 ? "Mesmo à hora prevista." : diff < 0 ? "Chegaste " + RC.sayDur(-diff * 60) + " antes do previsto." : "Chegaste " + RC.sayDur(diff * 60) + " depois do previsto."));
     RC.speak(said);
-    RC.$("arrival-title").textContent = "🏁 " + (ride.loop ? "Volta concluída" : "Chegaste a " + ride.label);
+    RC.$("arrival-title").textContent = "🏁 " + (partial ? "Viagem para " + ride.label + " (terminada antes)" : ride.loop ? "Volta concluída" : "Chegaste a " + ride.label);
+    // fica guardada na pasta Viagens (menu ☰ Viagem), onde também se pode apagar
+    if (RC.trips && RC.trips.saveNav) RC.trips.saveNav({ id: "n" + ride.t0, kind: "nav", start: ride.t0, end: Date.now(), dest: ride.label, loop: ride.loop,
+      done: !partial, km: ride.km, moving: secs, vmax: ride.vmax, leanL: ride.leanL, leanR: ride.leanR, plan: ride.plan, left: partial ? left : 0, pts: ride.pts.slice() });
     var cells = [
       ["Distância", ride.km.toFixed(1).replace(".", ",") + " km"],
       ["Tempo", RC.fmtDur(secs)],
@@ -334,7 +339,8 @@
       ["Máxima", Math.round(ride.vmax) + " km/h"]
     ];
     if (ride.leanL || ride.leanR) cells.push(["Ângulo máx.", Math.round(ride.leanL) + "° esq · " + Math.round(ride.leanR) + "° dir", "wide"]);
-    cells.push(["Previsto: " + RC.fmtDur(ride.plan), vs, "wide " + (diff <= 1 ? "good" : "late")]);
+    if (partial) cells.push(["Faltavam", RC.fmtDist(left), "wide"]);
+    else cells.push(["Previsto: " + RC.fmtDur(ride.plan), vs, "wide " + (diff <= 1 ? "good" : "late")]);
     RC.$("arrival-body").innerHTML = cells.map(function (c) { return '<div class="' + (c[2] || "") + '"><span>' + c[0] + "</span><b>" + c[1] + "</b></div>"; }).join("");
     var pts = ride.pts.slice(), title = RC.$("arrival-title").textContent;
     RC.$("btn-arrival-map").onclick = function () { if (pts.length > 1) RC.trips.showLine(pts, title, "arrival-sheet"); };
@@ -352,6 +358,8 @@
       var near = RC.fastDist(ll, end) < 400 || (dest && RC.fastDist(ll, dest) < 400) || remain < 400;
       var loopOk = !ride || !ride.loop || (R.lastAlong || 0) > R.meta.total * 0.6;
       if (near && loopOk) { R.arrived = true; arrived(); clear(true); return; }
+      // longe, mas já andaste pelo menos 1 km: conta como viagem (resumo e pasta Viagens)
+      if (ride && ride.km >= 1) { R.arrived = true; arrived(true); clear(true); return; }
     }
     clear();
   }
@@ -367,7 +375,8 @@
     if (ride && !R.arrived && st.lastAccuracy < 40) {
       if (ride.last) { var dd = RC.fastDist(ride.last, latlng); if (dd < 800) ride.km += dd / 1000; }
       ride.last = latlng;
-      if (!ride.pts.length || RC.fastDist(ride.pts[ride.pts.length - 1], latlng) > 25) ride.pts.push([latlng[0], latlng[1]]);
+      // [lat, lon, segundos, km/h]: dá para o gráfico da velocidade na pasta Viagens
+      if (!ride.pts.length || RC.fastDist(ride.pts[ride.pts.length - 1], latlng) > 25) ride.pts.push([latlng[0], latlng[1], Math.round(Date.now() / 1000), Math.round(st.lastSpeedKmh || 0)]);
       ride.vmax = Math.max(ride.vmax, st.lastSpeedKmh || 0);
       var ln = RC.lean.value();
       if (ln !== null && (st.lastSpeedKmh || 0) > 15) { ride.leanR = Math.max(ride.leanR, ln); ride.leanL = Math.max(ride.leanL, -ln); }
