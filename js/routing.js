@@ -673,10 +673,11 @@
       }
       // voltas sem repetir estrada: nada de ir e voltar pela mesma avenida (só os primeiros/últimos ~150 m
       // à porta de casa podem coincidir). Se todas repetirem, ficam as que repetem menos.
-      list.forEach(function (c) { c.rv = revisit(c.coords, 150); });
+      // em metros: um bocado de 400 m feito duas vezes numa volta de 25 km já se nota (em % parecia pouco)
+      list.forEach(function (c) { c.rvM = revisit(c.coords, 150) * c.distance; });
       function fewRepeats(arr) {
-        var m = Math.min.apply(null, arr.map(function (c) { return c.rv; }).concat([1]));
-        return arr.filter(function (c) { return c.rv < 0.03 || c.rv <= m + 0.02; });
+        var m = Math.min.apply(null, arr.map(function (c) { return c.rvM; }).concat([1e9]));
+        return arr.filter(function (c) { return c.rvM < 200 || c.rvM <= m + 200; });
       }
       if (dirt) {
         // primeiro as com mais terra boa; as que quase não têm terra só ficam se não houver outras
