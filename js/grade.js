@@ -1,6 +1,6 @@
 /* grade.js — inclinação da estrada (subida/descida em %), pelo relevo (Open-Meteo, modelo Copernicus de 90 m).
    Com rota: perfil de altitude ao longo dela, pedido ao começar (de 40 em 40 m; rotas grandes mais espaçado).
-   Sem rota: a altitude 60 m atrás e 60 m à frente no teu rumo, de 15 em 15 s enquanto andas.
+   Sem rota: a altitude 100 m atrás e 100 m à frente no teu rumo, de 15 em 15 s enquanto andas.
    Aparece ao lado da velocidade só quando a estrada inclina 3% ou mais (↗ subida, ↘ descida). Sem voz. */
 "use strict";
 (function (RC) {
@@ -38,10 +38,13 @@
     var x = Math.max(0, Math.min(prof.e.length - 1, a / prof.step)), i = Math.floor(x), f = x - i;
     return prof.e[i] + ((prof.e[Math.min(i + 1, prof.e.length - 1)] - prof.e[i]) * f || 0);
   }
-  // inclinação média nos ~120 m à volta de onde estás (um pouco mais à frente: é o que vais subir)
+  /* inclinação média nos ~200 m à volta de onde estás (um pouco mais à frente: é o que vais subir).
+     Calibrado em Bombacias (Estrada do Casal Sequeiro / Rua dos Casais, 23% medidos): com amostras de
+     40 m e janela de 200 m dá 24,5% e 21,4%; com 100 m dava 18% (a app dizia 16%); janelas mais curtas
+     exageram (30–50%: o relevo de 90 m mistura a estrada com a encosta). */
   function routeGrade(along) {
     if (!prof) return null;
-    var w = Math.max(120, prof.step * 3), a0 = along - w * 0.35, a1 = along + w * 0.65;
+    var w = Math.max(200, prof.step * 3), a0 = along - w * 0.35, a1 = along + w * 0.65;
     return (at(a1) - at(a0)) / (a1 - a0) * 100;
   }
 
@@ -63,8 +66,8 @@
     var now = Date.now();
     if (free.busy || now - free.t < 15000) return;
     free.busy = true; free.t = now;
-    elev([RC.destPoint(latlng, 0.06, heading + 180), RC.destPoint(latlng, 0.06, heading)]).then(function (e) {
-      if (e && !RC.nav.progress()) paint((e[1] - e[0]) / 120 * 100);
+    elev([RC.destPoint(latlng, 0.1, heading + 180), RC.destPoint(latlng, 0.1, heading)]).then(function (e) {
+      if (e && !RC.nav.progress()) paint((e[1] - e[0]) / 200 * 100);
     }).catch(function () {}).then(function () { free.busy = false; });
   }
 
