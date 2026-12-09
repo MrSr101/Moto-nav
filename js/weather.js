@@ -92,7 +92,7 @@
     res.points.forEach(function (s, i) {
       var w = s.w, ic = wmo(w.code, w.night);
       if (i > 0 && i < res.points.length - 1 && res.points.length > 6 && i % 2) return; // não encher o mapa
-      L.marker(s.p, { interactive: true, icon: L.divIcon({ className: "", html: '<div class="wx-pin">' + ic[0] + "<b>" + Math.round(w.temp) + "°</b></div>", iconSize: [58, 26], iconAnchor: [29, 34] }) })
+      L.marker(s.p, { interactive: true, icon: L.divIcon({ className: "", html: '<div class="wx-pin">' + ic[0] + "<b>" + Math.round(w.temp) + "°</b></div>", iconSize: [46, 20], iconAnchor: [23, 26] }) })
         .bindPopup("<b>" + hhmm(w.t) + "</b> · " + ic[1] + "<br>" + Math.round(w.temp) + "° · chuva " + w.prob + "% · vento " + Math.round(w.wind) + " km/h (rajadas " + Math.round(w.gust) + ")")
         .addTo(layer);
     });

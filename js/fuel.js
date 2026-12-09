@@ -69,8 +69,12 @@
       // app aberta noutro sítio: andaste sem a app? pergunta antes de descontar
       asked = true;
       var gap = RC.fastDist(st.lastPos, latlng) * 1.2 / 1000;
-      if (gap > 3 && gap < 400) RC.ask("⛽ Andaste ~" + Math.round(gap) + " km de mota com a app fechada? Desconto da autonomia?", [
-        ["Sim, desconta", function () { st.km += gap; save(); RC.fuel.render(); }], ["Não"]], 60000);
+      // andaste com a app fechada: conta logo (mesmo sem viagem) e deixa anular, se foi de carro, por exemplo
+      if (gap > 2 && gap < 400) {
+        st.km += gap; save(); RC.fuel.render();
+        RC.ask("⛽ Contei ~" + Math.round(gap) + " km que andaste com a app fechada · faltam ~" + Math.round(left()) + " km", [
+          ["OK"], ["Não contar", function () { st.km = Math.max(0, st.km - gap); save(); RC.fuel.render(); }]], 12000);
+      }
     }
     if (prev) {
       var d = RC.fastDist(prev.p, latlng), dt = Math.max(1, (now - prev.t) / 1000);

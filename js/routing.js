@@ -99,7 +99,7 @@
         if (!t || ((t[0] === "depart" || t[0] === "arrive") && li > 0 && li < trip.legs.length)) return;
         var names = m.street_names || [], loc = pts[Math.min(m.begin_shape_index || 0, pts.length - 1)];
         var ref = names.find(function (n) { return REF.test(n); }) || "", name = names.find(function (n) { return !REF.test(n); }) || "";
-        steps.push({ distance: (m.length || 0) * 1000, name: name, ref: ref, mode: m.type === 28 || m.travel_type === "ferry" ? "ferry" : "driving",
+        steps.push({ distance: (m.length || 0) * 1000, duration: m.time != null ? m.time : undefined, name: name, ref: ref, mode: m.type === 28 || m.travel_type === "ferry" ? "ferry" : "driving",
           maneuver: { type: t[0], modifier: t[1] || "straight", location: [loc[1], loc[0]], exit: m.roundabout_exit_count || undefined },
           intersections: [{ classes: m.toll ? ["toll"] : [] }] });
       });
@@ -184,13 +184,13 @@
     var t = RC.trimSpikes(coords);
     var meta = RC.analyseCurves(t.coords, raw);
     var ratio = raw.distance > 0 ? Math.max(0.3, (raw.distance - t.removedM) / raw.distance) : 1;
-    return {
+    return RC.eta.adjust({
       raw: raw, coords: t.coords, meta: meta,
       distance: raw.distance * ratio, duration: raw.duration * ratio,
       toll: estimateToll(raw), ferry: ferryOf(raw), fixed: t.fixed, remaining: t.remaining,
       tollSure: raw.engine === "valhalla", // a Valhalla sabe de cada troço se tem portagem: vale mais do que a nossa comparação
       turns: RC.turns.build(raw, coords, t.cuts), roads: RC.turns.roads(raw, coords, t.cuts)
-    };
+    }); // tempo corrigido pelo tipo de estrada e pelo que a app aprendeu contigo (eta.js)
   }
   // junta os caminhos de vários pedidos e marca os troços de terra de cada um
   function collect(promises) {
@@ -446,9 +446,13 @@
         var ej = vias.map(function (v) { return osrmRoutes([origin, v, dest]); });
         vias.forEach(function (v) { ej.push(valhallaRoutes([origin, v, dest], { paved: RC.surface.avoid(), tolls: S.tollPref === "without" ? 0 : 0.5 })); });
         return collect(ej).then(function (extra) {
-          var limit = list[0].duration * 1.35;
+          // "Sem portagens" e a única opção paga: um caminho grátis serve mesmo que demore bastante mais
+          var noFree = S.tollPref === "without" && !list.some(isFree);
+          var limit = list[0].duration * (noFree ? 3 : 1.35);
           extra = extra.filter(function (c) { return c.duration <= limit && !c.fixed && !c.remaining.length && (S.tollPref !== "without" || isFree(c) || pool[0].noFree); });
-          list = choose(pool.concat(extra));
+          var all = pool.concat(extra);
+          if (S.tollPref === "without" && all.some(isFree)) all = all.filter(isFree); // sem portagens é sem portagens
+          list = choose(all);
           debug("escolha", list);
           return label(list, "fast");
         });
@@ -667,14 +671,18 @@
         if (free.length) list = free;
         else if (list.length) { list = [list.sort(function (a, b) { return paid(a) - paid(b); })[0]]; list[0].noFree = true; }
       }
+      // voltas sem repetir estrada: nada de ir e voltar pela mesma avenida (só os primeiros/últimos ~150 m
+      // à porta de casa podem coincidir). Se todas repetirem, ficam as que repetem menos.
+      list.forEach(function (c) { c.rv = revisit(c.coords, 150); });
+      function fewRepeats(arr) {
+        var m = Math.min.apply(null, arr.map(function (c) { return c.rv; }).concat([1]));
+        return arr.filter(function (c) { return c.rv < 0.03 || c.rv <= m + 0.02; });
+      }
       if (dirt) {
-        // sem idas e voltas pelo mesmo caminho (sair e chegar pela mesma estrada perto de casa pode ser)
-        var sane = list.filter(function (c) { return revisit(c.coords, 1500) < 0.12; });
-        if (sane.length) list = sane;
         // primeiro as com mais terra boa; as que quase não têm terra só ficam se não houver outras
         list.sort(function (a, b) { return (b.dirtValue || 0) / b.distance - (a.dirtValue || 0) / a.distance; });
         list = distinct(list, 6);
-        var real = list.filter(function (c) { return (c.dirtValue || 0) >= Math.max(500, 0.1 * c.distance); });
+        var real = fewRepeats(list.filter(function (c) { return (c.dirtValue || 0) >= Math.max(500, 0.1 * c.distance); }));
         var little = list.filter(function (c) { return real.indexOf(c) < 0; }).slice(0, real.length === 1 ? 1 : real.length ? 0 : 1);
         little.forEach(function (c) { c.littleDirt = true; });
         list = real.concat(little);
@@ -687,6 +695,7 @@
           var minU = Math.min.apply(null, list.map(function (c) { return c.unpavedM; }));
           list = list.filter(function (c) { return c.unpavedM <= minU + 150; }).map(function (c) { c.noPaved = RC.surface.avoid(); return c; });
         }
+        list = fewRepeats(list);
         if (style === "curvy") list.sort(function (a, b) { return b.meta.curveScore - a.meta.curveScore; });
       }
       var all0 = list.length, out = distinct(list, 3), names = {};
@@ -768,8 +777,8 @@
   // percurso já desenhado (GPX denso): segue-o tal e qual, com as curvas e a terra analisadas
   RC.candidateFromCoords = function (coords) {
     var meta = RC.analyseCurves(coords, null);
-    var c = { raw: null, coords: coords, meta: meta, distance: meta.total, duration: meta.total / (55 / 3.6),
-      toll: { km: 0, amount: 0 }, fixed: 0, remaining: [], turns: [] };
+    var c = RC.eta.adjust({ raw: null, coords: coords, meta: meta, distance: meta.total, duration: meta.total / (55 / 3.6),
+      toll: { km: 0, amount: 0 }, fixed: 0, remaining: [], turns: [] });
     return RC.surface.annotate([c]).then(function (l) { return l[0]; });
   };
   // caminho que passa por vários pontos (máx. 25, o limite do servidor)
@@ -832,6 +841,21 @@
   RC.previewCount = function () { return previewLayers.length; };
   RC.clearPreview = function () { previewLayers.forEach(function (l) { RC.map.removeLayer(l); }); previewLayers = []; };
 
+  /* Setas pequenas ao longo de uma volta, a mostrar o sentido (numa volta não se percebe só a olhar).
+     Rodam com o mapa (leaflet-rotate: rotation + rotateWithView). */
+  RC.directionArrows = function (coords, color, maxN) {
+    var cum = RC.cumDist(coords), total = cum[cum.length - 1], out = [];
+    if (total < 500) return out;
+    var n = Math.max(3, Math.min(maxN || 12, Math.round(total / 1500))), step = total / n;
+    for (var a = step / 2; a < total; a += step) {
+      var p = pointAlong(coords, a).p, b0 = pointAlong(coords, Math.max(0, a - 25)).p, b1 = pointAlong(coords, Math.min(total, a + 25)).p;
+      out.push(L.marker(p, { interactive: false, keyboard: false, rotation: RC.toRad(RC.bearingOf(b0, b1)), rotateWithView: true,
+        icon: L.divIcon({ className: "dir-arrow", iconSize: [16, 16], iconAnchor: [8, 8],
+          html: '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 1.5 14 13 8 10 2 13Z" fill="' + color + '" stroke="#0B1215" stroke-width="1.3" stroke-linejoin="round"/></svg>' }) }));
+    }
+    return out;
+  };
+
   function showChoices(list, target) {
     RC.clearPreview();
     var bounds = null;
@@ -855,6 +879,8 @@
     }
     list.forEach(function (c, idx) {
       roadLabels(c, COLORS[idx], idx === 0 ? 3 : 2).forEach(function (m) { m.addTo(RC.map); previewLayers.push(m); });
+      // voltas: setas com o sentido
+      if (target && target.mode === "loop") RC.directionArrows(c.coords, COLORS[idx], 8).forEach(function (m) { m.addTo(RC.map); previewLayers.push(m); });
     });
     // telemóvel deitado: as opções ficam num painel à esquerda, as linhas à direita dele
     var sz = RC.map.getSize(), side = sz.x > sz.y && sz.y <= 560;

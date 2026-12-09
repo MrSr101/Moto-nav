@@ -25,6 +25,7 @@
       if (kmh < 15 || acc > 40) return;
       cur = newTrip(now);
       RC.$("rec-dot").classList.add("show");
+      if (RC.navBackground) RC.navBackground.askNotify(); // pergunta uma vez se pode deixar a notificação de voltar
     }
     if (kmh >= 3) lastMove = now;
     if (now - lastMove > 10 * 60000) { finish(); return; } // 10 min parado: volta terminada
@@ -105,12 +106,53 @@
     var line = t.pts.map(function (p) { return [p[0], p[1]]; });
     viewLayer = L.polyline(line, { color: "#A78BFA", weight: 5, opacity: 0.9 }).addTo(RC.map);
     var lay = viewLayer;
-    RC.ui.viewOnMap(from || "trips-sheet", from === "arrival-sheet" ? "resumo" : "voltas", function () {
+    RC.ui.viewOnMap(from || "trips-sheet", from === "arrival-sheet" ? "resumo" : from === "tripd-sheet" ? "volta" : "voltas", function () {
       if (viewLayer === lay) { RC.map.removeLayer(lay); viewLayer = null; }
       RC.recenter();
     });
     RC.fitTemporarily(viewLayer.getBounds());
   }
+  /* ---------- Dados de uma volta (tocar na volta da lista) ----------
+     As voltas ficam guardadas no telemóvel (IndexedDB) até as apagares; só se perdem se limpares os
+     dados do site/da app no Chrome. */
+  function detail(t) {
+    var mov = Math.max(t.moving, 1), total = Math.max(1, (t.end - t.start) / 1000), avg = t.moving >= 60 ? t.km / (mov / 3600) : 0;
+    // paragens: mais de 1 minuto sem andar
+    var stops = 0, stopT = 0, still = 0;
+    for (var i = 1; i < t.pts.length; i++) {
+      var dt = t.pts[i][2] - t.pts[i - 1][2];
+      if ((t.pts[i][3] || 0) < 3 || dt > 60) { still += dt; } else { if (still >= 60) { stops++; stopT += still; } still = 0; }
+    }
+    RC.$("tripd-title").textContent = "⏺ " + fmtDate(t.start) + (t.dest ? " → " + t.dest : "");
+    var cells = [
+      ["Distância", t.km.toFixed(1).replace(".", ",") + " km"],
+      ["Em andamento", RC.fmtDur(t.moving)],
+      ["Média", avg ? Math.round(avg) + " km/h" : "—"],
+      ["Máxima", Math.round(t.vmax) + " km/h"],
+      ["Início · fim", new Date(t.start).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }) + " · " + new Date(t.end).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })],
+      ["Paragens", stops ? stops + " · " + RC.fmtDur(stopT) : "nenhuma"]
+    ];
+    if (t.leanL || t.leanR) cells.push(["Ângulo máx.", Math.round(t.leanL) + "° esq · " + Math.round(t.leanR) + "° dir", "wide"]);
+    RC.$("tripd-body").innerHTML = cells.map(function (c) { return '<div class="' + (c[2] || "") + '"><span>' + c[0] + "</span><b>" + RC.escHtml(c[1]) + "</b></div>"; }).join("");
+    RC.$("tripd-chart").innerHTML = speedChart(t);
+    RC.$("btn-tripd-map").onclick = function () { showTrip(t, "tripd-sheet"); };
+    RC.$("btn-tripd-gpx").onclick = function () { RC.download("volta-" + new Date(t.start).toISOString().slice(0, 10) + ".gpx", toGPX("Volta " + fmtDate(t.start), t.pts), "application/gpx+xml"); };
+    RC.$("btn-tripd-close").onclick = function () { RC.ui.close("tripd-sheet"); };
+    RC.ui.open("tripd-sheet");
+  }
+  // velocidade ao longo da volta (km no eixo de baixo), em SVG simples
+  function speedChart(t) {
+    var P = t.pts.filter(function (p) { return p[3] != null; });
+    if (P.length < 5) return "";
+    var xs = [0], d = 0;
+    for (var i = 1; i < P.length; i++) { d += RC.fastDist([P[i - 1][0], P[i - 1][1]], [P[i][0], P[i][1]]) / 1000; xs.push(d); }
+    var W = 320, H = 90, vmax = Math.max(60, Math.ceil(Math.max.apply(null, P.map(function (p) { return p[3]; })) / 20) * 20), dmax = Math.max(0.1, d);
+    var path = P.map(function (p, k) { return (k ? "L" : "M") + (xs[k] / dmax * W).toFixed(1) + " " + (H - Math.min(p[3], vmax) / vmax * H).toFixed(1); }).join(" ");
+    return '<span>Velocidade</span><svg viewBox="0 0 ' + W + " " + (H + 2) + '" preserveAspectRatio="none" aria-label="Velocidade ao longo da volta">' +
+      '<line x1="0" x2="' + W + '" y1="' + (H / 2) + '" y2="' + (H / 2) + '" class="g"/><path d="' + path + '" class="v"/></svg>' +
+      '<div class="tripd-axis"><i>0 km</i><i>' + Math.round(vmax / 2) + " km/h a meio · máx. " + vmax + "</i><i>" + d.toFixed(1).replace(".", ",") + " km</i></div>";
+  }
+
   function renderList() {
     var el = RC.$("trips-list");
     el.innerHTML = '<div class="search-hint">A carregar…</div>';
@@ -123,7 +165,8 @@
         var row = document.createElement("div");
         row.className = "trip-row";
         row.innerHTML = "<div class='trip-main'><b>" + fmtDate(t.start) + (t.dest ? " → " + RC.escHtml(t.dest) : "") + "</b><span>" + t.km.toFixed(1).replace(".", ",") + " km · " + RC.fmtDur(t.moving) +
-          (t.moving >= 60 ? " · média " + Math.round(avg) : "") + " · máx " + Math.round(t.vmax) + " km/h" + (t.leanL || t.leanR ? " · incl. " + Math.round(t.leanL) + "°/" + Math.round(t.leanR) + "°" : "") + "</span></div>";
+          (t.moving >= 60 ? " · média " + Math.round(avg) : "") + " · máx " + Math.round(t.vmax) + " km/h" + "</span></div>";
+        row.querySelector(".trip-main").addEventListener("click", function () { detail(t); }); // toca na volta: os dados todos
         [["🗺", "Ver no mapa", function () { showTrip(t); }],
          ["⤓", "GPX", function () { RC.download("volta-" + new Date(t.start).toISOString().slice(0, 10) + ".gpx", toGPX("Volta " + fmtDate(t.start), t.pts), "application/gpx+xml"); }],
          ["✕", "Apagar", function () { if (window.confirm("Apagar esta volta?")) RC.db.del("trips", t.id).then(renderList); }]].forEach(function (b) {
@@ -138,7 +181,7 @@
   }
 
   RC.trips = {
-    onPosition: onPosition, renderList: renderList, importGPX: importGPX, exportRoute: exportRoute, toGPX: toGPX, parseGPX: parseGPX,
+    onPosition: onPosition, renderList: renderList, detail: detail, importGPX: importGPX, exportRoute: exportRoute, toGPX: toGPX, parseGPX: parseGPX,
     clearView: function () { if (viewLayer) { RC.map.removeLayer(viewLayer); viewLayer = null; } },
     current: function () { return cur; },
     tag: function (label) { if (cur) cur.dest = label; },

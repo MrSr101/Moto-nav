@@ -55,6 +55,8 @@
     var last = RC.CURVE_BANDS[RC.CURVE_BANDS.length - 1];
     R.meta.events.forEach(function (ev) {
       var band = RC.curveBand(ev.angle);
+      // as curvas leves não se dizem em voz alta, por isso também não se pintam: o que tem cor é o que ouves
+      if (band === RC.CURVE_BANDS[0]) return;
       for (var k = Math.max(0, ev.startIdx - 1); k < Math.min(nSeg, ev.endIdx + 1); k++) { color[k] = band.color; extreme[k] = band === last; }
     });
     var i = 0;
@@ -73,6 +75,8 @@
     });
     passedLayer = line([], { color: "#6B7378", weight: 8, opacity: 0.85, lineCap: "round" });
     layers.push(passedLayer);
+    // volta: setas pequenas com o sentido
+    if (R.target.mode === "loop" && RC.directionArrows) RC.directionArrows(coords, light ? "#334155" : "#F2F5F4", 14).forEach(function (m) { m.addTo(RC.map); layers.push(m); });
     // nomes das estradas da rota (A1, IC8…) por cima da linha
     if (RC.roadLabels) RC.roadLabels({ roads: R.roads, meta: R.meta, coords: R.coords }, null, 4).forEach(function (m) { m.addTo(RC.map); layers.push(m); });
     if (silent) return; // recálculo em viagem: não afasta o mapa
@@ -83,6 +87,7 @@
   /* ---------- Começar uma rota ---------- */
   function start(c, target, intro, silent) {
     RC.clearPreview();
+    RC.eta.begin(c); // aprende com esta viagem quanto tempo demoras de facto em cada tipo de estrada
     R = {
       c: c, target: target, coords: c.coords, meta: c.meta, info: { distance: c.distance, duration: c.duration },
       turns: c.turns || [], roads: c.roads || [], turnFar: {}, turnNear: {},
@@ -125,19 +130,25 @@
   function askNotify() {
     if (!("Notification" in window) || Notification.permission !== "default" || RC.load("motonav_notify_asked", false)) return;
     RC.save("motonav_notify_asked", true);
-    RC.ask("🔔 Se saíres da app a meio da viagem (uma chamada, por exemplo), mostro uma notificação para voltares ao mapa com um toque?", [
+    RC.ask("🔔 Se saíres da app a andar (uma chamada, por exemplo), deixo uma notificação para voltares ao mapa com um toque?", [
       ["Sim", function () { try { Notification.requestPermission(); } catch (e) {} }], ["Não"]], 30000);
   }
   function notifText() {
+    if (!R) return "A gravar a volta" + (RC.trips && RC.trips.current() ? " · " + RC.trips.current().km.toFixed(1).replace(".", ",") + " km" : "");
     var sub = RC.$("search-sub").textContent;
     return (R.target.label ? "Para " + R.target.label + " · " : "") + sub;
   }
+  // a andar (a navegar, a gravar uma volta, ou em movimento): ao sair da app fica a notificação para voltar
+  function riding() { return !!R || !!(RC.trips && RC.trips.current()) || (RC.state.lastSpeedKmh || 0) > 8; }
   function showNotif() {
-    if (!R || !("Notification" in window) || Notification.permission !== "granted" || !navigator.serviceWorker) return;
+    if (!riding() || !("Notification" in window) || Notification.permission !== "granted" || !navigator.serviceWorker) return;
     navigator.serviceWorker.getRegistration().then(function (reg) {
-      if (reg && R) reg.showNotification("🏍️ Rota Curva — a navegar", {
+      // "keep": se a afastares sem querer, o sw.js volta a pô-la enquanto a app estiver em segundo plano
+      if (reg) reg.showNotification(R ? "🏍️ Rota Curva — a navegar" : "🏍️ Rota Curva", {
         body: notifText() + "\nToca para voltar ao mapa.", tag: "nav", renotify: false, silent: true,
-        requireInteraction: true, icon: "icon-192.png", badge: "icon-192.png", data: { url: location.href.split("#")[0] }
+        requireInteraction: true, icon: "icon-192.png", badge: "icon-192.png",
+        actions: [{ action: "open", title: "Voltar ao mapa" }],
+        data: { url: location.href.split("#")[0], keep: true }
       });
     }).catch(function () {});
   }
@@ -149,7 +160,7 @@
   }
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "hidden") {
-      if (R) { hiddenAt = Date.now(); showNotif(); }
+      if (riding()) { hiddenAt = Date.now(); showNotif(); }
       return;
     }
     hideNotif();
@@ -165,10 +176,11 @@
       else RC.speak("Continuamos. Faltam " + RC.sayDist(Math.max(0, R.meta.total - (R.lastAlong || 0))) + ".", { urgent: true });
     }
   });
-  RC.navBackground = { showNotif: showNotif, hideNotif: hideNotif }; // para os testes
+  RC.navBackground = { showNotif: showNotif, hideNotif: hideNotif, askNotify: askNotify }; // para os testes e as voltas
 
   function clear(keepVoice) {
     hideNotif();
+    RC.eta.end();
     clearTimeout(R0.autoSave);
     if (!keepVoice) RC.stopSpeech(); // cancelaste: cala logo o que estava a dizer
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = []; passedLayer = null;
@@ -251,11 +263,15 @@
   function hud(alongNow) {
     roadSign(alongNow);
     var remain = Math.max(0, R.meta.total - alongNow);
-    var remainDur = R.info.duration * (remain / Math.max(1, R.meta.total));
+    var remainDur = RC.eta.remaining(R.c, alongNow);
+    if (remainDur == null) remainDur = R.info.duration * (remain / Math.max(1, R.meta.total));
+    R.remainDur = remainDur;
+    // hora de chegada por baixo do tempo, no lugar da palavra "CHEGADA" (não ocupa mais espaço)
+    var at = new Date(Date.now() + remainDur * 1000), hhmm = ("0" + at.getHours()).slice(-2) + ":" + ("0" + at.getMinutes()).slice(-2);
     RC.$("status-pod").innerHTML =
       '<div class="route-metric"><div class="n hud-num">' + RC.fmtDist(remain) + '</div><div class="u">RESTAM</div></div>' +
       '<div class="route-divider"></div>' +
-      '<div class="route-metric"><div class="n hud-num">' + RC.fmtDur(remainDur) + '</div><div class="u">CHEGADA</div></div>';
+      '<div class="route-metric"><div class="n hud-num">' + RC.fmtDur(remainDur) + '</div><div class="u eta-at">CHEGA ÀS <b>' + hhmm + "</b></div></div>";
   }
 
   /* ---------- Fora da rota ----------
@@ -272,7 +288,10 @@
     } else {
       var cum = R.meta.cum, joinAlong = Math.min(R.meta.total, alongNow + Math.max(800, 0.08 * (R.meta.total - alongNow)));
       var k = 0; while (k < cum.length - 1 && cum[k] < joinAlong) k++;
-      var rest = R.coords.slice(k), restLen = R.meta.total - cum[k], restDur = R.info.duration * restLen / Math.max(1, R.meta.total);
+      var rest = R.coords.slice(k), restLen = R.meta.total - cum[k];
+      var restDur = R.c.eta ? RC.eta.remaining({ eta: R.c.eta }, cum[k]) : R.info.duration * restLen / Math.max(1, R.meta.total);
+      // troços que faltam da rota original, a seguir ao caminho novo
+      var restSegs = R.c.eta ? R.c.eta.segs.filter(function (sg) { return sg[1] > cum[k]; }) : null;
       job = RC.quickRoute([latlng, R.coords[k]], qo).then(function (c) {
         if (!c) return null;
         var coords = c.coords.concat(rest.slice(1));
@@ -281,8 +300,12 @@
           .map(function (tn) { return { along: tn.along - cum[k] + newLen, say: tn.say, icon: tn.icon, name: tn.name }; });
         var oldRoads = (mine.roads || []).filter(function (r) { return r.along > cum[k] + 5; })
           .map(function (r) { return { along: r.along - cum[k] + newLen, ref: r.ref, name: r.name }; });
+        var eta = c.eta && restSegs ? { engine: c.eta.engine, segs: c.eta.segs.concat(restSegs.map(function (sg) {
+          var a0 = Math.max(sg[0], cum[k]), f = (sg[1] - a0) / Math.max(1, sg[1] - sg[0]);
+          return [a0 - cum[k] + newLen, sg[1] - cum[k] + newLen, sg[2] * f, sg[3], sg[4] * f];
+        })) } : null;
         return RC.surface.annotate([{ coords: coords, meta: meta, distance: c.distance + restLen, duration: c.duration + restDur, toll: c.toll, ferry: c.ferry, fixed: 0, remaining: [],
-          turns: (c.turns || []).concat(oldTurns), roads: (c.roads || []).concat(oldRoads), raw: c.raw }])
+          turns: (c.turns || []).concat(oldTurns), roads: (c.roads || []).concat(oldRoads), raw: c.raw, eta: eta }])
           .then(function (l) { return l[0]; });
       });
     }
@@ -310,7 +333,7 @@
       ["Média", avg ? Math.round(avg) + " km/h" : "—"],
       ["Máxima", Math.round(ride.vmax) + " km/h"]
     ];
-    if (ride.leanL || ride.leanR) cells.push(["Inclinação máx.", Math.round(ride.leanL) + "° esq · " + Math.round(ride.leanR) + "° dir", "wide"]);
+    if (ride.leanL || ride.leanR) cells.push(["Ângulo máx.", Math.round(ride.leanL) + "° esq · " + Math.round(ride.leanR) + "° dir", "wide"]);
     cells.push(["Previsto: " + RC.fmtDur(ride.plan), vs, "wide " + (diff <= 1 ? "good" : "late")]);
     RC.$("arrival-body").innerHTML = cells.map(function (c) { return '<div class="' + (c[2] || "") + '"><span>' + c[0] + "</span><b>" + c[1] + "</b></div>"; }).join("");
     var pts = ride.pts.slice(), title = RC.$("arrival-title").textContent;
@@ -319,11 +342,26 @@
     RC.ui.open("arrival-sheet");
   }
 
+  /* ✕ a meio da rota: perto do fim (< 400 m do destino ou do fim da rota) conta como chegada — mostra o
+     resumo como se tivesses chegado. Longe, cancela. */
+  function stop() {
+    if (!R) return;
+    if (!R.arrived && RC.state.lastLatLng) {
+      var ll = RC.state.lastLatLng, end = R.coords[R.coords.length - 1], dest = R.target.dest;
+      var remain = R.meta.total - (R.lastAlong || 0);
+      var near = RC.fastDist(ll, end) < 400 || (dest && RC.fastDist(ll, dest) < 400) || remain < 400;
+      var loopOk = !ride || !ride.loop || (R.lastAlong || 0) > R.meta.total * 0.6;
+      if (near && loopOk) { R.arrived = true; arrived(); clear(true); return; }
+    }
+    clear();
+  }
+
   /* ---------- A cada posição do GPS ---------- */
   function onPosition(latlng) {
     if (!R) return;
     var p = project(latlng), along = p.along, st = RC.state;
     R.lastAlong = along;
+    RC.eta.tick(along, st.lastSpeedKmh || 0);
 
     // estatísticas da viagem
     if (ride && !R.arrived && st.lastAccuracy < 40) {
@@ -424,7 +462,7 @@
 
   RC.nav = {
     redraw: function () { if (R) { draw(true); if (passedLayer) passedLayer.setLatLngs(R.coords.slice(0, R.passedIdx + 1)); } },
-    start: start, clear: clear, onPosition: onPosition, idleRoad: idleRoad,
+    start: start, clear: clear, stop: stop, onPosition: onPosition, idleRoad: idleRoad,
     active: function () { return !!R; },
     coords: function () { return R ? R.coords : null; },
     // metros até à próxima viragem (zoom pela velocidade)

@@ -142,6 +142,48 @@
     });
   }
 
+  /* ---------- Localidade de cada resultado ("Continente · Mem Martins") ----------
+     data/places/<zona>.json: localidades do OpenStreetMap com um nível (0 cidade … 5 sítio). Escolhe a mais
+     perto (até 4 km), preferindo vilas e bairros conhecidos a lugarejos. */
+  var placeCache = {}, PLACE_W = [0.55, 0.65, 0.8, 0.8, 1, 1.1, 1.5, 1.8];
+  function loadPlaces(key) {
+    if (!placeCache[key]) placeCache[key] = (index && index.places && index.places[key]
+      ? RC.fetchJson("data/places/" + key + ".json", null, 15000).then(function (d) {
+          return d.p.map(function (r) { return { lat: r[0] / 1e5, lon: r[1] / 1e5, name: r[2], rank: r[3] }; });
+        }).catch(function () { delete placeCache[key]; return []; })
+      : Promise.resolve([]));
+    return placeCache[key];
+  }
+  function addPlaces(items) {
+    if (!items.length || !index || !index.places) return Promise.resolve(items);
+    var size = index.tile, keys = {};
+    items.forEach(function (it) {
+      [[-0.04, -0.04], [-0.04, 0.04], [0.04, -0.04], [0.04, 0.04], [0, 0]].forEach(function (o) {
+        keys[Math.floor((it.lat + o[0]) / size) + "_" + Math.floor((it.lon + o[1]) / size)] = 1;
+      });
+    });
+    return Promise.all(Object.keys(keys).map(loadPlaces)).then(function (parts) {
+      var all = [].concat.apply([], parts);
+      if (!all.length) return items;
+      var grid = {}, C = 0.02;
+      all.forEach(function (pl) { var k = Math.floor(pl.lat / C) + ":" + Math.floor(pl.lon / C); (grid[k] || (grid[k] = [])).push(pl); });
+      items.forEach(function (it) {
+        var cy = Math.floor(it.lat / C), cx = Math.floor(it.lon / C), best = null, bs = Infinity;
+        for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++) (grid[(cy + dy) + ":" + (cx + dx)] || []).forEach(function (pl) {
+          var d = RC.fastDist([it.lat, it.lon], [pl.lat, pl.lon]);
+          if (d > 4000) return;
+          var sc = (d + 150) * PLACE_W[pl.rank || 0];
+          if (sc < bs) { bs = sc; best = pl; }
+        });
+        if (best && RC.norm(it.name).indexOf(RC.norm(best.name)) === -1) {
+          it.where = best.name;
+          it.sub = (it.sub ? it.sub + " · " : "") + best.name;
+        }
+      });
+      return items;
+    }).catch(function () { return items; });
+  }
+
   /* ---------- Internet: moradas, localidades, sítios fora da zona ---------- */
   function photon(q) {
     var c = RC.refPoint();
@@ -218,13 +260,13 @@
       return Object.keys(SYNONYMS).find(function (k) { return SYNONYMS[k].indexOf(n) !== -1; }) || null;
     },
     searchCategory: function (key) {
-      return loadIndex().then(function (idx) { return idx ? localCategory(key) : overpassCategory(key); });
+      return loadIndex().then(function (idx) { return idx ? localCategory(key).then(addPlaces) : overpassCategory(key); });
     },
     // onPartial recebe os resultados locais logo que existam (antes de chegar a internet)
     searchText: function (q, onPartial) {
       var remote = remoteText(q);
       return loadIndex().then(function (idx) {
-        var local = idx ? localText(q) : Promise.resolve([]);
+        var local = idx ? localText(q).then(addPlaces) : Promise.resolve([]);
         return local.then(function (l) {
           if (l.length && onPartial) onPartial(l);
           return remote.then(function (r) {

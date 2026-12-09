@@ -133,7 +133,9 @@ R_PAVED = route(STRAIGHT, shift_x=2700, speed=12.0)   # alternativa toda em alca
 _a, _b = ll(2000, 1000), ll(2000, 1800)
 _ea = [round(_a[0] * 1e5), round(_a[1] * 1e5)]; _eb = [round(_b[0] * 1e5), round(_b[1] * 1e5)]
 UNPAVED_TILE = {"w": [[_ea[0], _ea[1], _eb[0] - _ea[0], _eb[1] - _ea[1]]]}
-INDEX = {"tile": 0.25, "built": "2026-12-01", "total": 5, "radars": 2, "tiles": {TILE_KEY: 5}, "unpaved": {TILE_KEY: 1}, "curvy": {TILE_KEY: 1}, "speed": {TILE_KEY: 1}, "toll": {TILE_KEY: 1}}
+INDEX = {"tile": 0.25, "built": "2026-12-01", "total": 5, "radars": 2, "tiles": {TILE_KEY: 5}, "unpaved": {TILE_KEY: 1}, "curvy": {TILE_KEY: 1}, "speed": {TILE_KEY: 1}, "toll": {TILE_KEY: 1}, "places": {TILE_KEY: 2}}
+_pm, _pv = ll(250, 50), ll(2100, 2100)
+PLACES_TILE = {"p": [[round(_pm[0] * 1e5), round(_pm[1] * 1e5), "Mem Martins", 2], [round(_pv[0] * 1e5), round(_pv[1] * 1e5), "Mercês", 3]]}
 _t0, _t1 = ll(7000, -10), ll(7000, 3010)
 TOLL_TILE = {"w": [[round(_t0[0] * 1e5), round(_t0[1] * 1e5), round(_t1[0] * 1e5) - round(_t0[0] * 1e5), round(_t1[1] * 1e5) - round(_t0[1] * 1e5)]], "r": [0], "refs": ["A1"]}
 # caminho com ferry (passo de barco a meio) e caminho com a estrada indicada (A1)
@@ -265,6 +267,7 @@ def handle(rt):
         if name == "data/toll/%s.json" % TILE_KEY: return js(TOLL_TILE)
         if name == "data/toll/points.json": return js({"p": state.get("tollpts", []), "refs": ["A1"], "rates": {"A1": 0.1}, "rate": 0.09, "bridges": [["Ponte 25 de Abril", 2.2]]})
         if name == "data/poi/%s.json" % TILE_KEY: return js(TILE)
+        if name == "data/places/%s.json" % TILE_KEY: return js(PLACES_TILE)
         path = os.path.join(ROOT, name)
         if os.path.isfile(path):
             ct = {"html": "text/html", "js": "application/javascript", "css": "text/css", "json": "application/json", "png": "image/png"}[name.rsplit(".", 1)[1]]
@@ -902,10 +905,19 @@ with sync_playwright() as pw:
     # ---------- autonomia guardada entre viagens ----------
     page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
     page.evaluate("RC.settings.tankKm = 200; RC.saveSettings(); RC.fuel.refuel()")
-    page.evaluate("""() => { for (let i = 0; i <= 120; i++) RC.fuel.onPosition([38.75 + i * 0.0045, -9.0], 60, 5); }""")
+    page.evaluate("""() => { for (let i = 0; i <= 120; i++) RC.fuel.onPosition([%f - (120 - i) * 0.0045, %f], 60, 5); }""" % (LAT0, LON0))
     page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
     left = page.evaluate("Math.round(RC.fuel.left())")
     check("autonomia guarda os km feitos (200 - 60 = 140) mesmo depois de fechar a app", 136 <= left <= 142, left)
+    # andou ~10 km com a app fechada: conta sozinho (sem perguntar) e deixa anular
+    page.goto("https://app.test/sem-app.html")  # fora da app (mesma origem), para mexer no que ficou guardado
+    page.evaluate("localStorage.setItem('motonav_fuel_v1', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('motonav_fuel_v1')), {lastPos: [%f, %f]})))" % (LAT0 - 0.075, LON0))
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    left2 = page.evaluate("Math.round(RC.fuel.left())")
+    check("autonomia: km andados com a app fechada contam sozinhos (~10 km)", 126 <= left2 <= 132, left2)
+    check("autonomia: e dá para anular (Não contar)", page.locator("text=Não contar").count() >= 1)
+    page.locator("text=Não contar").first.click(); page.wait_for_timeout(200)
+    check("autonomia: Não contar tira os km outra vez", page.evaluate("Math.round(RC.fuel.left())") == left)
     page.click("#btn-settings"); page.wait_for_timeout(200)
     check("Definições mostram os km que ainda tens", page.input_value("#tank-left") == str(left), page.input_value("#tank-left"))
     page.fill("#tank-left", "50"); page.dispatch_event("#tank-left", "change")
@@ -1169,6 +1181,109 @@ with sync_playwright() as pw:
     page.click("#search-chip"); page.wait_for_timeout(400)
     check("tocar em ‹ Voltar: volta à lista e o nome volta ao normal", page.evaluate("document.getElementById('trips-sheet').classList.contains('open')") and page.evaluate("document.getElementById('search-label').textContent") == "Para onde vamos?")
     page.evaluate("RC.ui.closeAll()")
+
+    # ---------- curvas: separar curvas seguidas, apanhar as longas ----------
+    def ev(path):
+        return page.evaluate("(c) => RC.analyseCurves(c).events.map(e => [Math.round(e.angle), e.sign])", [ll(x, y) for x, y in path.pts])
+    two = ev(Path().straight(200).arc(60, 40).straight(60).arc(60, 40).straight(200))
+    longc = ev(Path().straight(200).arc(90, 200, step=15).straight(200))
+    close = ev(Path().straight(200).arc(70, 30).straight(25).arc(70, 30).straight(200))
+    ess = ev(Path().straight(200).arc(60, 40).straight(20).arc(-60, 40).straight(200))
+    print("duas", two, "longa", longc, "coladas", close, "S", ess)
+    check("curvas: duas curvas para o mesmo lado com reta de 60 m são duas", len(two) == 2 and all(50 <= a <= 70 for a, _ in two), two)
+    check("curvas: uma curva longa e aberta fica uma só", len(longc) == 1, longc)
+    check("curvas: duas curvas fortes com 25 m de reta entre elas são duas", len(close) == 2, close)
+    check("curvas: em S são duas (uma para cada lado)", len(ess) == 2 and ess[0][1] != ess[1][1], ess)
+    poly = Path().straight(200)
+    for _ in range(4):
+        poly.h += 22.5; poly.straight(25, step=25)
+    poly.straight(200)
+    pc = ev(poly)
+    print("poligonal", pc)
+    check("curvas: uma curva de 90° desenhada com poucos pontos (25 em 25 m) fica uma só", len(pc) == 1 and pc[0][0] >= 80, pc)
+
+    # ---------- pesquisa: localidade de cada resultado e ver no mapa ----------
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.click("#search-chip"); page.fill("#search-input", "bombas"); page.wait_for_timeout(1200)
+    subs = page.locator("#search-results .result-sub:not(.result-dist)").all_inner_texts()
+    check("pesquisa: cada resultado diz de onde é (Galp · Mem Martins)", any("Mem Martins" in x for x in subs) and any("Mercês" in x for x in subs), subs)
+    check("pesquisa: botão para ver os resultados no mapa", page.locator("#btn-results-map").count() == 1)
+    page.click("#btn-results-map"); page.wait_for_timeout(600)
+    pins = page.evaluate("[...document.querySelectorAll('.res-pin')].map(e => e.innerText.replace(/\\n/g, ' '))")
+    check("pesquisa no mapa: um ponto por resultado, com nome e localidade", len(pins) >= 3 and any("Mem Martins" in x for x in pins), pins)
+    check("pesquisa no mapa: lá em cima diz ‹ Voltar", page.evaluate("document.getElementById('search-label').textContent").startswith("‹ Voltar"))
+    page.click("#search-chip"); page.wait_for_timeout(400)
+    check("pesquisa no mapa: ‹ Voltar volta à lista e tira os pontos", visible_open(page, "#search-overlay") and page.evaluate("document.querySelectorAll('.res-pin').length") == 0)
+    page.click("#btn-results-map"); page.wait_for_timeout(500)
+    page.locator(".res-pin").first.click(); page.wait_for_timeout(500)
+    check("pesquisa no mapa: tocar num ponto escolhe-o como destino", visible_open(page, "#route-sheet"))
+    page.evaluate("RC.ui.closeAll()")
+
+    # ---------- tempos: corrigidos pelo tipo de estrada e aprendidos ----------
+    f0 = page.evaluate("RC.eta.reset(); RC.eta.factors()")
+    check("tempos: cidade mais lenta e nacionais mais rápidas do que o servidor diz", f0["osrm"]["U"] > 1.1 and f0["osrm"]["R"] < 1 and f0["valhalla"]["R"] < f0["osrm"]["R"], f0)
+    learned = page.evaluate("""() => {
+      const c = { raw: { engine: 'valhalla', distance: 3000, duration: 300, legs: [{ steps: [ { distance: 1000, duration: 100 }, { distance: 1000, duration: 100 }, { distance: 1000, duration: 100 } ] }] },
+                  coords: [], meta: { total: 3000 }, distance: 3000, duration: 300 };
+      RC.eta.adjust(c);
+      const before = c.duration;
+      RC.eta.begin(c); let t = 1e6;
+      for (let a = 0; a <= 3000; a += 100) { RC.eta.tick(a, 24, t); t += 15000; }  // 100 m em 15 s: 24 km/h, mais devagar que o previsto
+      RC.eta.end();
+      const c2 = { raw: c.raw, coords: [], meta: { total: 3000 }, distance: 3000, duration: 300 };
+      RC.eta.adjust(c2);
+      return [before, c2.duration, RC.eta.factors().valhalla.R];
+    }""")
+    check("tempos: aprende com a viagem (demoraste mais do que o previsto → a próxima previsão sobe)", learned[1] > learned[0] * 1.03, learned)
+    page.evaluate("RC.eta.reset()")
+
+    # ---------- chegada: hora no ecrã, ✕ perto do destino = chegaste ----------
+    state["mode"] = "base"; state["osrm"] = []
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Casa')" % json.dumps(ll(0, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]'); page.click("#btn-confirm-route"); page.wait_for_timeout(2000)
+    if not page.evaluate("RC.nav.active()"):
+        page.locator("#route-choices-list .sheet-opt").first.click(); page.wait_for_timeout(500)
+    drive(page, Path(0, 0).straight(300, step=20), every=1)
+    pod = page.evaluate("document.getElementById('status-pod').innerText")
+    import re as _re
+    check("mostra a hora de chegada ao pé do tempo (CHEGA ÀS hh:mm)", bool(_re.search(r"CHEGA ÀS\s*\d\d:\d\d", pod)), pod)
+    page.click("#chip-x"); page.wait_for_timeout(300)
+    check("✕ longe do destino: cancela (sem resumo de chegada)", not page.evaluate("RC.nav.active()") and not visible_open(page, "#arrival-sheet"))
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Casa')" % json.dumps(ll(0, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]'); page.click("#btn-confirm-route"); page.wait_for_timeout(2000)
+    if not page.evaluate("RC.nav.active()"):
+        page.locator("#route-choices-list .sheet-opt").first.click(); page.wait_for_timeout(500)
+    page.evaluate("RC.state.lastLatLng = %s; RC.state.lastSpeedKmh = 20" % json.dumps(ll(0, 2750)))
+    page.click("#chip-x"); page.wait_for_timeout(400)
+    check("✕ a 250 m do destino: conta como chegada (resumo)", visible_open(page, "#arrival-sheet") and not page.evaluate("RC.nav.active()"))
+    page.evaluate("RC.ui.closeAll()")
+
+    # ---------- notificação para voltar: também sem rota, a andar ----------
+    page.evaluate("""() => { window.__notes = []; Object.defineProperty(Notification, 'permission', { get: () => 'granted', configurable: true });
+      navigator.serviceWorker.getRegistration = () => Promise.resolve({ showNotification: (t, o) => { window.__notes.push([t, o]); return Promise.resolve(); }, getNotifications: () => Promise.resolve([]) }); }""")
+    page.evaluate("RC.state.lastSpeedKmh = 40; RC.navBackground.showNotif()"); page.wait_for_timeout(200)
+    notes = page.evaluate("window.__notes.map(n => [n[0], n[1].requireInteraction, n[1].data.keep])")
+    check("notificação para voltar à app também a andar sem rota (fica até tocares)", len(notes) == 1 and notes[0][1] is True and notes[0][2] is True, notes)
+    page.evaluate("RC.state.lastSpeedKmh = 0")
+
+    # ---------- dados de uma volta gravada ----------
+    page.evaluate("RC.db.set('trips', 'td', {id: 'td', start: Date.now() - 60e3, end: Date.now(), pts: %s, km: 12.3, moving: 1500, vmax: 97, leanL: 30, leanR: 25})" % json.dumps([ll(0, y) + [1700000000 + y // 10, 40 + (y // 100) % 30, 0] for y in range(0, 2000, 50)]))
+    page.evaluate("RC.ui.open('trips-sheet'); RC.trips.renderList()"); page.wait_for_timeout(600)
+    page.locator("#trips-list .trip-main").first.click(); page.wait_for_timeout(400)
+    body = page.evaluate("document.getElementById('tripd-body').innerText")
+    check("voltas: tocar numa volta mostra os dados todos (distância, média, máxima, paragens)", visible_open(page, "#tripd-sheet") and "12,3 km" in body and "97 km/h" in body and "PARAGENS" in body.upper(), body)
+    check("voltas: gráfico da velocidade", page.evaluate("!!document.querySelector('#tripd-chart svg path')"))
+    page.click("#btn-tripd-map"); page.wait_for_timeout(400)
+    page.click("#search-chip"); page.wait_for_timeout(400)
+    check("voltas: ver no mapa e ‹ Voltar volta aos dados da volta", visible_open(page, "#tripd-sheet"))
+    page.evaluate("RC.ui.closeAll()"); page.wait_for_timeout(500)
+
+    # ---------- voltas: setas de sentido ----------
+    arrows = page.evaluate("(c) => RC.directionArrows(c, '#fff', 8).length", [ll(x, y) for x, y in Path(0, 0).straight(3000, step=50).arc(180, 300).straight(3000, step=50).pts])
+    check("voltas: setas pequenas a mostrar o sentido", arrows >= 3, arrows)
 
     # ---------- zoom e rotação com dois dedos (telemóvel) ----------
     cdp = ctx.new_cdp_session(page)

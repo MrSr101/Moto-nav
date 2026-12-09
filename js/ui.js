@@ -12,6 +12,7 @@
     "loop-sheet": "loop-sheet-scrim",
     "route-choices-sheet": "route-choices-scrim",
     "weather-sheet": "weather-sheet-scrim",
+    "tripd-sheet": "tripd-sheet-scrim",
     "trip-sheet": "trip-sheet-scrim",
     "trips-sheet": "trips-sheet-scrim",
     "fav-sheet": "fav-sheet-scrim",
@@ -109,9 +110,37 @@
   var resultsEl, searchSeq = 0, debounce = null;
   var PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 6-9 12-9 12s-9-6-9-12a9 9 0 0 1 18 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
   function hint(msg) { resultsEl.innerHTML = '<div class="search-hint">' + RC.escHtml(msg) + "</div>"; }
-  function renderResults(items, emptyMsg) {
+  /* Resultados no mapa: "Ver no mapa" põe um ponto em cada um (os mais perto) e enquadra-os; tocar num
+     ponto escolhe-o como destino; "‹ Voltar" lá em cima volta à lista. */
+  var resLayer = null;
+  function clearResLayer() { if (resLayer) { RC.map.removeLayer(resLayer); resLayer = null; } }
+  function showOnMap(items, title) {
+    clearResLayer();
+    var list = items.slice(0, 30);
+    resLayer = L.layerGroup().addTo(RC.map);
+    list.forEach(function (it, i) {
+      L.marker([it.lat, it.lon], { icon: L.divIcon({ className: "", iconSize: null,
+        html: '<div class="res-pin"><b>' + (i + 1) + "</b><span>" + RC.escHtml(it.name.length > 18 ? it.name.slice(0, 17) + "…" : it.name) + (it.where ? "<i>" + RC.escHtml(it.where) + "</i>" : "") + "</span></div>" }) })
+        .on("click", function () { clearResLayer(); RC.ui.exitView(false); chooseDest([it.lat, it.lon], it.name); })
+        .addTo(resLayer);
+    });
+    RC.ui.viewOnMap("search-overlay", title, clearResLayer);
+    var pts = list.slice(0, 10).map(function (it) { return [it.lat, it.lon]; });
+    if (RC.state.lastLatLng) pts.push(RC.state.lastLatLng);
+    if (pts.length) RC.fitTemporarily(L.latLngBounds(pts), { padding: [50, 80] });
+  }
+  RC.ui_showResultsOnMap = showOnMap;
+  function renderResults(items, emptyMsg, title) {
     if (!items.length) return hint(emptyMsg);
     resultsEl.innerHTML = "";
+    if (items.length >= 2) {
+      var head = document.createElement("button");
+      head.className = "results-map";
+      head.id = "btn-results-map";
+      head.textContent = "🗺️ Ver " + Math.min(30, items.length) + " no mapa";
+      head.addEventListener("click", function () { showOnMap(items, title || $("search-input").value || "pesquisa"); });
+      resultsEl.appendChild(head);
+    }
     items.forEach(function (it) {
       var div = document.createElement("div");
       div.className = "result-item";
@@ -127,7 +156,7 @@
     setChip(key);
     hint("A procurar perto de ti…");
     RC.poi.searchCategory(key).then(function (items) {
-      if (my === searchSeq) renderResults(items, "Nada encontrado perto de ti.");
+      if (my === searchSeq) renderResults(items, "Nada encontrado perto de ti.", RC.poi.categories[key].n);
     }).catch(function () { if (my === searchSeq) hint("Sem rede ou servidor ocupado — tenta de novo daqui a pouco."); });
   }
   function runText(q) {
@@ -167,7 +196,7 @@
 
     // pesquisa
     $("search-chip").addEventListener("click", function () { if (exitView(true)) return; openPanel("search-overlay"); $("search-input").focus(); RC.poi.preload(); });
-    $("chip-x").addEventListener("click", function (e) { e.stopPropagation(); RC.nav.clear(); });
+    $("chip-x").addEventListener("click", function (e) { e.stopPropagation(); RC.nav.stop(); });
     $("btn-close-search").addEventListener("click", function () { closePanel("search-overlay"); });
     $("search-input").addEventListener("input", function (e) {
       var q = e.target.value.trim();

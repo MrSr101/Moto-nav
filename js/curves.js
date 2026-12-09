@@ -67,7 +67,8 @@
         }
       };
     }
-    var wS = makeWindow(15), wL = makeWindow(45);
+    // a de 100 m apanha as curvas longas e abertas (ex.: 90° com 200 m de raio), que nas outras viram pouco
+    var wS = makeWindow(15), wL = makeWindow(45), wX = makeWindow(100);
     var vAngle = new Float32Array(n), vSigned = new Float32Array(n), turn = new Float32Array(n);
     for (var i = 0; i < n; i++) {
       var isRb = nearRoundabout(cum[i]);
@@ -75,12 +76,30 @@
       var dL = RC.angleDiff(bearingOf(wL.back(i), coords[i]), bearingOf(coords[i], wL.fwd(i)));
       if (isRb) continue;
       var d = Math.abs(dL) > Math.abs(dS) ? dL : dS;
+      var dX = RC.angleDiff(bearingOf(wX.back(i), coords[i]), bearingOf(coords[i], wX.fwd(i)));
+      if (Math.abs(dX) >= 25 && Math.abs(dX) > Math.abs(d)) d = dX;
       vSigned[i] = d; vAngle[i] = Math.abs(d);
       if (i > 0 && i < n - 1 && cum[i] - cum[i - 1] >= 0.5 && cum[i + 1] - cum[i] >= 0.5)
         turn[i] = RC.angleDiff(bearingOf(coords[i - 1], coords[i]), bearingOf(coords[i], coords[i + 1]));
     }
 
     var ON = 15, GAP = 15, runs = [], score = 0, counts = [0, 0, 0, 0, 0];
+    function addCurve(start, end) {
+      var tot = 0, first = -1, last = -1;
+      for (var q = start; q <= end; q++) { tot += turn[q]; if (Math.abs(turn[q]) > 2) { if (first < 0) first = q; last = q; } }
+      var absTot = Math.abs(tot);
+      var coreLen = (first >= 0 && last > first) ? cum[last] - cum[first] : 0;
+      var radius = absTot > 0 ? coreLen / RC.toRad(absTot) : Infinity;
+      // a gravidade é o ângulo total, mas uma curva de raio grande faz-se depressa: no máximo "moderada"
+      // (raio ≥ 150 m) ou "acentuada" (80–150 m)
+      var sev = radius >= 150 ? Math.min(absTot, 45) : radius >= 80 ? Math.min(absTot, 89) : absTot;
+      if (absTot < 12) return;
+      if (first >= 0 && last > first) { start = first; end = last; } // pinta só a curva, não a reta antes/depois
+      runs.push({ startIdx: start, endIdx: end, distAlong: cum[first >= 0 ? first : start], angle: sev, sign: tot >= 0 ? 1 : -1, radius: radius });
+      var bi = BANDS.indexOf(RC.curveBand(sev));
+      counts[bi]++;
+      if (bi > 0) score += sev; // as leves não contam para "sinuosa"
+    }
     i = 0;
     while (i < n) {
       if (vAngle[i] < ON) { i++; continue; }
@@ -90,18 +109,31 @@
         else if (cum[j] - cum[end] < GAP && j + 1 < n && vAngle[j + 1] >= ON * 0.5 && (vSigned[j + 1] >= 0) === pos) j++;
         else break;
       }
-      var tot = 0, first = -1, last = -1;
-      for (var q = start; q <= end; q++) { tot += turn[q]; if (Math.abs(turn[q]) > 2) { if (first < 0) first = q; last = q; } }
-      var absTot = Math.abs(tot);
-      var coreLen = (first >= 0 && last > first) ? cum[last] - cum[first] : 0;
-      var radius = absTot > 0 ? coreLen / RC.toRad(absTot) : Infinity;
-      var sev = radius > 250 ? Math.min(absTot, 45) : absTot; // curva muito aberta: no máximo "moderada"
-      if (absTot >= 12) {
-        runs.push({ startIdx: start, endIdx: end, distAlong: cum[first >= 0 ? first : start], angle: sev, sign: tot >= 0 ? 1 : -1 });
-        var bi = BANDS.indexOf(RC.curveBand(sev));
-        counts[bi]++;
-        if (bi > 0) score += sev; // as leves não contam para "sinuosa"
+      /* Duas curvas para o mesmo lado com uma reta pelo meio (≥ 35 m sem a estrada virar) eram vistas como
+         UMA só (a janela de 45 m "colava-as"). Agora separa-as nessa reta, desde que cada parte vire
+         pelo menos 12° (senão é uma curva longa e aberta, e fica inteira); com 20–35 m de reta, só se as duas
+         forem fortes (≥ 45°). */
+      var pieces = [[start, end]];
+      var act = [];
+      for (var q0 = start; q0 <= end; q0++) if (Math.abs(turn[q0]) > 2) act.push(q0);
+      // espaçamento normal entre pontos da curva: uma "reta" tem de ser bem maior do que isso (uma curva
+      // desenhada com poucos pontos, de 25 em 25 m, não é várias curvas)
+      var sp = [];
+      for (var a1 = 1; a1 < act.length; a1++) sp.push(cum[act[a1]] - cum[act[a1 - 1]]);
+      sp.sort(function (x, y) { return x - y; });
+      var med = sp.length ? sp[sp.length >> 1] : 0;
+      for (var a2 = act.length - 1; a2 > 0; a2--) {
+        var qa = act[a2 - 1], qb = act[a2];
+        var gap = cum[qb] - cum[qa];
+        if (gap < 20 || gap < med * 2) continue;
+        var cur = pieces[0], sumA = 0, sumB = 0;
+        for (var q1 = cur[0]; q1 <= qa; q1++) sumA += turn[q1];
+        for (var q2 = qb; q2 <= cur[1]; q2++) sumB += turn[q2];
+        // reta ≥ 35 m entre duas curvas (≥ 12° cada), ou ≥ 20 m entre duas curvas fortes (≥ 45° cada)
+        var need = gap >= 35 ? 12 : 45;
+        if (Math.abs(sumA) >= need && Math.abs(sumB) >= need) { pieces.shift(); pieces.unshift([cur[0], qa], [qb, cur[1]]); }
       }
+      pieces.forEach(function (pc) { addCurve(pc[0], pc[1]); });
       i = j;
     }
     return { cum: cum, total: total, events: runs, curveScore: score, counts: counts };

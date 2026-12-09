@@ -313,6 +313,11 @@ def classify(tags):
     return None
 
 
+# localidades (nós place=*): o nível diz quão "importante" é — a app escolhe a mais perto, preferindo
+# vilas/bairros conhecidos a lugarejos
+PLACE_RANK = {"city": 0, "town": 1, "suburb": 2, "village": 2, "quarter": 3, "neighbourhood": 3, "hamlet": 4, "locality": 5}
+
+
 class Collector(osmium.SimpleHandler):
     def __init__(self, radar_cells=None):
         super().__init__()
@@ -326,8 +331,13 @@ class Collector(osmium.SimpleHandler):
         self.tollpts = []   # sítios onde se paga: praças (barrier=toll_booth) e pórticos (highway=toll_gantry)
         self.speeds = []    # (limite no sentido do desenho, limite no sentido contrário, pontos)
         self.sections = []  # (nó de início, nó de fim, limite) dos controlos de velocidade média
+        self.places = []    # (lat, lon, nome, nível) localidades, para dizer "Continente · Mem Martins"
 
     def add(self, tags, lat, lon):
+        pl = tags.get("place")
+        if pl in PLACE_RANK and tags.get("name"):
+            self.places.append((lat, lon, tags.get("name")[:40], PLACE_RANK[pl]))
+            return
         if tags.get("barrier") == "toll_booth" or tags.get("highway") == "toll_gantry":
             self.tollpts.append((lat, lon))
             return
@@ -833,11 +843,25 @@ def main(src, out):
 
     radars, sections = build_radars(h, ansr, sections)
 
+    # localidades por zona: {"p": [[latE5, lonE5, nome, nível]]}
+    pl_dir = os.path.join(out, "places")
+    if os.path.isdir(pl_dir):
+        shutil.rmtree(pl_dir)
+    os.makedirs(pl_dir, exist_ok=True)
+    pl_tiles = defaultdict(list)
+    for lat, lon, name, rank in h.places:
+        pl_tiles[(int(lat // TILE), int(lon // TILE))].append([round(lat * 1e5), round(lon * 1e5), name, rank])
+    pl_index = {}
+    for (ty, tx), rows in pl_tiles.items():
+        with open(os.path.join(pl_dir, f"{ty}_{tx}.json"), "w", encoding="utf-8") as f:
+            json.dump({"p": rows}, f, ensure_ascii=False, separators=(",", ":"))
+        pl_index[f"{ty}_{tx}"] = len(rows)
+    print(f"localidades: {len(h.places)} em {len(pl_index)} zonas")
     with open(os.path.join(out, "radars.json"), "w", encoding="utf-8") as f:
         json.dump({"r": [list(r) for r in radars], "s": sections}, f, separators=(",", ":"))
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
         json.dump({"tile": TILE, "built": time.strftime("%Y-%m-%d"), "total": sum(index.values()),
-                   "radars": len(radars), "tiles": index, "unpaved": un_index, "curvy": cv_index, "speed": sp_index, "toll": tl_index, "tollpts": len(tpts), "sections": len(sections),
+                   "radars": len(radars), "tiles": index, "unpaved": un_index, "curvy": cv_index, "speed": sp_index, "toll": tl_index, "places": pl_index, "tollpts": len(tpts), "sections": len(sections),
                    "unpaved_km": round(un_km)}, f, separators=(",", ":"))
     print(f"estradas de terra: {len(h.unpaved)} ({un_km:.0f} km) em {len(un_index)} zonas")
     print(f"zonas: {len(index)}, locais: {sum(index.values())}, radares: {len(radars)}, "

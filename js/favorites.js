@@ -47,7 +47,7 @@
     layer.clearLayers();
     favorites.forEach(function (f) {
       var ic = iconOf(f);
-      L.marker([f.lat, f.lon], { icon: L.divIcon({ className: "", html: '<div class="fav-pin' + (ic === "★" ? " star" : "") + '"><span>' + RC.escHtml(ic) + "</span></div>", iconSize: [34, 34], iconAnchor: [17, 17] }) })
+      L.marker([f.lat, f.lon], { icon: L.divIcon({ className: "", html: '<div class="fav-pin' + (ic === "★" ? " star" : "") + '"><span>' + RC.escHtml(ic) + "</span></div>", iconSize: [24, 24], iconAnchor: [12, 12] }) })
         .bindTooltip(f.name, { direction: "top", offset: [0, -26] })
         .on("click", function () { go(f); })
         .addTo(layer);
