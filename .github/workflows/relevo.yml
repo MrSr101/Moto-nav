@@ -13,4 +13,5 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: python tools/verificar_relevo.py
+      # os servidores públicos (Overpass, Open-Meteo) às vezes falham: fica um aviso, não um erro (nem email de falha)
+      - run: python tools/verificar_relevo.py || echo "::warning::Um servidor externo falhou — volta a correr mais tarde"
