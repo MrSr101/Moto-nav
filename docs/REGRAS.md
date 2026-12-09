@@ -1,0 +1,56 @@
+# Regras pedidas pelo David (detalhe)
+
+O resumo está no CLAUDE.md. Aqui fica o pormenor de cada regra, com os nomes das funções.
+
+- "Sem portagens" é SEMPRE sem portagens, em todos os modos (rápida, curta, curvas, off-road, voltas): nenhuma opção
+  com portagem nem ferry (`strictFree`: filtra; se nenhuma for grátis procura com `findFree`; se não houver mesmo,
+  fica só a que paga menos com o título "Não há caminho sem portagens"). "Com portagens": tenta sem, mas mostra
+  sempre opções com e sem portagens.
+- Radares: a voz diz sempre o limite ("Radar a 120 metros, limite 50"); velocidade média desenhada como troço contínuo
+  (faixa laranja às riscas do início ao fim: na rota recorta a rota, com "Todos" pede o caminho à OSRM).
+- GPS: sem posição há > 10 s a app refaz o `watchPosition` (de 5 em 5 s), ao voltar à app e quando a permissão muda
+  (abrir com a localização desligada e ligá-la depois tem de funcionar sem reabrir a app).
+- Radares: na rota só os do teu sentido (fora os com `dir` oposto e os da faixa do outro lado, > 12 m à esquerda).
+- Linhas das opções finas (2,5–3,5 px com contorno leve) para se verem os nomes das estradas; toque numa linha larga invisível.
+- Off-road A→B: terra boa que faça sentido, NUNCA idas e voltas (`RC.revisit` < 4%; um ida-e-volta já cortado por `trimSpikes` não conta), no máx.
+  1,6× o tempo da mais rápida + 10 min; ordem = terra boa por minuto a mais (1 km = 4 min); se só houver uma com terra
+  junta a normal sem terra. Volta de terra: Valhalla de mota `use_trails: 1` pelos `dirtSpot` (a OSRM de carro não anda
+  em caminhos), só voltas com terra a sério (≥ 10% e ≥ 500 m); se não houver, "Pouca terra por aqui".
+- "Só alcatrão" é SEMPRE sem terra, seja qual for o desvio (`onlyPaved`); se todas tiverem (destino em terra),
+  ficam as com menos e o título diz "Não há caminho só de alcatrão". Opções: com poucas, pede caminhos pelos lados
+  também ao Valhalla (`sideOptions`: sem portagens/terra) na rápida, na mais curta e nas curvas. Uma opção só vai
+  logo sem perguntar se não tiver aviso (`noFree`, `noPaved`, `littleDirt`): com aviso, mostra-a para o David ver.
+- "Só alcatrão": havendo caminho sem terra, as opções com terra nem aparecem (A→B e voltas Rápida/Curvas; as voltas
+  com terra pedem a mesma volta ao Valhalla com `exclude_unpaved`). O recálculo a meio respeita "sem portagens" e
+  "só alcatrão" (`RC.quickRoute(points, {free, paved})`).
+- ✕ a menos de 400 m do destino (ou do fim) conta como chegada; mais longe, se já andou ≥ 1 km, conta como viagem
+  "terminada antes" (resumo). Todas vão para a pasta "Viagens" do menu Viagem (`navs-sheet`, registos `kind: "nav"` no
+  mesmo IndexedDB das voltas), onde se veem os dados e se apagam (✕ na lista ou 🗑 nos dados; também nas voltas).
+- Notificação "toca para voltar" sempre que estás a andar (a navegar, a gravar volta ou > 8 km/h), fica até tocares
+  e o `sw.js` volta a pô-la se a afastares com a app em segundo plano.
+- Autonomia: km andados com a app fechada contam sozinhos, com "Não contar" para anular.
+- Voltas: setas pequenas de sentido (`RC.directionArrows`) e sem repetir estrada (`revisit` × distância < 300 m, fora os 150 m à porta; senão as que repetem menos; com < 2 voltas pede mais direções).
+- No ecrã a navegar: três números grandes RESTAM · FALTAM · CHEGADA (hora, em cor de destaque), unidades pequenas,
+  horas compactas ("5h35"); se não couberem ao lado da velocidade a letra encolhe (`fitPod`, nunca < 22 px).
+- Listas de Viagens e Voltas divididas por dias ("Hoje", "Ontem", "Terça-feira, 8 de dezembro", com os km do dia).
+- A app nunca recarrega a meio de uma viagem (versão nova espera pelo fim da rota) e o `sw.js` pede sempre a versão
+  nova ao servidor (`cache: "no-cache"`).
+
+## Ecrã
+O David não quer o ecrã cheio: funções novas vão para o menu ☰ Viagem (`trip-sheet`) ou para as Definições,
+nunca botões novos a flutuar no mapa. Na lista de favoritos: tocar no nome = ir, ✎ = mudar o nome, símbolo = escolher outro.
+"Ver no mapa" (voltas gravadas, percurso no resumo da chegada) usa `RC.ui.viewOnMap`: o destino lá em cima diz "‹ Voltar" e
+tocar nele (ou no voltar do Android) volta ao painel. Nomes de estradas sempre curtos (`RC.shortRoad`: N247, Av. República,
+sem concelho, ≤ 16 letras); a placa de cima com número da estrada mostra SÓ o número.
+Os favoritos são uma "pasta" no menu Viagem (`fav-sheet`, como as voltas gravadas). "Mapa sem rede" e "Abrir GPX" estão nas Definições. Na pesquisa, favoritos e categorias são duas linhas que deslizam para o lado (os resultados cabem por cima do teclado). Nas Definições não há textos de explicação (ocupam espaço).
+O telemóvel vai no guiador de uma CFMoto 450MT (ao lado do painel, um pouco longe): o mapa ocupa quase tudo. Deitado
+(`orientation: landscape` e altura ≤ 560 px): destino estreito à esquerda com a próxima indicação a cheio, inclinómetro e
+tempo pequenos, números em baixo à esquerda, comandos numa coluna à direita, painéis de baixo como painel à esquerda (as
+linhas das opções enquadram-se à direita dele). O botão de centrar só aparece quando deixas de seguir (`body.following`).
+Teste "deitado": os comandos têm de ocupar < 20% do ecrã.
+
+## Desempenho e aspeto
+Linhas do mapa em SVG com `padding: 0.6` (não usar `preferCanvas`: as camadas atrasavam-se ao mover/zoom).
+A rota ativa vai no pane `routePane` (z 350, entre o mapa e os marcadores), criado DENTRO do `rotatePane` do
+leaflet-rotate (fora dele a linha não acompanha o mapa e desaparece), com `mix-blend-mode` (screen no escuro,
+multiply no claro) e largura que acompanha o zoom: o David quer que pareça parte do mapa e não uma linha por cima.

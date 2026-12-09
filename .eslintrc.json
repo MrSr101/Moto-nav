@@ -1,0 +1,8 @@
+{
+  "root": true,
+  "env": { "browser": true, "es2017": true },
+  "parserOptions": { "ecmaVersion": 2020, "sourceType": "script" },
+  "globals": { "L": "readonly", "pmtiles": "readonly", "protomapsL": "readonly", "RC": "readonly" },
+  "extends": "eslint:recommended",
+  "rules": { "no-unused-vars": ["warn", { "args": "none" }], "no-empty": "off", "no-inner-declarations": "off", "no-prototype-builtins": "off", "no-useless-escape": "off", "no-cond-assign": "off" }
+}

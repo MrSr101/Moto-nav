@@ -29,7 +29,7 @@
      As rotundas (que a OSRM identifica) não contam como curvas. */
   RC.analyseCurves = function (coords, rawRoute) {
     var n = coords.length, cum = RC.cumDist(coords), total = cum[n - 1];
-    var bearingOf = RC.bearingOf, haversine = RC.fastDist;
+    var bearingOf = RC.bearingOf;
 
     var roundaboutDists = [];
     if (rawRoute && rawRoute.legs) {
@@ -157,7 +157,8 @@
     var cum = RC.cumDist(coords), total = cum[cum.length - 1];
     if (total < 300) return [];
     var P = RC.resample(coords, STEP), m = P.length, maxPts = Math.min(4000, total * 0.35) / STEP;
-    var maxPocket = Math.min(4000, total * 0.6) / STEP; // laços: até 4 km e 60% da rota (uma volta inteira nunca)
+    // laços: até 4 km e 25% da rota (numa volta circular que passa duas vezes na mesma vila, nunca corta metade da volta)
+    var maxPocket = Math.min(4000, total * 0.25) / STEP;
     var cell = 30 / 111320, map = {};
     function key(p) { return Math.floor(p[0] / cell) + ":" + Math.floor(p[1] / cell); }
     P.forEach(function (p, idx) { var k = key(p); (map[k] || (map[k] = [])).push(idx); });

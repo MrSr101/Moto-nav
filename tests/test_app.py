@@ -325,8 +325,12 @@ Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u) => window
 """
 
 results = []
+QUIET = os.environ.get("RC_QUIET") == "1"  # só mostra as falhas (tools/check.sh)
+
 def check(name, ok, info=""):
     results.append(bool(ok))
+    if ok and QUIET:
+        return
     print(("PASS " if ok else "FAIL ") + name + ((" — " + str(info)) if info and not ok else ""))
 
 def drive(page, path, every=3, speed=14, keep_arrival=False):
@@ -1102,7 +1106,7 @@ with sync_playwright() as pw:
         for (let y = Math.max(0, r.top | 0); y < Math.min(H, r.bottom); y += 4) for (let x = Math.max(0, r.left | 0); x < Math.min(W, r.right); x += 4) { const k = (y >> 2) * (W >> 2) + (x >> 2); if (!g[k]) { g[k] = 1; n++; } } }
       return n / (W * H / 16); }""")
     page.screenshot(path=os.path.join(OUT, "paisagem.png"))
-    print("paisagem: comandos ocupam %.1f%% do ecrã" % (cover * 100))
+    if not QUIET: print("paisagem: comandos ocupam %.1f%% do ecrã" % (cover * 100))
     check("deitado: os comandos ocupam pouco ecrã (< 20%)", cover < 0.20, round(cover * 100, 1))
     bx = lambda sel: page.locator(sel).bounding_box()
     check("deitado: próxima indicação e números legíveis de longe", page.evaluate("parseFloat(getComputedStyle(document.querySelector('.route-metric .n')).fontSize)") >= 28 and page.evaluate("parseFloat(getComputedStyle(document.getElementById('speed-val')).fontSize)") >= 26)
@@ -1189,7 +1193,7 @@ with sync_playwright() as pw:
     longc = ev(Path().straight(200).arc(90, 200, step=15).straight(200))
     close = ev(Path().straight(200).arc(70, 30).straight(25).arc(70, 30).straight(200))
     ess = ev(Path().straight(200).arc(60, 40).straight(20).arc(-60, 40).straight(200))
-    print("duas", two, "longa", longc, "coladas", close, "S", ess)
+    if not QUIET: print("duas", two, "longa", longc, "coladas", close, "S", ess)
     check("curvas: duas curvas para o mesmo lado com reta de 60 m são duas", len(two) == 2 and all(50 <= a <= 70 for a, _ in two), two)
     check("curvas: uma curva longa e aberta fica uma só", len(longc) == 1, longc)
     check("curvas: duas curvas fortes com 25 m de reta entre elas são duas", len(close) == 2, close)
@@ -1199,7 +1203,7 @@ with sync_playwright() as pw:
         poly.h += 22.5; poly.straight(25, step=25)
     poly.straight(200)
     pc = ev(poly)
-    print("poligonal", pc)
+    if not QUIET: print("poligonal", pc)
     check("curvas: uma curva de 90° desenhada com poucos pontos (25 em 25 m) fica uma só", len(pc) == 1 and pc[0][0] >= 80, pc)
 
     # ---------- pesquisa: localidade de cada resultado e ver no mapa ----------
@@ -1270,13 +1274,16 @@ with sync_playwright() as pw:
     page.evaluate("RC.ui.closeAll()")
 
     # avenida para norte; aos 500 m vira, dá a volta (300 x 400) e volta à avenida 400 m atrás, seguindo outra vez para norte
-    pk = Path(0, 0).straight(500, step=10); pk.h = 90; pk.straight(300, step=10); pk.h = 180; pk.straight(400, step=10); pk.h = 270; pk.straight(300, step=10); pk.h = 0; pk.straight(900, step=10)
+    pk = Path(0, 0).straight(500, step=10); pk.h = 90; pk.straight(300, step=10); pk.h = 180; pk.straight(400, step=10); pk.h = 270; pk.straight(300, step=10); pk.h = 0; pk.straight(5000, step=20)
     r = page.evaluate("(c) => { const t = RC.trimSpikes(c); return [t.fixed, Math.round(t.removedM), t.remaining.length]; }", [ll(x, y) for x, y in pk.pts])
-    print("laço", r)
+    if not QUIET: print("laço", r)
     check("laço: a rota que dá a volta a um quarteirão e volta ao mesmo sítio é cortada", r[0] == 1 and 1300 <= r[1] <= 1500, r)
     e8 = Path(0, 0).straight(500, step=10).arc(270, 150).straight(800, step=10)
     r8 = page.evaluate("(c) => RC.trimSpikes(c).fixed", [ll(x, y) for x, y in e8.pts])
     check("laço: um cruzamento (o caminho passa por cima de si mesmo noutro sentido) não é cortado", r8 == 0, r8)
+    big = Path(0, 0).straight(500, step=10); big.h = 90; big.straight(1500, step=20); big.h = 180; big.straight(900, step=20); big.h = 270; big.straight(1500, step=20); big.h = 0; big.straight(1000, step=20)
+    rb = page.evaluate("(c) => RC.trimSpikes(c).fixed", [ll(x, y) for x, y in big.pts])
+    check("laço: uma volta grande que passa duas vezes no mesmo sítio (mais de 25% da rota) não é cortada", rb == 0, rb)
 
     # ---------- ✕ longe mas depois de andar ≥ 1 km: conta como viagem (pasta Viagens) ----------
     page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
@@ -1339,7 +1346,7 @@ with sync_playwright() as pw:
     touch("touchEnd", [])
     page.wait_for_timeout(800)
     r = page.evaluate("[window.__ze, RC.map.getZoom() - window.__z0, RC.map.getBearing() - window.__b0]")
-    print("zoomend durante o gesto:", ze_mid, "fim:", r)
+    if not QUIET: print("zoomend durante o gesto:", ze_mid, "fim:", r)
     check("zoom com dois dedos: não redesenha tudo a meio do gesto", ze_mid == 0, ze_mid)
     check("zoom com dois dedos: aproxima e termina uma vez", r[1] > 0.5 and r[0] >= 1, r)
     check("zoom com dois dedos ligeiramente torto não roda o mapa", abs(r[2]) < 0.01, r)
@@ -1352,7 +1359,7 @@ with sync_playwright() as pw:
         touch("touchMove", pts(_m.radians(30 + 2 * k))); page.wait_for_timeout(16)
     touch("touchEnd", []); page.wait_for_timeout(500)
     db = page.evaluate("((RC.map.getBearing() - window.__b0) % 360 + 540) % 360 - 180")
-    print("rodou", db)
+    if not QUIET: print("rodou", db)
     check("rodar com dois dedos continua a funcionar (depois de 15° de torção)", 15 < abs(db) < 35, db)
     check("só a mota desliza: os outros marcadores não têm atraso", page.evaluate("getComputedStyle(document.querySelector('.leaflet-marker-icon:not(.bike-marker)') || document.body).transitionDuration") in ("0s", "") )
 

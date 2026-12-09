@@ -9,7 +9,7 @@
 "use strict";
 (function (RC) {
   var S = RC.settings, G = 9.81;
-  var running = false, gotMotion = false, gotGyro = false;
+  var running = false, gotGyro = false;
   var gx = 0, gy = 0, gz = 0, gInit = false;  // gravidade aparente filtrada (eixos do telemóvel)
   var wLP = 0, bias = 0, lastT = 0;           // rotação filtrada (graus/s) e desvio do sensor
   var lean = 0, maxL = 0, maxR = 0, lastDraw = 0;
@@ -45,7 +45,6 @@
   function onMotion(e) {
     var a = e.accelerationIncludingGravity, r = e.rotationRate;
     if (!a || a.x == null) return;
-    gotMotion = true;
     var now = performance.now(), dt = lastT ? Math.min(0.2, (now - lastT) / 1000) : 0.02;
     lastT = now;
     var kg = 1 - Math.exp(-dt / 0.4);
@@ -85,7 +84,7 @@
 
   function start() {
     if (running) return;
-    running = true; gotMotion = false; gotGyro = false; gInit = false; lastT = 0;
+    running = true; gotGyro = false; gInit = false; lastT = 0;
     window.addEventListener("devicemotion", onMotion, true);
     RC.$("lean-gauge").classList.add("show");
     RC.$("lean-perm").classList.remove("show");

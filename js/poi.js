@@ -175,7 +175,7 @@
           var sc = (d + 150) * PLACE_W[pl.rank || 0];
           if (sc < bs) { bs = sc; best = pl; }
         });
-        if (best && RC.norm(it.name).indexOf(RC.norm(best.name)) === -1) {
+        if (best && !it.where && RC.norm(it.name).indexOf(RC.norm(best.name)) === -1) { // (só uma vez por resultado)
           it.where = best.name;
           it.sub = (it.sub ? it.sub + " · " : "") + best.name;
         }

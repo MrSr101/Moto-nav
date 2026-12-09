@@ -103,8 +103,8 @@
     else if (RC.grade) setTimeout(function () { if (R && R.c === c) RC.grade.setRoute(c.coords); }, 3000);
     if (RC.state.lastLatLng) hud(project(RC.state.lastLatLng).along);
     // guarda o mapa ao longo da rota, para a navegação continuar se a rede falhar (Definições → Guardar a rota)
-    clearTimeout(R0.autoSave);
-    R0.autoSave = setTimeout(function () { if (R && RC.offline) RC.offline.auto(); }, silent ? 20000 : 6000);
+    // (só ao começar: num recálculo a rota nova é quase toda a mesma, e voltar a pedir milhares de quadrados gasta bateria)
+    if (!silent) { clearTimeout(R0.autoSave); R0.autoSave = setTimeout(function () { if (R && RC.offline) RC.offline.auto(); }, 6000); }
     if (silent) { RC.speak("Pronto, rota recalculada."); return; }
     ride = { t0: Date.now(), km: 0, vmax: 0, leanL: 0, leanR: 0, last: null, pts: [], plan: c.duration, planKm: c.distance / 1000, label: target.label, loop: target.mode === "loop" };
     var msg = (intro ? intro + " " : "") + (target.mode === "loop" ? "Percurso circular de " : "Vamos lá. São ") +
@@ -318,7 +318,7 @@
         var coords = c.coords.concat(rest.slice(1));
         var meta = RC.analyseCurves(coords, c.raw);
         var newLen = meta.total - restLen, oldTurns = mine.turns.filter(function (tn) { return tn.along > cum[k] + 5; })
-          .map(function (tn) { return { along: tn.along - cum[k] + newLen, say: tn.say, icon: tn.icon, name: tn.name }; });
+          .map(function (tn) { return { along: tn.along - cum[k] + newLen, say: tn.say, icon: tn.icon, name: tn.name, exit: tn.exit }; });
         var oldRoads = (mine.roads || []).filter(function (r) { return r.along > cum[k] + 5; })
           .map(function (r) { return { along: r.along - cum[k] + newLen, ref: r.ref, name: r.name }; });
         var eta = c.eta && restSegs ? { engine: c.eta.engine, segs: c.eta.segs.concat(restSegs.map(function (sg) {
@@ -397,7 +397,7 @@
       if (ride.last) { var dd = RC.fastDist(ride.last, latlng); if (dd < 800) ride.km += dd / 1000; }
       ride.last = latlng;
       // [lat, lon, segundos, km/h]: dá para o gráfico da velocidade na pasta Viagens
-      if (!ride.pts.length || RC.fastDist(ride.pts[ride.pts.length - 1], latlng) > 25) ride.pts.push([latlng[0], latlng[1], Math.round(Date.now() / 1000), Math.round(st.lastSpeedKmh || 0)]);
+      if (!ride.pts.length || RC.fastDist(ride.pts[ride.pts.length - 1], latlng) > 25) ride.pts.push([+latlng[0].toFixed(6), +latlng[1].toFixed(6), Math.round(Date.now() / 1000), Math.round(st.lastSpeedKmh || 0)]);
       ride.vmax = Math.max(ride.vmax, st.lastSpeedKmh || 0);
       var ln = RC.lean.value();
       if (ln !== null && (st.lastSpeedKmh || 0) > 15) { ride.leanR = Math.max(ride.leanR, ln); ride.leanL = Math.max(ride.leanL, -ln); }

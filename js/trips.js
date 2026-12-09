@@ -117,7 +117,7 @@
      dados do site/da app no Chrome. */
   function detail(t, from) {
     from = from || (t.kind === "nav" ? "navs-sheet" : "trips-sheet");
-    var mov = Math.max(t.moving, 1), total = Math.max(1, (t.end - t.start) / 1000), avg = t.moving >= 60 ? t.km / (mov / 3600) : 0;
+    var mov = Math.max(t.moving, 1), avg = t.moving >= 60 ? t.km / (mov / 3600) : 0;
     // paragens: mais de 1 minuto sem andar
     var stops = 0, stopT = 0, still = 0;
     for (var i = 1; i < t.pts.length; i++) {
