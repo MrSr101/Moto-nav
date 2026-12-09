@@ -1131,6 +1131,14 @@ with sync_playwright() as pw:
     z_mid = [page.evaluate("RC.speedZoom(60)") for _ in range(15)][-1]
     check("zoom pela velocidade: devagar perto, depressa longe", z_slow == 17 and z_mid == 16 and z_fast == 14, (z_slow, z_mid, z_fast))
     check("zoom pela velocidade: com folga (a 43 km/h não salta para longe)", z_43 == 17, z_43)
+    ze = page.evaluate("""() => { const f = RC.nav.nextTurnInfo, out = [];
+      for (let i = 0; i < 15; i++) RC.speedZoom(135);
+      RC.nav.nextTurnInfo = () => ({ d: 1500, exit: true }); out.push(RC.speedZoom(135));
+      RC.nav.nextTurnInfo = () => ({ d: 700, exit: true }); out.push(RC.speedZoom(135));
+      RC.nav.nextTurnInfo = () => ({ d: 200, exit: true }); out.push(RC.speedZoom(135));
+      RC.nav.nextTurnInfo = () => ({ d: 200, exit: false }); out.push(RC.speedZoom(135));
+      RC.nav.nextTurnInfo = f; return out; }""")
+    check("zoom: a 135 km/h aproxima antes de uma saída de autoestrada (longe 14, ~25 s antes 16, últimos 300 m 17)", ze == [14, 16, 17, 14], ze)
     page.evaluate("RC.settings.autoSave = 'always'")
     page.evaluate("RC.offline.auto()"); page.wait_for_timeout(2500)
     check("guardar automático: guarda o mapa da rota sozinho", page.evaluate("RC.offline.lastCount") > 20, page.evaluate("RC.offline.lastCount"))

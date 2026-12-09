@@ -34,7 +34,7 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 | `js/live.js` | posição ao vivo via ntfy.sh (`#ver=<canal>` abre o modo de ver) |
 | `js/crash.js` | deteção de queda: impacto > 4 g a > 25 km/h + parado 15 s → pergunta 60 s → alerta ntfy |
 | `js/ui.js` | painéis (`RC.ui.open/close`), pesquisa, definições, botão voltar do Android (entrada extra no histórico); `enableDrag`: painéis de baixo arrastam-se pela pega/título (fecha; a escolha de rotas minimiza), Definições deslizam para a direita |
-| `js/main.js` | arranque e GPS (`RC.onPosition`); zoom pela velocidade (`RC.speedZoom`, `settings.autoZoom`): a navegar 17/16/15/14 com limites 40/80/120 km/h (folga 6 km/h), sem rota um nível mais longe, +1 com viragem a < 250 m |
+| `js/main.js` | arranque e GPS (`RC.onPosition`); zoom pela velocidade (`RC.speedZoom`, `settings.autoZoom`): a navegar 17/16/15/14 com limites 40/80/120 km/h (folga 6 km/h), sem rota um nível mais longe, +1 com viragem a < 250 m; saída de autoestrada/bifurcação (`exit` em `turns.js`): 16 a partir de ~25 s antes (≥ 500 m) e 17 nos últimos 300 m, a qualquer velocidade |
 | `sw.js` | app: rede primeiro; `data/`: cache primeiro. Ao acrescentar um ficheiro JS, pô-lo na lista `SHELL` e subir a versão do cache |
 
 ## Fontes oficiais (`tools/official.py`, usadas pelo gerador)

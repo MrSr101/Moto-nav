@@ -58,8 +58,14 @@
     else if (want > lvl && zv < thr[curIdx - 1] - 6) lvl = want; // mais devagar: aproxima
     else if (zl == null || lvl > top) lvl = want;
     zl = lvl;
-    var z = lvl, p = nav && RC.nav.nextTurn ? RC.nav.nextTurn() : null;
-    if (p != null && p < 250 && zv < 90) z = Math.max(z, Math.min(top, lvl + 1)); // viragem perto: aproxima um pouco
+    var z = lvl, t = nav && RC.nav.nextTurnInfo ? RC.nav.nextTurnInfo() : null;
+    if (t && t.exit) {
+      // saída de autoestrada (ou bifurcação): aproxima uns ~25 s antes, mesmo a andar depressa, e mais ainda
+      // nos últimos 300 m, para se ver bem qual das saídas é
+      var early = Math.max(500, zv / 3.6 * 25);
+      if (t.d < 300) z = Math.max(z, 17);
+      else if (t.d < early) z = Math.max(z, 16);
+    } else if (t && t.d < 250 && zv < 90) z = Math.max(z, Math.min(top, lvl + 1)); // viragem perto: aproxima um pouco
     return Math.max(RC.map.getMinZoom(), z);
   }
   RC.speedZoom = speedZoom;

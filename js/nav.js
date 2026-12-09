@@ -428,10 +428,12 @@
     active: function () { return !!R; },
     coords: function () { return R ? R.coords : null; },
     // metros até à próxima viragem (zoom pela velocidade)
-    nextTurn: function () {
+    nextTurn: function () { var t = RC.nav.nextTurnInfo(); return t ? t.d : null; },
+    // a próxima viragem: metros até lá e se é uma saída de autoestrada / bifurcação
+    nextTurnInfo: function () {
       if (!R) return null;
       var a = R.lastAlong || 0;
-      for (var i = 0; i < R.turns.length; i++) if (R.turns[i].along > a) return R.turns[i].along - a;
+      for (var i = 0; i < R.turns.length; i++) if (R.turns[i].along > a) return { d: R.turns[i].along - a, exit: !!R.turns[i].exit };
       return null;
     },
     // para outros módulos (autonomia, tempo, partilha): distância percorrida na rota e o que falta

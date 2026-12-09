@@ -62,7 +62,8 @@
         var ph = phrase(st);
         if (!ph) return;
         var shift = cuts.reduce(function (s, c) { return c.to < a ? s + (c.to - c.from) : s; }, 0);
-        out.push({ along: a - shift, say: ph.say, icon: ph.icon, name: (st.ref || st.name || "").split(";")[0] });
+        // exit: saída de autoestrada / bifurcação (o zoom aproxima antes, para se perceber qual é a saída)
+        out.push({ along: a - shift, say: ph.say, icon: ph.icon, name: (st.ref || st.name || "").split(";")[0], exit: /^(off ramp|fork)$/.test(st.maneuver.type) });
       });
     });
     return out;
