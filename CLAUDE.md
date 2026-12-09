@@ -101,7 +101,9 @@ multiply no claro) e largura que acompanha o zoom: o David quer que pareça part
   e o `sw.js` volta a pô-la se a afastares com a app em segundo plano.
 - Autonomia: km andados com a app fechada contam sozinhos, com "Não contar" para anular.
 - Voltas: setas pequenas de sentido (`RC.directionArrows`) e sem repetir estrada (`revisit` × distância < 300 m, fora os 150 m à porta; senão as que repetem menos; com < 2 voltas pede mais direções).
-- No ecrã a navegar: "CHEGA ÀS hh:mm" por baixo do tempo que falta.
+- No ecrã a navegar: três números grandes RESTAM · FALTAM · CHEGADA (hora, em cor de destaque), unidades pequenas,
+  horas compactas ("5h35"); se não couberem ao lado da velocidade a letra encolhe (`fitPod`, nunca < 22 px).
+- Listas de Viagens e Voltas divididas por dias ("Hoje", "Ontem", "Terça-feira, 8 de dezembro", com os km do dia).
 - A app nunca recarrega a meio de uma viagem (versão nova espera pelo fim da rota) e o `sw.js` pede sempre a versão
   nova ao servidor (`cache: "no-cache"`).
 

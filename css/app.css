@@ -399,4 +399,17 @@ body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.8
 .tripd-chart .g { stroke: var(--line); stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
 .tripd-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 2px; }
 .tripd-axis i { font-style: normal; }
-.route-metric .u.eta-at b { color: var(--text); font-weight: 800; letter-spacing: 0; }
+/* três números em baixo (restam · faltam · chegada): a hora de chegada em destaque, do mesmo tamanho */
+.route-metric.eta .n { color: var(--accent); }
+.status-pod.three { gap: 14px; }
+.status-pod.three .route-metric .n { white-space: nowrap; }
+.status-pod.three[style*="--pod-fs"] .route-metric .n { font-size: var(--pod-fs) !important; }
+.status-pod.three { overflow: hidden; }
+.route-metric .n small { font-size: .55em; margin-left: 2px; font-weight: 700; }
+@media (orientation: portrait) { .status-pod.three .route-metric .n { font-size: 34px; } .status-pod.three { gap: 12px; } }
+@media (orientation: portrait) and (max-width: 380px) { .status-pod.three .route-metric .n { font-size: 29px; } }
+/* listas de viagens/voltas divididas por dias */
+.day-head { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 2px 4px; border-bottom: 1px solid var(--line); }
+.day-head b { font-size: 14px; color: var(--accent); }
+.day-head span { font-size: 12px; color: var(--muted); font-weight: 700; }
+.trips-list .day-head:first-child { padding-top: 2px; }

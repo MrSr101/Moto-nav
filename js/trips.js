@@ -160,6 +160,31 @@
       '<div class="tripd-axis"><i>0 km</i><i>' + Math.round(vmax / 2) + " km/h a meio · máx. " + vmax + "</i><i>" + d.toFixed(1).replace(".", ",") + " km</i></div>";
   }
 
+  /* Listas divididas por dias: "Hoje", "Ontem", "terça, 8 de dezembro"… (as mais recentes primeiro) */
+  function dayKey(t) { var d = new Date(t); return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate(); }
+  function dayLabel(t) {
+    var d = new Date(t), now = new Date(), y = new Date(now.getTime() - 864e5);
+    if (dayKey(t) === dayKey(now.getTime())) return "Hoje";
+    if (dayKey(t) === dayKey(y.getTime())) return "Ontem";
+    var s = d.toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" }) + (d.getFullYear() !== now.getFullYear() ? " de " + d.getFullYear() : "");
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+  // põe um título de dia antes da primeira volta/viagem de cada dia, com o total de km desse dia
+  function addDayHeaders(el, list) {
+    var last = null, rows = el.querySelectorAll(".trip-row"); // uma linha por item, pela mesma ordem
+    list.forEach(function (t, i) {
+      var k = dayKey(t.start);
+      if (k === last) return;
+      last = k;
+      var km = list.filter(function (x) { return dayKey(x.start) === k; }).reduce(function (a, x) { return a + (x.km || 0); }, 0);
+      var h = document.createElement("div");
+      h.className = "day-head";
+      h.innerHTML = "<b>" + RC.escHtml(dayLabel(t.start)) + "</b><span>" + km.toFixed(1).replace(".", ",") + " km</span>";
+      el.insertBefore(h, rows[i]);
+    });
+  }
+  function hhmm(t) { return new Date(t).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }); }
+
   /* ---------- Pasta "Viagens": cada navegação com destino (chegaste, ou terminaste com ≥ 1 km) ---------- */
   function renderNavs() {
     var el = RC.$("navs-list");
@@ -171,7 +196,7 @@
       list.forEach(function (t) {
         var row = document.createElement("div");
         row.className = "trip-row";
-        row.innerHTML = "<div class='trip-main'><b>" + (t.done ? "🏁 " : "⏹ ") + fmtDate(t.start) + " → " + RC.escHtml(t.dest || "") + "</b><span>" +
+        row.innerHTML = "<div class='trip-main'><b>" + (t.done ? "🏁 " : "⏹ ") + hhmm(t.start) + " → " + RC.escHtml(t.dest || "") + "</b><span>" +
           t.km.toFixed(1).replace(".", ",") + " km · " + RC.fmtDur(t.moving) + " · máx " + Math.round(t.vmax) + " km/h" + (t.done ? "" : " · terminada antes") + "</span></div>";
         row.querySelector(".trip-main").addEventListener("click", function () { detail(t, "navs-sheet"); });
         var del = document.createElement("button");
@@ -180,6 +205,7 @@
         row.appendChild(del);
         el.appendChild(row);
       });
+      addDayHeaders(el, list);
     }).catch(function () { el.innerHTML = '<div class="search-hint">Este telemóvel não deixou guardar as viagens.</div>'; });
   }
 
@@ -195,7 +221,7 @@
         var mov = Math.max(t.moving, 60), avg = t.km / (mov / 3600);
         var row = document.createElement("div");
         row.className = "trip-row";
-        row.innerHTML = "<div class='trip-main'><b>" + fmtDate(t.start) + (t.dest ? " → " + RC.escHtml(t.dest) : "") + "</b><span>" + t.km.toFixed(1).replace(".", ",") + " km · " + RC.fmtDur(t.moving) +
+        row.innerHTML = "<div class='trip-main'><b>" + hhmm(t.start) + (t.dest ? " → " + RC.escHtml(t.dest) : "") + "</b><span>" + t.km.toFixed(1).replace(".", ",") + " km · " + RC.fmtDur(t.moving) +
           (t.moving >= 60 ? " · média " + Math.round(avg) : "") + " · máx " + Math.round(t.vmax) + " km/h" + "</span></div>";
         row.querySelector(".trip-main").addEventListener("click", function () { detail(t); }); // toca na volta: os dados todos
         [["🗺", "Ver no mapa", function () { showTrip(t); }],
@@ -208,6 +234,7 @@
         });
         el.appendChild(row);
       });
+      addDayHeaders(el, list);
     }).catch(function () { el.innerHTML = '<div class="search-hint">Este telemóvel não deixou guardar as voltas.</div>'; });
   }
 

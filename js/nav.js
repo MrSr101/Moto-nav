@@ -15,6 +15,7 @@
     RC.$("search-sub").textContent = sub || "";
   }
   function resetStatus() {
+    RC.$("status-pod").classList.remove("three");
     RC.$("status-pod").innerHTML = '<div class="gps-dot' + (RC.state.lastLatLng ? " ok" : "") + '" id="gps-dot"></div><div class="status-text" id="status-text">' + (RC.state.lastLatLng ? "GPS ativo" : "A localizar…") + "</div>";
   }
 
@@ -260,18 +261,38 @@
     if (kmh > 4 || !signKey) reverseRoad(latlng);
   }
 
+  // "2,2 km" → número grande, unidade pequena (os três números cabem numa linha, mesmo com o telemóvel em pé)
+  function units(t) { return RC.escHtml(t).replace(/\s*([a-zµ]+)/gi, "<small>$1</small>"); }
+  // "5h 35min" → "5h35" (cabe melhor); abaixo de 1 hora fica "35 min"
+  function shortDur(sec) {
+    var m = Math.round(sec / 60);
+    return m < 60 ? m + " min" : Math.floor(m / 60) + "h" + ("0" + (m % 60)).slice(-2);
+  }
+  // se os três números não couberem ao lado da velocidade, encolhe a letra até caberem (nunca abaixo de 22 px)
+  function fitPod(pod) {
+    pod.style.removeProperty("--pod-fs");
+    var n = pod.querySelector(".n");
+    if (!n) return;
+    var fs = parseFloat(getComputedStyle(n).fontSize);
+    while (pod.scrollWidth > pod.clientWidth + 1 && fs > 22) { fs -= 2; pod.style.setProperty("--pod-fs", fs + "px"); }
+  }
   function hud(alongNow) {
     roadSign(alongNow);
     var remain = Math.max(0, R.meta.total - alongNow);
     var remainDur = RC.eta.remaining(R.c, alongNow);
     if (remainDur == null) remainDur = R.info.duration * (remain / Math.max(1, R.meta.total));
     R.remainDur = remainDur;
-    // hora de chegada por baixo do tempo, no lugar da palavra "CHEGADA" (não ocupa mais espaço)
+    // hora de chegada como terceiro número, do mesmo tamanho (a etiqueta pequena não se lia no guiador)
     var at = new Date(Date.now() + remainDur * 1000), hhmm = ("0" + at.getHours()).slice(-2) + ":" + ("0" + at.getMinutes()).slice(-2);
-    RC.$("status-pod").innerHTML =
-      '<div class="route-metric"><div class="n hud-num">' + RC.fmtDist(remain) + '</div><div class="u">RESTAM</div></div>' +
+    var pod = RC.$("status-pod");
+    pod.classList.add("three");
+    pod.innerHTML =
+      '<div class="route-metric"><div class="n hud-num">' + units(RC.fmtDist(remain)) + '</div><div class="u">RESTAM</div></div>' +
       '<div class="route-divider"></div>' +
-      '<div class="route-metric"><div class="n hud-num">' + RC.fmtDur(remainDur) + '</div><div class="u eta-at">CHEGA ÀS <b>' + hhmm + "</b></div></div>";
+      '<div class="route-metric"><div class="n hud-num">' + units(shortDur(remainDur)) + '</div><div class="u">FALTAM</div></div>' +
+      '<div class="route-divider"></div>' +
+      '<div class="route-metric eta"><div class="n hud-num">' + hhmm + '</div><div class="u">CHEGADA</div></div>';
+    fitPod(pod);
   }
 
   /* ---------- Fora da rota ----------
@@ -471,7 +492,7 @@
 
   RC.nav = {
     redraw: function () { if (R) { draw(true); if (passedLayer) passedLayer.setLatLngs(R.coords.slice(0, R.passedIdx + 1)); } },
-    start: start, clear: clear, stop: stop, onPosition: onPosition, idleRoad: idleRoad,
+    start: start, clear: clear, stop: stop, onPosition: onPosition, idleRoad: idleRoad, fitPod: fitPod, shortDur: shortDur,
     active: function () { return !!R; },
     coords: function () { return R ? R.coords : null; },
     // metros até à próxima viragem (zoom pela velocidade)
