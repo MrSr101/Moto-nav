@@ -6,10 +6,15 @@ import json, math, time, urllib.parse, urllib.request
 
 UA = "RotaCurva/1.0 (+https://github.com/MrSr101/Moto-nav)"
 
-def get(url, data=None):
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=90) as r:
-        return json.loads(r.read())
+def get(url, data=None, tries=4):
+    for k in range(tries):
+        try:
+            req = urllib.request.Request(url, data=data, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return json.loads(r.read())
+        except Exception as e:  # noqa: BLE001
+            if k == tries - 1: raise
+            print("  (falhou, tento outra vez:", str(e)[:80], ")"); time.sleep(4)
 
 def dist(a, b):
     return math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * math.cos(math.radians(a[0])))
@@ -36,6 +41,7 @@ for w in ways:
         L = dist(a, b); n = max(1, int(L // 10))
         for k in range(1, n + 1):
             P.append((a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n))
+    if sum(dist(a, b) for a, b in zip(pts, pts[1:])) < 250: continue  # bocados pequenos não dão para medir
     E = []
     for i in range(0, len(P), 100):
         part = P[i:i + 100]
