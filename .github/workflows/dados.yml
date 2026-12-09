@@ -46,6 +46,7 @@ jobs:
             w/maxspeed w/maxspeed:forward w/maxspeed:backward \
             n/speed_camera r/enforcement=average_speed \
             w/highway=track w/toll w/toll:motorcar w/toll:motorcycle \
+            n/place=city,town,suburb,village,quarter,neighbourhood,hamlet,locality \
             -o filtrado.osm.pbf --overwrite
 
       - name: Gerar ficheiros

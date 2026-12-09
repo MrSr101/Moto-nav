@@ -98,7 +98,7 @@ multiply no claro) e largura que acompanha o zoom: o David quer que pareça part
 - Notificação "toca para voltar" sempre que estás a andar (a navegar, a gravar volta ou > 8 km/h), fica até tocares
   e o `sw.js` volta a pô-la se a afastares com a app em segundo plano.
 - Autonomia: km andados com a app fechada contam sozinhos, com "Não contar" para anular.
-- Voltas: setas pequenas de sentido (`RC.directionArrows`) e sem repetir estrada (`revisit` × distância < 200 m, fora os 150 m à porta; senão as que repetem menos).
+- Voltas: setas pequenas de sentido (`RC.directionArrows`) e sem repetir estrada (`revisit` × distância < 300 m, fora os 150 m à porta; senão as que repetem menos; com < 2 voltas pede mais direções).
 - No ecrã a navegar: "CHEGA ÀS hh:mm" por baixo do tempo que falta.
 - A app nunca recarrega a meio de uma viagem (versão nova espera pelo fim da rota) e o `sw.js` pede sempre a versão
   nova ao servidor (`cache: "no-cache"`).

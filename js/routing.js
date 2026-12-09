@@ -677,7 +677,7 @@
       list.forEach(function (c) { c.rvM = revisit(c.coords, 150) * c.distance; });
       function fewRepeats(arr) {
         var m = Math.min.apply(null, arr.map(function (c) { return c.rvM; }).concat([1e9]));
-        return arr.filter(function (c) { return c.rvM < 200 || c.rvM <= m + 200; });
+        return arr.filter(function (c) { return c.rvM < 300 || c.rvM <= m + 300; });
       }
       if (dirt) {
         // primeiro as com mais terra boa; as que quase não têm terra só ficam se não houver outras
@@ -712,8 +712,11 @@
     }
     var first = style === "fast" ? [0, 120, 240] : [0, 60, 120, 180, 240, 300];
     return Promise.all(first.map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (res) {
-      if (dirt || res.filter(clean).length >= 3) return finish(res);
-      // faltam voltas sem terra: experimenta mais direções (entre as que já foram)
+      if (dirt || res.filter(clean).length >= 3) {
+        var out = finish(res);
+        if (out.length >= 2) return out;
+      }
+      // faltam voltas (sem terra, sem repetir estrada…): experimenta mais direções (entre as que já foram)
       var more = style === "fast" ? [60, 180, 300] : [30, 90, 150, 210, 270, 330];
       return Promise.all(more.map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (r2) { return finish(res.concat(r2)); });
     });
