@@ -14,12 +14,18 @@ def get(url, data=None):
 def dist(a, b):
     return math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * math.cos(math.radians(a[0])))
 
-q = """[out:json][timeout:60];
-area["name"="Portugal"]["admin_level"="2"]->.pt;
-node["name"="Bombacias"](area.pt)->.b;
-way(around.b:1500)["highway"]["name"~"Casal Sequeiro|Rua dos Casais"];
-out geom;"""
-d = get("https://overpass-api.de/api/interpreter", ("data=" + urllib.parse.quote(q)).encode())
+loc = get("https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + urllib.parse.quote("Bombacias, Portugal"))
+lat, lon = float(loc[0]["lat"]), float(loc[0]["lon"])
+print("Bombacias:", lat, lon, loc[0].get("display_name"))
+q = '[out:json][timeout:60];way(around:2000,%f,%f)["highway"]["name"~"Casal Sequeiro|Rua dos Casais"];out geom;' % (lat, lon)
+d = None
+for attempt in range(6):
+    for host in ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"):
+        try:
+            d = get(host, ("data=" + urllib.parse.quote(q)).encode()); break
+        except Exception as e:  # noqa: BLE001
+            print("overpass falhou:", host, e); time.sleep(5)
+    if d: break
 ways = d.get("elements", [])
 print("estradas encontradas:", [(w.get("tags", {}).get("name"), len(w.get("geometry", []))) for w in ways])
 for w in ways:
