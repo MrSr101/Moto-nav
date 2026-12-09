@@ -1,0 +1,70 @@
+/* grade.js — inclinação da estrada (subida/descida em %), pelo relevo (Open-Meteo, modelo Copernicus de 90 m).
+   Com rota: perfil de altitude ao longo dela, pedido ao começar (de 100 em 100 m; rotas grandes mais espaçado).
+   Sem rota: a altitude 100 m atrás e 100 m à frente no teu rumo, de 15 em 15 s enquanto andas.
+   Aparece ao lado da velocidade só quando a estrada inclina 3% ou mais (↗ subida, ↘ descida). Sem voz. */
+"use strict";
+(function (RC) {
+  var API = "https://api.open-meteo.com/v1/elevation?";
+  var prof = null, gen = 0, free = { t: 0, busy: false }, shown = 0;
+
+  function elev(pts) {
+    return RC.fetchJson(API + "latitude=" + pts.map(function (p) { return p[0].toFixed(5); }).join(",") +
+      "&longitude=" + pts.map(function (p) { return p[1].toFixed(5); }).join(","), null, 10000)
+      .then(function (d) { return d && d.elevation && d.elevation.length === pts.length ? d.elevation : null; });
+  }
+
+  // perfil da rota: altitudes de "step" em "step" metros, pedidas 100 de cada vez
+  function setRoute(coords) {
+    var my = ++gen;
+    prof = null; paint(0);
+    if (!coords || coords.length < 2) return;
+    var total = RC.cumDist(coords)[coords.length - 1], step = Math.max(100, Math.ceil(total / 1200 / 50) * 50);
+    var pts = RC.resample(coords, step), out = new Array(pts.length), i = 0, fails = 0;
+    function next() {
+      if (my !== gen) return;
+      if (i >= pts.length) { prof = { step: step, e: out }; return; }
+      var k = i; i += 100;
+      elev(pts.slice(k, k + 100)).then(function (e) {
+        if (!e) throw new Error("sem altitude");
+        for (var j = 0; j < e.length; j++) out[k + j] = e[j];
+        setTimeout(next, 250);
+      }).catch(function () { i = k; if (my === gen && ++fails <= 5) setTimeout(next, 5000); });
+    }
+    next();
+  }
+  function at(a) {
+    var x = Math.max(0, Math.min(prof.e.length - 1, a / prof.step)), i = Math.floor(x), f = x - i;
+    return prof.e[i] + ((prof.e[Math.min(i + 1, prof.e.length - 1)] - prof.e[i]) * f || 0);
+  }
+  // inclinação média nos 200 m à volta de onde estás (um pouco mais à frente: é o que vais subir)
+  function routeGrade(along) {
+    if (!prof) return null;
+    var w = Math.max(200, prof.step * 2), a0 = along - w * 0.35, a1 = along + w * 0.65;
+    return (at(a1) - at(a0)) / (a1 - a0) * 100;
+  }
+
+  function paint(g) {
+    var el = RC.$("grade-badge"); if (!el) return;
+    var a = Math.abs(g || 0);
+    // mostra a partir de 3%, esconde abaixo de 2% (para não piscar)
+    if (a >= 3 || (shown && a >= 2)) {
+      shown = Math.round(g);
+      el.textContent = (g > 0 ? "↗ " : "↘ ") + Math.round(a) + "%";
+      el.className = "grade-badge show" + (a >= 8 ? " steep" : "");
+    } else { shown = 0; el.className = "grade-badge"; }
+  }
+
+  function onPosition(latlng, kmh, heading) {
+    var p = RC.nav.progress();
+    if (p) { var g = routeGrade(p.along); if (g !== null) paint(g); return; }
+    if (!(kmh > 10) || heading == null) { if (!(kmh > 3)) paint(0); return; }
+    var now = Date.now();
+    if (free.busy || now - free.t < 15000) return;
+    free.busy = true; free.t = now;
+    elev([RC.destPoint(latlng, 0.1, heading + 180), RC.destPoint(latlng, 0.1, heading)]).then(function (e) {
+      if (e && !RC.nav.progress()) paint((e[1] - e[0]) / 200 * 100);
+    }).catch(function () {}).then(function () { free.busy = false; });
+  }
+
+  RC.grade = { setRoute: setRoute, onPosition: onPosition, routeGrade: routeGrade, profile: function () { return prof; } };
+})(window.RC);

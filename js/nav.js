@@ -3,6 +3,7 @@
 "use strict";
 (function (RC) {
   var R = null; // rota ativa: { c (candidato), target, coords, meta, announced, ... }
+  var R0 = { autoSave: null };
   // como está a correr a viagem (não se perde quando a rota é recalculada): para o resumo da chegada
   var ride = null;
   var layers = [], passedLayer = null;
@@ -92,7 +93,12 @@
     R.subDefault = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + RC.tollText(c.toll, c.ferry) + RC.surface.text(c.unpavedM || 0);
     setChip(target.label, R.subDefault);
     if (RC.radars) RC.radars.setRoute(c.coords);
+    if (RC.grade && !silent) RC.grade.setRoute(c.coords);
+    else if (RC.grade) setTimeout(function () { if (R && R.c === c) RC.grade.setRoute(c.coords); }, 3000);
     if (RC.state.lastLatLng) hud(project(RC.state.lastLatLng).along);
+    // guarda o mapa ao longo da rota, para a navegação continuar se a rede falhar (Definições → Guardar a rota)
+    clearTimeout(R0.autoSave);
+    R0.autoSave = setTimeout(function () { if (R && RC.offline) RC.offline.auto(); }, silent ? 20000 : 6000);
     if (silent) { RC.speak("Pronto, rota recalculada."); return; }
     ride = { t0: Date.now(), km: 0, vmax: 0, leanL: 0, leanR: 0, last: null, pts: [], plan: c.duration, planKm: c.distance / 1000, label: target.label, loop: target.mode === "loop" };
     var msg = (intro ? intro + " " : "") + (target.mode === "loop" ? "Percurso circular de " : "Vamos lá. São ") +
@@ -163,6 +169,7 @@
 
   function clear(keepVoice) {
     hideNotif();
+    clearTimeout(R0.autoSave);
     if (!keepVoice) RC.stopSpeech(); // cancelaste: cala logo o que estava a dizer
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = []; passedLayer = null;
     R = null; ride = null;
@@ -171,6 +178,7 @@
     RC.clearPreview();
     if (RC.radars) RC.radars.setRoute(null);
     RC.weather.clear();
+    if (RC.grade) RC.grade.setRoute(null);
     setChip("Para onde vamos?", "");
     resetStatus();
     RC.recenter();
@@ -205,8 +213,10 @@
   var signKey = null, rv = { at: null, t: 0, busy: false };
   function paintSign(ref, name) {
     var el = RC.$("road-sign"); if (!el) return;
-    ref = (ref || "").replace(/^([A-Z]+)\s+(\d)/, "$1$2").replace(/^EN(\d)/, "N$1");
-    name = name && name !== ref ? name : "";
+    ref = (ref || "").split(";")[0].trim().replace(/^([A-Z]+)\s+(\d)/, "$1$2").replace(/^EN(\d)/, "N$1");
+    // pequena: com número da estrada (N247, A1…) só o número; sem ele, o nome em curto (sem concelho)
+    name = ref ? "" : RC.shortRoad(name);
+    if (!ref && /^[ANMR]\d|^I[PC]\d|^IC\d/.test(name)) { ref = name; name = ""; }
     var key = ref + "|" + name;
     if (key === signKey) return;
     signKey = key;
@@ -304,7 +314,7 @@
     cells.push(["Previsto: " + RC.fmtDur(ride.plan), vs, "wide " + (diff <= 1 ? "good" : "late")]);
     RC.$("arrival-body").innerHTML = cells.map(function (c) { return '<div class="' + (c[2] || "") + '"><span>' + c[0] + "</span><b>" + c[1] + "</b></div>"; }).join("");
     var pts = ride.pts.slice(), title = RC.$("arrival-title").textContent;
-    RC.$("btn-arrival-map").onclick = function () { if (pts.length > 1) RC.trips.showLine(pts, title); };
+    RC.$("btn-arrival-map").onclick = function () { if (pts.length > 1) RC.trips.showLine(pts, title, "arrival-sheet"); };
     RC.$("btn-arrival-close").onclick = function () { RC.ui.close("arrival-sheet"); };
     RC.ui.open("arrival-sheet");
   }
@@ -417,6 +427,13 @@
     start: start, clear: clear, onPosition: onPosition, idleRoad: idleRoad,
     active: function () { return !!R; },
     coords: function () { return R ? R.coords : null; },
+    // metros até à próxima viragem (zoom pela velocidade)
+    nextTurn: function () {
+      if (!R) return null;
+      var a = R.lastAlong || 0;
+      for (var i = 0; i < R.turns.length; i++) if (R.turns[i].along > a) return R.turns[i].along - a;
+      return null;
+    },
     // para outros módulos (autonomia, tempo, partilha): distância percorrida na rota e o que falta
     progress: function () { return R ? { along: R.lastAlong || 0, total: R.meta.total, cum: R.meta.cum, coords: R.coords, info: R.info, target: R.target } : null; }
   };

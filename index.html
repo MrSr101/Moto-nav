@@ -50,7 +50,7 @@
 
 <div class="lean-gauge chip" id="lean-gauge">
   <div class="deg hud-num" id="lean-deg">0°</div>
-  <div class="lbl">INCLINAÇÃO</div>
+  <div class="lbl">ÂNGULO</div>
   <svg width="72" height="40" viewBox="0 0 72 40">
     <path d="M4,38 A32,32 0 0 1 68,38" fill="none" stroke="var(--line)" stroke-width="4"/>
     <line id="lean-needle" x1="36" y1="38" x2="36" y2="10" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
@@ -71,7 +71,7 @@
   </div>
   <div class="speed-pod">
     <div class="limit-sign" id="limit-sign" title="Limite de velocidade"></div>
-    <div class="pod-flags"><span class="avg-badge" id="avg-badge" title="A tua média no controlo de velocidade média"></span><span class="rec-dot" id="rec-dot" title="A gravar a volta">● REC</span><span class="live-dot" id="live-dot" title="A partilhar a posição">📡</span></div>
+    <div class="pod-flags"><span class="avg-badge" id="avg-badge" title="A tua média no controlo de velocidade média"></span><span class="rec-dot" id="rec-dot" title="A gravar a volta">● REC</span><span class="live-dot" id="live-dot" title="A partilhar a posição">📡</span><span class="grade-badge" id="grade-badge" title="Inclinação da estrada"></span></div>
     <div class="val hud-num" id="speed-val">--</div>
     <div class="unit">KM/H</div>
   </div>
@@ -242,6 +242,11 @@
   </div>
 
   <div class="field-group">
+    <label class="field-label">Zoom ao andar</label>
+    <div class="seg" id="autozoom-seg"><button data-v="on">Pela velocidade</button><button data-v="off">Fixo</button></div>
+  </div>
+
+  <div class="field-group">
     <label class="field-label">Assistente de voz</label>
     <div class="seg" id="voice-seg"><button data-v="on">Ligado</button><button data-v="off">Desligado</button></div>
     <select id="voice-select" class="select"><option value="auto">Automático (melhor disponível)</option></select>
@@ -314,6 +319,8 @@
   <div class="field-group">
     <label class="field-label">Mapa sem rede</label>
     <button class="btn-secondary" id="btn-offline">🗺️ Descarregar mapa sem rede</button>
+    <label class="field-label" style="margin-top:12px">Guardar a rota sozinho</label>
+    <div class="seg" id="autosave-seg"><button data-v="wifi">No Wi-Fi</button><button data-v="always">Sempre</button><button data-v="off">Não</button></div>
   </div>
 
   <div class="field-group">
@@ -359,6 +366,7 @@
 <script src="js/favorites.js"></script>
 <script src="js/lean.js"></script>
 <script src="js/weather.js"></script>
+<script src="js/grade.js"></script>
 <script src="js/gmaps.js"></script>
 <script src="js/speedlimit.js"></script>
 <script src="js/fuel.js"></script>

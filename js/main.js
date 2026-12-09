@@ -33,9 +33,10 @@
     RC.fuel.onPosition(latlng, st.lastSpeedKmh, st.lastAccuracy);
     RC.trips.onPosition(latlng, st.lastSpeedKmh, st.lastAccuracy);
     RC.crash.onSpeed(st.lastSpeedKmh);
+    if (RC.grade) RC.grade.onPosition(latlng, st.lastSpeedKmh, st.lastGoodHeading);
 
     if (RC.follow.on) {
-      var zoom = Math.max(RC.map.getZoom(), RC.nav.active() ? 17 : 16);
+      var zoom = S.autoZoom === false ? Math.max(RC.map.getZoom(), RC.nav.active() ? 17 : 16) : speedZoom(st.lastSpeedKmh || 0);
       if (rotate) {
         RC.setMapBearing(st.lastGoodHeading);
         RC.followLatLng(RC.nav.active() ? RC.lookAheadCenter(latlng, st.lastGoodHeading, zoom) : latlng, zoom);
@@ -43,6 +44,25 @@
     }
     RC.updateMarkerHeading();
   }
+
+  /* Zoom pela velocidade: perto devagar (vila, curvas apertadas), mais longe depressa (para veres o que vem).
+     A navegar: 17 até ~40 km/h, 16 até ~80, 15 até ~120, 14 acima. Sem rota, um nível mais longe.
+     Com folga de 6 km/h para não estar sempre a mudar, e mais perto antes de uma viragem. */
+  var zv = null, zl = null;
+  function speedZoom(kmh) {
+    zv = zv == null ? kmh : zv + (kmh - zv) * 0.3;
+    var nav = RC.nav.active(), thr = [40, 80, 120], top = nav ? 17 : 16, lvl = zl == null ? top : zl;
+    var want = top - thr.filter(function (t) { return zv > t; }).length;
+    var curIdx = top - lvl; // quantos níveis já afastou
+    if (want < lvl && zv > thr[curIdx] + 6) lvl = want;          // mais depressa: afasta
+    else if (want > lvl && zv < thr[curIdx - 1] - 6) lvl = want; // mais devagar: aproxima
+    else if (zl == null || lvl > top) lvl = want;
+    zl = lvl;
+    var z = lvl, p = nav && RC.nav.nextTurn ? RC.nav.nextTurn() : null;
+    if (p != null && p < 250 && zv < 90) z = Math.max(z, Math.min(top, lvl + 1)); // viragem perto: aproxima um pouco
+    return Math.max(RC.map.getMinZoom(), z);
+  }
+  RC.speedZoom = speedZoom;
 
   function onPositionError(err) {
     var dot = RC.$("gps-dot"); if (dot) dot.classList.remove("ok");

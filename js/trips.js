@@ -99,13 +99,17 @@
 
   /* ---------- Lista de voltas ---------- */
   function fmtDate(t) { var d = new Date(t); return d.toLocaleDateString("pt-PT", { day: "numeric", month: "short" }) + " · " + d.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }); }
-  function showTrip(t) {
+  // ver no mapa; "‹ Voltar" lá em cima (ou o voltar do Android) volta ao painel de onde vieste
+  function showTrip(t, from) {
     if (viewLayer) RC.map.removeLayer(viewLayer);
     var line = t.pts.map(function (p) { return [p[0], p[1]]; });
     viewLayer = L.polyline(line, { color: "#A78BFA", weight: 5, opacity: 0.9 }).addTo(RC.map);
-    RC.ui.closeAll();
+    var lay = viewLayer;
+    RC.ui.viewOnMap(from || "trips-sheet", from === "arrival-sheet" ? "resumo" : "voltas", function () {
+      if (viewLayer === lay) { RC.map.removeLayer(lay); viewLayer = null; }
+      RC.recenter();
+    });
     RC.fitTemporarily(viewLayer.getBounds());
-    RC.toast((t.title || "Volta de " + fmtDate(t.start)) + " — toca em centrar para voltar a ti", 5000);
   }
   function renderList() {
     var el = RC.$("trips-list");
@@ -138,7 +142,7 @@
     clearView: function () { if (viewLayer) { RC.map.removeLayer(viewLayer); viewLayer = null; } },
     current: function () { return cur; },
     tag: function (label) { if (cur) cur.dest = label; },
-    showLine: function (pts, title) { showTrip({ pts: pts, start: Date.now(), title: title }); },
+    showLine: function (pts, title, from) { showTrip({ pts: pts, start: Date.now(), title: title }, from); },
     _finish: function () { finish(); },
     init: function () {
       // volta que ficou a meio (app fechada): continua se foi há pouco, senão guarda-a

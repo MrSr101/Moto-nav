@@ -3,7 +3,7 @@
 // - as bibliotecas (Leaflet, letra) ficam guardadas para sempre (têm versão fixa);
 // - os quadrados do mapa que vês (ou que guardas no menu Viagem) ficam guardados e servem sem rede;
 // - a base de dados (data/) vem do cache primeiro e atualiza em fundo.
-const CACHE = "motonav-shell-v24";
+const CACHE = "motonav-shell-v25";
 const DATA = "motonav-data-v1";
 const LIBS = "motonav-libs-v1";
 const TILES = "motonav-tiles-v1";
@@ -13,7 +13,7 @@ const MAX_TILES = 30000; // ~300–600 MB no máximo; os mais antigos saem prime
 const SHELL = [
   "./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./css/app.css",
   "./js/core.js", "./js/voice.js", "./js/map.js", "./js/curves.js", "./js/surface.js", "./js/turns.js", "./js/routing.js",
-  "./js/nav.js", "./js/radars.js", "./js/poi.js", "./js/favorites.js", "./js/lean.js", "./js/weather.js", "./js/gmaps.js",
+  "./js/nav.js", "./js/radars.js", "./js/poi.js", "./js/favorites.js", "./js/lean.js", "./js/weather.js", "./js/grade.js", "./js/gmaps.js",
   "./js/speedlimit.js", "./js/fuel.js", "./js/trips.js", "./js/curvymap.js", "./js/offline.js", "./js/offmap.js", "./js/backup.js", "./js/live.js", "./js/crash.js",
   "./js/ui.js", "./js/main.js"
 ];

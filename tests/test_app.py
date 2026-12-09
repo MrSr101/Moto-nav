@@ -7,7 +7,7 @@ em $RC_LIBS (por omissão tests/libs/):  leaflet.js, leaflet.css, leaflet-rotate
 (ex.: npm pack leaflet@1.9.4 leaflet-rotate@0.6.2 e copiar os ficheiros de dist/).
 """
 import json, math, os, sys
-from urllib.parse import unquote_plus as unquote
+from urllib.parse import unquote_plus as unquote, parse_qs, urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -219,6 +219,12 @@ def handle(rt):
             msg = json.dumps({"lat": LAT0 + 0.01, "lon": LON0 + 0.01, "v": 87, "t": int(_time.time()) - 5, "dest": "Sintra", "km": 12.5, "eta": int(_time.time()) + 900})
             body = "event: open\ndata: {}\n\nevent: message\ndata: " + json.dumps({"event": "message", "time": int(_time.time()), "message": msg}) + "\n\n"
             return rt.fulfill(status=200, headers={"Content-Type": "text/event-stream", "Access-Control-Allow-Origin": "*"}, body=body)
+    if "api.open-meteo.com/v1/elevation" in url:
+        # relevo simulado: sobe 6% para norte
+        q = parse_qs(urlparse(url).query)
+        lats = [float(x) for x in q["latitude"][0].split(",")]
+        state["elev"] = state.get("elev", 0) + 1
+        return js({"elevation": [round(100 + (la - LAT0) * 111320 * 0.06, 1) for la in lats]})
     if "api.open-meteo.com" in url:
         state["weather"] = state.get("weather", 0) + 1
         return js(weather_body(url))
@@ -1013,7 +1019,9 @@ with sync_playwright() as pw:
     drive(page, Path(0, 0).straight(200, step=20), every=1)
     rs = page.evaluate("[document.getElementById('road-sign').className, document.getElementById('road-sign').innerText]")
     page.screenshot(path=os.path.join(OUT, "placa_estrada.png"))
-    check("mostra a estrada em que vais (A1 · Autoestrada do Norte)", "show" in rs[0] and "A1" in rs[1] and "Autoestrada do Norte" in rs[1], rs)
+    check("mostra a estrada em que vais, curto: só A1 (sem o nome por extenso)", "show" in rs[0] and rs[1].strip() == "A1", rs)
+    sr = page.evaluate("['Estrada Nacional 247, Sintra', 'Avenida da República', 'Caminho Municipal 1287', 'Rua Professor Doutor Fernando Fonseca - Lisboa'].map(RC.shortRoad)")
+    check("nomes de estradas em curto (N247, Av. República, CM1287; sem concelho; ≤ 16 letras)", sr[0] == "N247" and sr[1] == "Av. República" and sr[2] == "CM1287" and len(sr[3]) <= 16 and "Lisboa" not in sr[3], sr)
     check("a placa da estrada fica em cima do mapa", page.evaluate("document.getElementById('road-sign').getBoundingClientRect().top") < 200)
     check("nome da estrada (A1) escrito por cima da linha da rota", page.evaluate("[...document.querySelectorAll('.road-label')].some(e => e.textContent === 'A1')"))
     page.evaluate("RC.nav.clear()")
@@ -1103,6 +1111,56 @@ with sync_playwright() as pw:
     check("deitado: as opções ficam num painel à esquerda (o mapa vê-se à direita)", sb and sb["width"] <= 0.5 * 892 + 1 and sb["x"] < 5, sb)
     page.go_back(); page.wait_for_timeout(300)
     page.set_viewport_size({"width": 412, "height": 860}); page.wait_for_timeout(300)
+
+    # ---------- inclinação da estrada, zoom pela velocidade, guardar a rota sozinho ----------
+    state["mode"] = "base"; state["osrm"] = []; state["elev"] = 0
+    page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.ui.chooseDest(%s, 'Norte')" % json.dumps(ll(0, 3000)))
+    page.click('#route-sheet .sheet-opt[data-mode="fast"]'); page.click("#btn-confirm-route"); page.wait_for_timeout(2000)
+    if not page.evaluate("RC.nav.active()"):
+        page.locator("#route-choices-list .sheet-opt").first.click(); page.wait_for_timeout(500)
+    page.wait_for_timeout(1500)
+    check("inclinação: pede o relevo da rota ao começar", (state.get("elev") or 0) >= 1 and page.evaluate("!!RC.grade.profile()"), state.get("elev"))
+    drive(page, Path(0, 0).straight(300, step=20), every=1, speed=12)
+    gb = page.evaluate("[document.getElementById('grade-badge').className, document.getElementById('grade-badge').textContent]")
+    check("inclinação da estrada ao lado da velocidade (sobe 6%)", "show" in gb[0] and gb[1] == "↗ 6%", gb)
+    z_fast = [page.evaluate("RC.speedZoom(130)") for _ in range(15)][-1]
+    z_slow = [page.evaluate("RC.speedZoom(20)") for _ in range(15)][-1]
+    z_43 = [page.evaluate("RC.speedZoom(43)") for _ in range(15)][-1]
+    z_mid = [page.evaluate("RC.speedZoom(60)") for _ in range(15)][-1]
+    check("zoom pela velocidade: devagar perto, depressa longe", z_slow == 17 and z_mid == 16 and z_fast == 14, (z_slow, z_mid, z_fast))
+    check("zoom pela velocidade: com folga (a 43 km/h não salta para longe)", z_43 == 17, z_43)
+    page.evaluate("RC.settings.autoSave = 'always'")
+    page.evaluate("RC.offline.auto()"); page.wait_for_timeout(2500)
+    check("guardar automático: guarda o mapa da rota sozinho", page.evaluate("RC.offline.lastCount") > 20, page.evaluate("RC.offline.lastCount"))
+    page.evaluate("RC.settings.autoSave = 'off'")
+    check("guardar automático: desligado não guarda", page.evaluate("RC.offline.auto()") is False)
+    page.evaluate("RC.settings.autoSave = 'wifi'; RC.nav.clear()")
+    check("sem rota a inclinação some", page.evaluate("!RC.grade.profile()"))
+
+    # ---------- favoritos com símbolos diferentes ----------
+    page.evaluate("RC.favorites.add('Casa', %s); RC.favorites.add('ESSL', %s); RC.favorites.add('Miradouro da Peninha', %s); RC.favorites.add('Sítio X', %s)" % (json.dumps(ll(100, 100)), json.dumps(ll(300, 100)), json.dumps(ll(500, 100)), json.dumps(ll(700, 100))))
+    pins = page.evaluate("[...document.querySelectorAll('.fav-pin')].map(e => e.textContent)")
+    check("favoritos: símbolos diferentes no mapa (casa, escola, monte, estrela)", all(x in pins for x in ["🏠", "🎓", "⛰️", "★"]), pins)
+    page.evaluate("RC.ui.open('fav-sheet')"); page.wait_for_timeout(300)
+    page.locator("#fav-list .fav-list-item", has_text="Sítio X").locator(".fav-sym").click(); page.wait_for_timeout(200)
+    page.locator("#fav-list .fav-sym-pick button", has_text="⛽").click(); page.wait_for_timeout(200)
+    check("favoritos: escolher outro símbolo (toque no símbolo)", "⛽" in page.evaluate("[...document.querySelectorAll('.fav-pin')].map(e => e.textContent)") and "⛽ Sítio X" in page.evaluate("document.getElementById('fav-chips').innerText"))
+    page.evaluate("RC.ui.closeAll()")
+
+    # ---------- ver no mapa e voltar ao menu ----------
+    page.evaluate("RC.db.set('trips', 'tz', {id: 'tz', start: Date.now() - 3600e3, end: Date.now(), pts: %s, km: 1, moving: 60, vmax: 50, leanL: 0, leanR: 0})" % json.dumps([ll(0, y) + [0] for y in range(0, 1000, 50)]))
+    page.evaluate("RC.ui.open('trips-sheet'); RC.trips.renderList && RC.trips.renderList()"); page.wait_for_timeout(600)
+    page.locator("#trips-list button[aria-label='Ver no mapa']").first.click(); page.wait_for_timeout(500)
+    lbl = page.evaluate("document.getElementById('search-label').textContent")
+    check("ver uma volta no mapa: lá em cima diz ‹ Voltar", lbl.startswith("‹ Voltar"), lbl)
+    page.go_back(); page.wait_for_timeout(400)
+    check("voltar do Android depois de ver no mapa: volta à lista das voltas", page.evaluate("document.getElementById('trips-sheet').classList.contains('open')"))
+    page.locator("#trips-list button[aria-label='Ver no mapa']").first.click(); page.wait_for_timeout(400)
+    page.click("#search-chip"); page.wait_for_timeout(400)
+    check("tocar em ‹ Voltar: volta à lista e o nome volta ao normal", page.evaluate("document.getElementById('trips-sheet').classList.contains('open')") and page.evaluate("document.getElementById('search-label').textContent") == "Para onde vamos?")
+    page.evaluate("RC.ui.closeAll()")
 
     # ---------- zoom e rotação com dois dedos (telemóvel) ----------
     cdp = ctx.new_cdp_session(page)

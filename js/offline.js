@@ -57,7 +57,7 @@
   }
 
   // descarrega 4 de cada vez (o service worker guarda cada resposta)
-  function run(urls, label) {
+  function run(urls, label, quiet) {
     var finished = 0, failed = 0, i = 0, total = urls.length;
     return new Promise(function (resolve) {
       if (!total) return resolve(0);
@@ -66,7 +66,7 @@
         var u = urls[i++];
         fetch(u, { mode: "cors", credentials: "omit" }).then(function (r) { if (!r.ok) failed++; }, function () { failed++; }).then(function () {
           finished++;
-          if (finished % 25 === 0) RC.toast("🗺️ " + label + "… " + Math.round(finished / total * 100) + "%", 4000);
+          if (!quiet && finished % 25 === 0) RC.toast("🗺️ " + label + "… " + Math.round(finished / total * 100) + "%", 4000);
           if (finished === total) resolve(failed); else setTimeout(next, 40);
         });
       }
@@ -74,9 +74,10 @@
     });
   }
 
-  function save() {
-    if (busy) { RC.toast("Já estou a guardar o mapa."); return; }
-    if (!navigator.onLine) { RC.toast("Precisas de rede para guardar o mapa."); return; }
+  function save(quiet) {
+    quiet = quiet === true;
+    if (busy) { if (!quiet) RC.toast("Já estou a guardar o mapa."); return; }
+    if (!navigator.onLine) { if (!quiet) RC.toast("Precisas de rede para guardar o mapa."); return; }
     var prog = RC.nav.progress(), zMax = Math.min(16, RC.tileMaxZoom()), tiles, pts, label;
     if (prog) {
       var k = 0; while (k < prog.cum.length - 1 && prog.cum[k] < prog.along) k++;
@@ -92,23 +93,35 @@
       pts = [[b.getSouth(), b.getWest()], [b.getNorth(), b.getEast()], [b.getCenter().lat, b.getCenter().lng]];
       label = "A guardar o mapa desta zona";
     }
-    if (tiles.length > MAX) { RC.toast("Zona demasiado grande — aproxima o mapa e tenta de novo."); return; }
+    if (tiles.length > MAX) { if (!quiet) RC.toast("Zona demasiado grande — aproxima o mapa e tenta de novo."); return; }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
     busy = true;
-    RC.toast("🗺️ " + label + " (" + tiles.length + " quadrados)…", 4000);
+    if (!quiet) RC.toast("🗺️ " + label + " (" + tiles.length + " quadrados)…", 4000);
+    RC.offline.lastCount = tiles.length;
     dataFiles(pts).then(function (files) {
       var urls = tiles.map(function (t) { return RC.tileUrl(t[0], t[1], t[2]); }).concat(files);
-      return run(urls, label);
+      return run(urls, label, quiet);
     }).then(function (failed) {
       busy = false;
+      if (quiet) { if (failed < tiles.length * 0.5) RC.toast("🗺️ Mapa da rota guardado (funciona sem rede).", 3000); return; }
       if (failed > tiles.length * 0.5)
         return RC.toast("🗺️ Este estilo de mapa não deixa guardar quadrados. Em Definições → Estilo do mapa escolhe \"Ruas\" ou \"Relevo\" e guarda outra vez.", 9000);
       RC.toast(failed ? "🗺️ Mapa guardado, mas " + failed + " partes falharam. Podes tentar outra vez." : "🗺️ Mapa guardado — já dá para usar sem rede.", 6000);
     }, function () { busy = false; });
   }
 
+  /* Guardar automático: ao começar uma rota, guarda sozinho (em fundo, sem avisos pelo meio) o mapa ao
+     longo dela, no estilo que estás a usar. Por omissão só no Wi-Fi (para não gastar os dados móveis);
+     nas Definições: "Sempre" ou "Não". */
+  function auto() {
+    var m = RC.settings.autoSave || "wifi", c = navigator.connection || {};
+    if (m === "off" || !RC.nav.progress()) return false;
+    if (m === "wifi" && (c.type === "cellular" || c.saveData)) return false;
+    save(true);
+    return true;
+  }
   RC.offline = {
-    save: save, tileXY: tileXY, routeTiles: routeTiles,
+    save: save, auto: auto, tileXY: tileXY, routeTiles: routeTiles,
     init: function () {
       function badge() { document.body.classList.toggle("offline", !navigator.onLine); }
       window.addEventListener("online", badge); window.addEventListener("offline", function () {

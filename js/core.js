@@ -131,6 +131,26 @@ window.RC = window.RC || {};
   /* ---------- Formatação ---------- */
   RC.fmtDist = function (m) { return m >= 1000 ? (m / 1000).toFixed(m >= 100000 ? 0 : 1).replace(".", ",") + " km" : Math.round(m) + " m"; };
   RC.fmtDur = function (s) { var h = Math.floor(s / 3600), mnt = Math.round((s % 3600) / 60); return h > 0 ? (h + "h " + mnt + "min") : (mnt + " min"); };
+  /* Nome curto de uma estrada para pôr por cima do mapa (ocupa pouco): "Estrada Nacional 247" → "N247",
+     "Estrada Municipal 554" → "M554", "Avenida da República" → "Av. República", sem o concelho/freguesia
+     que às vezes vem depois de uma vírgula ou hífen, e no máximo ~16 letras. */
+  RC.shortRoad = function (name) {
+    var n = String(name || "").split(/,| - | – /)[0].trim();
+    if (!n) return "";
+    var m = n.match(/^(Estrada\s+|Caminho\s+)?(Nacional|Municipal|Regional)\s+(?:n\.?º\s*)?(\d+[\w-]*)/i);
+    if (m) return (/^Caminho/i.test(m[1] || "") ? "C" : "") + { nacional: "N", municipal: "M", regional: "R" }[m[2].toLowerCase()] + m[3];
+    m = n.match(/^(EN|EM|ER)\s*(\d+[\w-]*)/i);
+    if (m) return m[1].toUpperCase().slice(1) + m[2];
+    var ab = [[/^Avenida\b/i, "Av."], [/^Rua\b/i, "R."], [/^Travessa\b/i, "Tv."], [/^Estrada\b/i, "Estr."], [/^Largo\b/i, "Lg."],
+      [/^Praça\b/i, "Pç."], [/^Calçada\b/i, "Cç."], [/^Caminho\b/i, "Cam."], [/^Alameda\b/i, "Al."], [/^Beco\b/i, "Bc."],
+      [/^Rotunda\b/i, "Rot."], [/^Azinhaga\b/i, "Az."], [/^Ponte\b/i, "Pte."], [/^Variante\b/i, "Var."], [/^Circular\b/i, "Circ."]];
+    for (var i = 0; i < ab.length; i++) if (ab[i][0].test(n)) { n = n.replace(ab[i][0], ab[i][1]); break; }
+    [[/\bProfessora?\b/gi, "Prof."], [/\bDoutora?\b/gi, "Dr."], [/\bEngenheir[oa]\b/gi, "Eng."], [/\bComandante\b/gi, "Cmdt."],
+     [/\bGeneral\b/gi, "Gen."], [/\bAlmirante\b/gi, "Alm."], [/\bInfante\b/gi, "Inf."], [/\bDom\b|\bDona\b/gi, "D."],
+     [/\bNossa Senhora\b/gi, "N.ª Sr.ª"], [/\bSant[oa]\b|\bSão\b/gi, "S."]].forEach(function (r) { n = n.replace(r[0], r[1]); });
+    n = n.replace(/\s+(?:d[aoe]s?|de)\s+/gi, " ").replace(/\s+/g, " ");
+    return n.length > 16 ? n.slice(0, 15).trim() + "…" : n;
+  };
   RC.escHtml = function (t) {
     return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
   };

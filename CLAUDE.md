@@ -19,21 +19,22 @@ Sem passo de compilação: ficheiros JS normais que se registam em `window.RC`. 
 | `js/radars.js` | radares de `data/radars.json` (lista oficial da ANSR + Câmara de Lisboa; reserva: Overpass); no mapa só os da rota, ou todos se `radarShow = "all"`; voz à distância `radarWarn` e a 100 m, só no teu sentido (`direction` do OSM ou, nos pares, o da direita); controlos de velocidade média (`s` no JSON) com média em tempo real |
 | `js/speedlimit.js` | limite da estrada (`data/speed/`, sentido pelo rumo), sinal ao lado da velocidade e km/h a vermelho; SEM voz (o David não quer) |
 | `js/poi.js` | pesquisa: base local `data/poi/` por zonas de 0,25°, categorias, sinónimos, Photon + Nominatim; Overpass só de reserva |
-| `js/favorites.js` | favoritos |
+| `js/favorites.js` | favoritos; cada um com símbolo (`f.icon`, escolhido tocando no símbolo da lista, ou adivinhado pelo nome: Casa 🏠, ESSL 🎓, café ☕…) no mapa e nos botões |
 | `js/lean.js` | inclinómetro: sen θ = v·ω/g (giroscópio projetado na gravidade aparente); reserva pelo rumo do GPS |
+| `js/grade.js` | inclinação da estrada (%): relevo do Open-Meteo `/v1/elevation` (Copernicus 90 m); com rota, perfil pedido ao começar (100 em 100 m, ≤ 1200 pontos, 100 por pedido); sem rota, 100 m atrás/à frente de 15 em 15 s; `#grade-badge` ao lado da velocidade só a partir de 3% (laranja ≥ 8%); sem voz |
 | `js/weather.js` | Open-Meteo ao longo da rota (hora prevista de passagem), ícones no mapa, painel e resumo falado com o dia no destino |
 | `js/gmaps.js` | importar do Google Maps (links e "Partilhar → Rota Curva" via `share_target` no manifest): direções → rota, sítios → favoritos |
 | `js/turns.js` | indicações de direção a partir dos passos da OSRM (viragens, rotundas, saídas); ignora as que caem em troços cortados; `roads()` = estrada de cada troço: placa `#road-sign` em cima ao centro (a navegar pelos passos da rota; sem rota pelo Nominatim reverse, de 10 em 10 s e 100 m) e etiquetas `RC.roadLabels` (A1, IC8…) por cima das linhas das opções e da rota ativa |
 | `js/fuel.js` | autonomia do depósito (`settings.tankKm`): km feitos guardados até "Atestei" (também conta buracos de GPS; com a app fechada pergunta), acerto manual em Definições, avisa aos 60/30/15 km com a bomba mais próxima |
 | `js/trips.js` | grava voltas sozinho (IndexedDB `RC.db`), lista, GPX (exportar volta/rota, importar trilho/pontos) |
 | `js/curvymap.js` | camada "Estradas com curvas" (`data/curvy/`), desligada por omissão, liga no menu Viagem |
-| `js/offline.js` | "Guardar mapa" da rota/zona (máx. 3000 quadrados) + dados; o `sw.js` guarda tudo o que se vê |
+| `js/offline.js` | "Guardar mapa" da rota/zona (máx. 3000 quadrados) + dados; o `sw.js` guarda tudo o que se vê; guardar automático (`RC.offline.auto`, 6 s depois de começar a rota, em silêncio): `settings.autoSave` "wifi" (omissão) / "always" / "off" |
 | `js/offmap.js` | mapa vetorial de TODO Portugal sem rede: `data/map.json` aponta para o ramo `mapa` (bocados de 40 MB em raw.githubusercontent.com); descarrega sozinho ao abrir (Wi-Fi; nos dados pergunta), guarda em IndexedDB e desenha com protomaps-leaflet quando não há rede, os mapas falham ou o estilo é "pt" |
 | `js/backup.js` | favoritos por link (`#fav=`), cópia de segurança em ficheiro |
 | `js/live.js` | posição ao vivo via ntfy.sh (`#ver=<canal>` abre o modo de ver) |
 | `js/crash.js` | deteção de queda: impacto > 4 g a > 25 km/h + parado 15 s → pergunta 60 s → alerta ntfy |
 | `js/ui.js` | painéis (`RC.ui.open/close`), pesquisa, definições, botão voltar do Android (entrada extra no histórico); `enableDrag`: painéis de baixo arrastam-se pela pega/título (fecha; a escolha de rotas minimiza), Definições deslizam para a direita |
-| `js/main.js` | arranque e GPS (`RC.onPosition`) |
+| `js/main.js` | arranque e GPS (`RC.onPosition`); zoom pela velocidade (`RC.speedZoom`, `settings.autoZoom`): a navegar 17/16/15/14 com limites 40/80/120 km/h (folga 6 km/h), sem rota um nível mais longe, +1 com viragem a < 250 m |
 | `sw.js` | app: rede primeiro; `data/`: cache primeiro. Ao acrescentar um ficheiro JS, pô-lo na lista `SHELL` e subir a versão do cache |
 
 ## Fontes oficiais (`tools/official.py`, usadas pelo gerador)
@@ -96,7 +97,10 @@ multiply no claro) e largura que acompanha o zoom: o David quer que pareça part
 
 ## Ecrã
 O David não quer o ecrã cheio: funções novas vão para o menu ☰ Viagem (`trip-sheet`) ou para as Definições,
-nunca botões novos a flutuar no mapa. Na lista de favoritos: tocar no nome = ir, ✎ = mudar o nome.
+nunca botões novos a flutuar no mapa. Na lista de favoritos: tocar no nome = ir, ✎ = mudar o nome, símbolo = escolher outro.
+"Ver no mapa" (voltas gravadas, percurso no resumo da chegada) usa `RC.ui.viewOnMap`: o destino lá em cima diz "‹ Voltar" e
+tocar nele (ou no voltar do Android) volta ao painel. Nomes de estradas sempre curtos (`RC.shortRoad`: N247, Av. República,
+sem concelho, ≤ 16 letras); a placa de cima com número da estrada mostra SÓ o número.
 Os favoritos são uma "pasta" no menu Viagem (`fav-sheet`, como as voltas gravadas). "Mapa sem rede" e "Abrir GPX" estão nas Definições. Na pesquisa, favoritos e categorias são duas linhas que deslizam para o lado (os resultados cabem por cima do teclado). Nas Definições não há textos de explicação (ocupam espaço).
 O telemóvel vai no guiador de uma CFMoto 450MT (ao lado do painel, um pouco longe): o mapa ocupa quase tudo. Deitado
 (`orientation: landscape` e altura ≤ 560 px): destino estreito à esquerda com a próxima indicação a cheio, inclinómetro e

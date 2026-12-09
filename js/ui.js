@@ -48,9 +48,32 @@
   function armBackGuard() {
     if (!history.state || history.state.rc !== 1) history.pushState({ rc: 1 }, "");
   }
+  /* ---------- Ver no mapa e voltar ----------
+     "Ver no mapa" (uma volta gravada, o percurso no fim da viagem…) fecha o painel para se ver o mapa; o
+     destino lá em cima passa a dizer "‹ Voltar …": tocar nele (ou no voltar do Android) volta ao painel. */
+  var viewRet = null;
+  function viewOnMap(panelId, title, onExit) {
+    var keepPrev = viewRet ? viewRet.prev : $("search-label").textContent;
+    closeAll();
+    viewRet = { panel: panelId, onExit: onExit, prev: keepPrev };
+    $("search-label").textContent = "‹ Voltar" + (title ? " · " + title : "");
+    $("search-chip").classList.add("view-back");
+    armBackGuard();
+  }
+  function exitView(reopen) {
+    if (!viewRet) return false;
+    var v = viewRet; viewRet = null;
+    $("search-chip").classList.remove("view-back");
+    $("search-label").textContent = v.prev;
+    if (v.onExit) v.onExit();
+    if (reopen && v.panel) openPanel(v.panel);
+    return true;
+  }
+
   function onBack() {
     var open = openPanels();
     if (open.length) { open.forEach(closePanel); armBackGuard(); return; }
+    if (exitView(true)) { armBackGuard(); return; }
     if (RC.nav.active()) {
       if (cancelArmed) { cancelArmed = false; RC.nav.clear(); RC.toast("Rota cancelada."); }
       else {
@@ -143,7 +166,7 @@
     Object.keys(PANELS).forEach(function (id) { if (PANELS[id]) $(PANELS[id]).addEventListener("click", function () { closePanel(id); }); });
 
     // pesquisa
-    $("search-chip").addEventListener("click", function () { openPanel("search-overlay"); $("search-input").focus(); RC.poi.preload(); });
+    $("search-chip").addEventListener("click", function () { if (exitView(true)) return; openPanel("search-overlay"); $("search-input").focus(); RC.poi.preload(); });
     $("chip-x").addEventListener("click", function (e) { e.stopPropagation(); RC.nav.clear(); });
     $("btn-close-search").addEventListener("click", function () { closePanel("search-overlay"); });
     $("search-input").addEventListener("input", function (e) {
@@ -257,6 +280,8 @@
       setHeadingUp(!S.headingUp); RC.saveSettings(); paintHeading();
       RC.toast(S.headingUp ? "Mapa sempre à frente" : "Norte para cima", 1800);
     });
+    seg("autozoom-seg", function (v) { return (v === "on") === (S.autoZoom !== false); }, function (v) { S.autoZoom = v === "on"; });
+    seg("autosave-seg", function (v) { return v === (S.autoSave || "wifi"); }, function (v) { S.autoSave = v; });
     seg("voice-seg", function (v) { return (v === "on") === S.voiceOn; }, function (v) { S.voiceOn = v === "on"; });
     seg("radar-seg", function (v) { return v === S.radarShow; }, function (v) { S.radarShow = v; RC.radars.render(); });
     seg("radar-warn-seg", function (v) { return +v === (S.radarWarn || 500); }, function (v) { S.radarWarn = +v; });
@@ -337,7 +362,7 @@
   }
 
   RC.ui = {
-    init: init, open: openPanel, close: closePanel, closeAll: closeAll,
+    init: init, open: openPanel, close: closePanel, closeAll: closeAll, viewOnMap: viewOnMap, exitView: exitView,
     chooseDest: chooseDest, pending: function () { return pending; }
   };
 })(window.RC);

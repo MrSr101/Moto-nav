@@ -177,6 +177,7 @@
   RC.recenter = function () {
     RC.follow.on = true;
     if (RC.trips) RC.trips.clearView();
+    if (RC.ui && RC.ui.exitView) RC.ui.exitView(false); // estavas a ver uma volta no mapa: acabou
     var h = RC.state.lastGoodHeading;
     RC.setMapBearing(S.headingUp && h !== null ? h : 0);
     if (marker) RC.followLatLng(marker.getLatLng(), Math.max(map.getZoom(), 16));

@@ -821,10 +821,10 @@
     var pickSegs = withRef.length ? withRef : segs.filter(function (x) { return x.name && x.to - x.from >= 300; });
     pickSegs.sort(function (a, b) { return (b.to - b.from) - (a.to - a.from); });
     return pickSegs.slice(0, maxN || 4).map(function (x) {
-      var at = pointAlong(c.coords, (x.from + x.to) / 2).p, txt = x.key || x.name;
+      var at = pointAlong(c.coords, (x.from + x.to) / 2).p, txt = x.key || RC.shortRoad(x.name);
       var cls = /^A\d/.test(txt) ? "a" : /^I[PC]\d/.test(txt) ? "ic" : /^E?N\d|^R\d/.test(txt) ? "n" : "m";
       return L.marker(at, { interactive: false, keyboard: false, icon: L.divIcon({ className: "", iconSize: null,
-        html: '<span class="road-label ' + cls + '"' + (color ? ' style="box-shadow:0 0 0 3px ' + color + '"' : "") + ">" + RC.escHtml(txt.length > 22 ? txt.slice(0, 21) + "…" : txt) + "</span>" }) });
+        html: '<span class="road-label ' + cls + '"' + (color ? ' style="box-shadow:0 0 0 3px ' + color + '"' : "") + ">" + RC.escHtml(txt) + "</span>" }) });
     });
   }
   RC.roadLabels = roadLabels;
@@ -854,7 +854,7 @@
       })(k);
     }
     list.forEach(function (c, idx) {
-      roadLabels(c, COLORS[idx], idx === 0 ? 4 : 3).forEach(function (m) { m.addTo(RC.map); previewLayers.push(m); });
+      roadLabels(c, COLORS[idx], idx === 0 ? 3 : 2).forEach(function (m) { m.addTo(RC.map); previewLayers.push(m); });
     });
     // telemóvel deitado: as opções ficam num painel à esquerda, as linhas à direita dele
     var sz = RC.map.getSize(), side = sz.x > sz.y && sz.y <= 560;

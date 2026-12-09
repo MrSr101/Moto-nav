@@ -6,6 +6,26 @@
   var layer = null;
 
   function save() { RC.save(KEY, favorites); renderAll(); }
+
+  /* Símbolo de cada favorito: escolhido por ti (toque no símbolo na lista) ou adivinhado pelo nome. */
+  var SYMBOLS = ["★", "🏠", "💼", "🎓", "❤️", "👥", "⛽", "🔧", "🏍️", "☕", "🍴", "🏖️", "⛰️", "🌲", "🏥", "🛒", "🏋️", "📍"];
+  var GUESS = [
+    [/\b(casa|home|lar)\b/, "🏠"], [/trabalh|emprego|escrit|empresa|office/, "💼"],
+    [/escola|facul|univers|essl|estesl|instituto|colegio|liceu|aulas?\b/, "🎓"],
+    [/\b(mae|pai|avo|avos|tia|tio|familia|namorad|sogr|irma)/, "❤️"], [/amig|malta|grupo/, "👥"],
+    [/bomba|combust|gasolin|galp|repsol|\bbp\b|cepsa|prio|shell/, "⛽"], [/oficina|mecanic|pneu|revis/, "🔧"],
+    [/\bmota|moto|cfmoto|stand|concession/, "🏍️"], [/cafe|pastelar|padaria/, "☕"], [/restaur|tasca|almoc|jantar|churrasq/, "🍴"],
+    [/praia|mar\b/, "🏖️"], [/serra|miradouro|monte|alto\b|pico/, "⛰️"], [/mata|floresta|parque|trilho|pinhal/, "🌲"],
+    [/hospital|clinic|centro de saude|farmac/, "🏥"], [/super|mercado|continente|pingo|lidl|intermarch|shopping/, "🛒"],
+    [/ginasio|gym|boxe|treino/, "🏋️"]
+  ];
+  function iconOf(f) {
+    if (f.icon) return f.icon;
+    var n = RC.norm(f.name || "");
+    for (var i = 0; i < GUESS.length; i++) if (GUESS[i][0].test(n)) return GUESS[i][1];
+    return "★";
+  }
+  RC.favIcon = iconOf;
   function findFor(dest) {
     if (!dest) return null;
     return favorites.find(function (f) { return Math.abs(f.lat - dest.latlng[0]) < 0.0005 && Math.abs(f.lon - dest.latlng[1]) < 0.0005; });
@@ -18,7 +38,7 @@
     el.style.display = favorites.length ? "flex" : "none";
     favorites.forEach(function (f) {
       var b = document.createElement("button");
-      b.textContent = "★ " + f.name;
+      b.textContent = iconOf(f) + " " + f.name;
       b.addEventListener("click", function () { go(f); });
       el.appendChild(b);
     });
@@ -26,7 +46,8 @@
   function renderMarkers() {
     layer.clearLayers();
     favorites.forEach(function (f) {
-      L.marker([f.lat, f.lon], { icon: L.divIcon({ className: "", html: '<div class="fav-pin">★</div>', iconSize: [30, 30], iconAnchor: [15, 28] }) })
+      var ic = iconOf(f);
+      L.marker([f.lat, f.lon], { icon: L.divIcon({ className: "", html: '<div class="fav-pin' + (ic === "★" ? " star" : "") + '"><span>' + RC.escHtml(ic) + "</span></div>", iconSize: [34, 34], iconAnchor: [17, 17] }) })
         .bindTooltip(f.name, { direction: "top", offset: [0, -26] })
         .on("click", function () { go(f); })
         .addTo(layer);
@@ -40,7 +61,23 @@
     favorites.forEach(function (f) {
       var row = document.createElement("div");
       row.className = "fav-list-item";
-      row.innerHTML = '<span class="nm">★ ' + RC.escHtml(f.name) + "</span>";
+      row.innerHTML = '<button class="fav-sym" aria-label="Mudar o símbolo">' + RC.escHtml(iconOf(f)) + '</button><span class="nm">' + RC.escHtml(f.name) + "</span>";
+      // tocar no símbolo: escolher outro
+      row.querySelector(".fav-sym").addEventListener("click", function () {
+        var open = row.nextSibling && row.nextSibling.classList && row.nextSibling.classList.contains("fav-sym-pick");
+        el.querySelectorAll(".fav-sym-pick").forEach(function (x) { x.remove(); });
+        if (open) return;
+        var pick = document.createElement("div");
+        pick.className = "fav-sym-pick";
+        SYMBOLS.forEach(function (sy) {
+          var b = document.createElement("button");
+          b.textContent = sy;
+          if (sy === iconOf(f)) b.className = "on";
+          b.addEventListener("click", function () { f.icon = sy; save(); RC.toast("Símbolo alterado."); });
+          pick.appendChild(b);
+        });
+        row.parentNode.insertBefore(pick, row.nextSibling);
+      });
       // tocar no nome: ir para lá. Mudar o nome: no lápis
       function rename() {
         var n = window.prompt("Novo nome para este favorito:", f.name);
