@@ -429,10 +429,10 @@
 
   /* ✕ a meio da rota: perto do fim (< 400 m do destino ou do fim da rota) conta como chegada — mostra o
      resumo como se tivesses chegado. Longe, cancela. */
-  function stop() {
+  function stop(all) {
     if (!R) return;
-    // num desvio (castelo, café…), o ✕ cancela só o desvio: volta à rota que estavas a fazer
-    if (R.target.resume) { RC.toast("Desvio cancelado — de volta à rota.", 3000); resume(); return; }
+    // num desvio (castelo, café…), o ✕ cancela só o desvio: volta à rota que estavas a fazer ("Terminar" acaba tudo)
+    if (R.target.resume && all !== true) { RC.toast("Desvio cancelado — de volta à rota.", 3000); resume(); return; }
     if (!R.arrived && RC.state.lastLatLng) {
       var ll = RC.state.lastLatLng, end = R.coords[R.coords.length - 1], dest = R.target.dest;
       var remain = R.meta.total - (R.lastAlong || 0);
@@ -472,7 +472,7 @@
       if (!R.detourHere && (dSpot < 60 || (dSpot < 150 && (st.lastSpeedKmh || 0) < 5))) {
         R.detourHere = true;
         RC.speak("Chegaste a " + R.target.label + ".");
-        RC.ask("📍 " + R.target.label, [["Continuar a rota", resume], ["Terminar", function () { stop(); }]], 600000);
+        RC.ask("📍 " + R.target.label, [["Continuar a rota", resume], ["Terminar", function () { stop(true); }]], 600000);
       } else if (R.detourHere && dSpot > 200) resume();
       if (R.detourHere) return;
     }

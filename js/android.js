@@ -62,7 +62,16 @@
       else RC.toast("Não consegui atualizar. Tenta mais tarde.", 4000);
     },
     init: function () {
-      setInterval(tick, 10000);
+      setInterval(tick, 5000);
+      // Definições: estado do atalho por cima das outras apps (só aparece durante uma viagem)
+      var g = RC.$("overlay-group"), b = RC.$("btn-overlay");
+      function paint() { var ok = !A.canOverlay || A.canOverlay(); b.textContent = ok ? "✓ Atalho por cima das outras apps" : "Autorizar atalho por cima das outras apps"; b.disabled = ok; }
+      if (g && A.canOverlay) {
+        g.style.display = ""; paint();
+        b.addEventListener("click", function () { A.askOverlay(); });
+        document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") paint(); });
+        setInterval(paint, 5000);
+      }
       // versão nova da app (a casca Android; o resto atualiza-se sozinho)
       setTimeout(function () {
         RC.fetchJson("android/versao.json?" + Date.now(), null, 10000).then(function (v) {
