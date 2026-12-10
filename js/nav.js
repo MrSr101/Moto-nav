@@ -105,6 +105,7 @@
     if (RC.grade && !silent) RC.grade.setRoute(c.coords);
     if (RC.plancheck && !silent) RC.plancheck.begin(c);
     if (RC.manut && !silent) RC.manut.begin(c, target);
+    if (RC.sights && !silent) RC.sights.begin(c);
     else if (RC.grade) setTimeout(function () { if (R && R.c === c) RC.grade.setRoute(c.coords); }, 3000);
     if (RC.state.lastLatLng) hud(project(RC.state.lastLatLng).along);
     // guarda o mapa ao longo da rota, para a navegação continuar se a rede falhar (Definições → Guardar a rota)
@@ -205,22 +206,31 @@
   /* ---------- Posição na rota ----------
      Projeta no troço mais próximo; procura primeiro perto de onde estavas (num percurso circular a
      rota passa duas vezes perto do mesmo sítio). */
+  /* Onde estás na rota. Procura perto de onde estavas (300 m para trás, 2 km para a frente) e, entre troços à
+     mesma distância, fica o mais perto de onde ias. Só a mais de 80 m da rota procura nela toda.
+     Numa volta o início e o fim são o mesmo sítio: sem isto, ao arrancar podia "saltar" para o fim
+     (faltavam 0 m, chegada = agora e a rota toda pintada como já feita). */
   function project(latlng) {
-    var coords = R.coords, cum = R.meta.cum, n = coords.length, cosLat = Math.cos(RC.toRad(latlng[0]));
+    var coords = R.coords, cum = R.meta.cum, n = coords.length, cosLat = Math.cos(RC.toRad(latlng[0])), a0 = R.lastAlong || 0;
     function search(from, to) {
-      var best = { d: Infinity, idx: 0, along: 0 };
+      var best = { d: Infinity, idx: 0, along: 0, s: Infinity };
       for (var i = Math.max(0, from); i < Math.min(n - 1, to); i++) {
         var a = coords[i], b = coords[i + 1];
         var ax = (a[1] - latlng[1]) * cosLat, ay = a[0] - latlng[0], bx = (b[1] - latlng[1]) * cosLat, by = b[0] - latlng[0];
         var dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
         var t = len2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
         var px = ax + dx * t, py = ay + dy * t, d = Math.sqrt(px * px + py * py) * 111320;
-        if (d < best.d) best = { d: d, idx: i, along: cum[i] + (cum[i + 1] - cum[i]) * t };
+        // 1 m de distância vale 20 m ao longo da rota: com dois troços à mesma distância fica o de onde vinhas
+        var along = cum[i] + (cum[i + 1] - cum[i]) * t, s = d + 0.05 * Math.abs(along - a0);
+        if (s < best.s) best = { d: d, idx: i, along: along, s: s };
       }
       return best;
     }
-    var res = search(R.lastIdx - 30, R.lastIdx + 500);
-    if (res.d > 80) { var g = search(0, n - 1); if (g.d < res.d) res = g; }
+    var i0 = Math.min(R.lastIdx, n - 1), i1 = i0;
+    while (i0 > 0 && cum[i0] > a0 - 300) i0--;
+    while (i1 < n - 1 && cum[i1] < a0 + 2000) i1++;
+    var res = search(i0, i1 + 1);
+    if (res.d > 80) { var g = search(0, n - 1); if (g.d < res.d - 30) res = g; }
     R.lastIdx = res.idx;
     return res;
   }
@@ -421,6 +431,8 @@
      resumo como se tivesses chegado. Longe, cancela. */
   function stop() {
     if (!R) return;
+    // num desvio (castelo, café…), o ✕ cancela só o desvio: volta à rota que estavas a fazer
+    if (R.target.resume) { RC.toast("Desvio cancelado — de volta à rota.", 3000); resume(); return; }
     if (!R.arrived && RC.state.lastLatLng) {
       var ll = RC.state.lastLatLng, end = R.coords[R.coords.length - 1], dest = R.target.dest;
       var remain = R.meta.total - (R.lastAlong || 0);
@@ -553,6 +565,7 @@
     redraw: function () { if (R) { draw(true); if (passedLayer) passedLayer.setLatLngs(R.coords.slice(0, R.passedIdx + 1)); } },
     start: start, clear: clear, stop: stop, onPosition: onPosition, idleRoad: idleRoad, fitPod: fitPod, shortDur: shortDur, detour: detour, resume: resume,
     active: function () { return !!R; },
+    onDetour: function () { return !!(R && R.target.resume); },
     coords: function () { return R ? R.coords : null; },
     // metros até à próxima viragem (zoom pela velocidade)
     nextTurn: function () { var t = RC.nav.nextTurnInfo(); return t ? t.d : null; },

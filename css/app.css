@@ -462,3 +462,7 @@ body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.8
 .bike-f { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .bike-f input { height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: 600 18px inherit; font-family: inherit; }
 .check-row { font-size: 16px; }
+/* painéis fechados: escondidos e sem sombra (a sombra de ~20 painéis fechados, todos encostados ao fundo do
+   ecrã, escurecia a parte de baixo do mapa) */
+.sheet:not(.open), .drawer:not(.open) { box-shadow: none; visibility: hidden; transition: transform .28s cubic-bezier(.2,.8,.2,1), visibility 0s linear .28s; }
+.sheet.open, .drawer.open { visibility: visible; transition: transform .28s cubic-bezier(.2,.8,.2,1), visibility 0s; }

@@ -7,7 +7,33 @@
    (cafés e restaurantes até 3 km, locais bonitos até 10 km). O painel também abre no menu ☰ Viagem. */
 "use strict";
 (function (RC) {
-  var S = RC.settings, seen = {}, lastPop = 0, lastCheck = 0, movingSince = 0, stoppedSince = 0, ride = false;
+  var S = RC.settings, seen = {}, lastPop = 0, lastCheck = 0, movingSince = 0, stoppedSince = 0, ride = false, planned = [];
+  function key(s) { return s.type + s.lat + s.lon; }
+
+  /* Ao começar uma rota: os locais bonitos que ficam PERTO (não mesmo na rota) são perguntados uma vez:
+     "Passar lá?". Sim → a ~900 m de cada um a app faz o desvio sozinha e depois volta à rota. Não → não
+     volta a perguntar por eles nesta viagem. Os que a rota já atravessa não precisam de desvio. */
+  function begin(c) {
+    planned = [];
+    if (S.sights === false) return;
+    var list = (c.sights || []).filter(function (s) { return s.named && s.score >= 2 && s.off > 60; })
+      .sort(function (a, b) { return b.score - a.score || a.along - b.along; }).slice(0, 2);
+    if (!list.length) return;
+    var names = list.map(function (s) { return s.name; }).join(" e ");
+    setTimeout(function () {
+      if (!RC.nav.active()) return;
+      RC.ask("📍 " + names + (list.length > 1 ? " ficam" : " fica") + " perto. Passar lá?", [
+        ["Sim", function () { planned = list.slice(); RC.toast("📍 Vamos passar lá. Depois a rota continua.", 3000); }],
+        ["Não", function () { list.forEach(function (s) { seen[key(s)] = true; }); }]], 30000);
+    }, 8000);
+  }
+  function goPlanned(latlng) {
+    if (!planned.length || !RC.nav.active() || RC.nav.onDetour()) return;
+    var s = planned.filter(function (x) { return RC.fastDist(latlng, [x.lat, x.lon]) < 900; })[0];
+    if (!s) return;
+    planned.splice(planned.indexOf(s), 1); seen[key(s)] = true;
+    RC.nav.detour([s.lat, s.lon], s.name);
+  }
   var FOOD = { "amenity=cafe": "☕", "shop=bakery": "🥐", "shop=pastry": "🥐", "amenity=restaurant": "🍽️", "amenity=fast_food": "🍔" };
 
   function side(rel) { return Math.abs(rel) < 20 ? "em frente" : rel > 0 ? "à direita" : "à esquerda"; }
@@ -19,13 +45,13 @@
         if (Math.abs(r.lat - latlng[0]) > box || Math.abs(r.lon - latlng[1]) > box * 1.3) return;
         var s = RC.plancheck.sightOf(r);
         if (!s || s.score < 2) return;
-        var key = s.type + s.lat + s.lon;
-        if (seen[key]) return;
+        var k = key(s);
+        if (seen[k]) return;
         var d = RC.fastDist(latlng, [s.lat, s.lon]);
         if (d > 1200 || d < 150) return; // ~1 km antes: dá tempo de pensar se vais
         var rel = RC.angleDiff(heading, RC.bearingOf(latlng, [s.lat, s.lon]));
         if (Math.abs(rel) > 50) return; // fica para trás ou muito para o lado
-        s.key = key; s.d = d; s.rel = rel;
+        s.key = k; s.d = d; s.rel = rel;
         if (!best || s.score > best.score || (s.score === best.score && d < best.d)) best = s;
       });
       if (!best || Date.now() - lastPop < 60000) return;
@@ -37,6 +63,7 @@
 
   function onPosition(latlng, kmh, heading) {
     var now = Date.now();
+    goPlanned(latlng);
     if (kmh >= 8) {
       stoppedSince = 0;
       if (!movingSince) movingSince = now;
@@ -95,8 +122,9 @@
   }
 
   RC.sights = {
-    onPosition: onPosition, openNearby: openNearby,
+    onPosition: onPosition, openNearby: openNearby, begin: begin,
     init: function () { RC.$("btn-near").addEventListener("click", function () { openNearby(); }); },
-    _reset: function () { seen = {}; lastPop = 0; lastCheck = 0; movingSince = 0; stoppedSince = 0; ride = false; }
+    _reset: function () { seen = {}; lastPop = 0; lastCheck = 0; movingSince = 0; stoppedSince = 0; ride = false; planned = []; },
+    _planned: function () { return planned; }
   };
 })(window.RC);

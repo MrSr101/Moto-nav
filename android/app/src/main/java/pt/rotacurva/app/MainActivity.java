@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
     static final int REQ_PERM = 1, REQ_FILE = 2;
 
     WebView web;
+    static boolean visible = false;
     TextToSpeech tts;
     boolean ttsReady = false, riding = false;
     LocationManager lm;
@@ -155,9 +156,10 @@ public class MainActivity extends Activity {
         web.evaluateJavascript(js, null);
     }
 
-    @Override protected void onStart() { super.onStart(); startGps(); }
+    @Override protected void onStart() { super.onStart(); visible = true; RideService.setAppVisible(true); startGps(); }
     @Override protected void onStop() {
         super.onStop();
+        visible = false; RideService.setAppVisible(false); // a viagem continua: aparece o atalho por cima
         if (!riding) lm.removeUpdates(gps); // parado e fora da app: não gasta bateria
     }
     @Override protected void onDestroy() {
@@ -190,10 +192,15 @@ public class MainActivity extends Activity {
             tts.speak(text, urgent ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, "rc" + System.nanoTime());
         }
         @JavascriptInterface public void stopSpeech() { if (ttsReady) tts.stop(); }
+        @JavascriptInterface public boolean canOverlay() { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this); }
+        @JavascriptInterface public void askOverlay() {
+            ui.post(() -> { try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { /* nada */ } });
+        }
         @JavascriptInterface public void ride(String title, String text) {
             ui.post(() -> {
                 Intent i = new Intent(MainActivity.this, RideService.class).putExtra("title", title).putExtra("text", text);
                 if (!riding) { riding = true; askBattery(); }
+                RideService.appVisible = visible;
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
             });
         }

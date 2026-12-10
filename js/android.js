@@ -1,7 +1,7 @@
 /* android.js — quando a página corre dentro da app Android (android/, ponte window.RCAndroid):
    voz do Android, notificação FIXA da viagem (RideService), guardar ficheiros em Transferências, partilhar e
    aviso de versão nova da app. O GPS vem do Android (MainActivity chama RC.onPosition); main.js não liga o do
-   navegador. No Chrome normal não faz nada. */
+   navegador. Também pede (uma vez) o atalho por cima das outras apps (RideService). No Chrome normal não faz nada. */
 "use strict";
 (function (RC) {
   var A = window.RCAndroid;
@@ -34,6 +34,11 @@
     if (!nb || !nb.riding) return;
     if (nb.riding()) {
       idleSince = 0; on = true;
+      // uma vez: autorizar o atalho por cima das outras apps (como o Waze; aparece numa chamada, por exemplo)
+      if (!S.overlayAsked && A.canOverlay && !A.canOverlay()) {
+        S.overlayAsked = true; RC.saveSettings();
+        RC.ask("🏍️ Mostrar um atalho da Rota Curva por cima das outras apps (numa chamada, por exemplo)?", [["Sim", function () { A.askOverlay(); }], ["Não"]], 30000);
+      }
       try { A.ride(RC.nav.active() ? "🏍️ Rota Curva — a navegar" : "🏍️ Rota Curva", nb.text()); } catch (e) {}
     } else if (on) {
       if (!idleSince) idleSince = Date.now();

@@ -64,7 +64,7 @@
       var s = sightOf(r);
       if (!s) return;
       var h = grid.near([s.lat, s.lon], s.score >= 4 ? 400 : 250);
-      if (h) { s.along = h.i * 50; list.push(s); }
+      if (h) { s.along = h.i * 50; s.off = h.d; list.push(s); }
     });
     list.sort(function (a, b) { return a.along - b.along; });
     c.sights = list;

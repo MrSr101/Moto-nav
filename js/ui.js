@@ -84,7 +84,8 @@
     if (open.length) { open.forEach(closePanel); armBackGuard(); return; }
     if (exitView(true)) { armBackGuard(); return; }
     if (RC.nav.active()) {
-      if (cancelArmed) { cancelArmed = false; RC.nav.clear(); RC.toast("Rota cancelada."); }
+      if (RC.nav.onDetour()) { RC.nav.stop(); } // num desvio, voltar = desistir do desvio e continuar a rota
+      else if (cancelArmed) { cancelArmed = false; RC.nav.clear(); RC.toast("Rota cancelada."); }
       else {
         cancelArmed = true; RC.toast("Carrega outra vez em voltar para cancelar a rota.", 3000);
         setTimeout(function () { cancelArmed = false; }, 3000);
@@ -249,7 +250,7 @@
       document.querySelectorAll("#loop-time-row button").forEach(function (b) { b.classList.remove("active"); });
     }
     // volta pelo tempo que tens: os km saem da velocidade média de cada tipo de volta (routing.js afina)
-    var LOOP_KMH = { fast: 50, curvy: 42, dirt: 26 };
+    var LOOP_KMH = { fast: 45, curvy: 36, dirt: 12 };
     document.querySelectorAll("#loop-dist-row button").forEach(function (b) { b.addEventListener("click", function () { setLoopKm(+b.dataset.km); }); });
     document.querySelectorAll("#loop-time-row button").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -331,6 +332,7 @@
     // instalar como app (Android: fica uma app a sério no telemóvel, que se atualiza sozinha)
     // app Android a sério (android/): descarrega o APK; dentro dela este grupo desaparece
     if (RC.native) $("install-group").style.display = "none";
+    if (RC.native) $("voice-select").style.display = "none"; // na app Android a voz é a do telemóvel (não há lista)
     $("btn-apk").addEventListener("click", function () { window.open(RC.APK_URL, "_blank"); });
     var installEvt = null;
     window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); installEvt = e; $("btn-install").style.display = ""; });

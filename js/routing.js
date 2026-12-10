@@ -768,17 +768,28 @@
       else showChoices(list, target);
     }).catch(function () { failed("Erro ao calcular a rota. Verifica a ligação à internet."); });
   };
-  /* wantSecs: volta pelo tempo que tens ("tenho 2 h"). Os km saem da velocidade média do tipo de volta; se as
-     voltas ficarem fora de −20%/+15% do tempo, pede outra vez com os km corrigidos. Ficam primeiro as que
-     cabem no tempo, e cada uma diz a que horas estás de volta. */
+  /* wantSecs: volta pelo tempo que tens ("tenho 1 h"). O tempo é o limite: as voltas têm de caber nele
+     (até +5%) e não ficar muito curtas (≥ 70%). Os km de partida saem da velocidade média do tipo de volta;
+     se nenhuma couber, pede outra vez com os km corrigidos pelo tempo que deram (até 2 vezes). Se mesmo
+     assim nenhuma couber, fica a mais curta, avisada. Cada opção diz a que horas estás de volta. */
   function loopForTime(origin, km, style, wantSecs) {
-    function fit(list) { return list.filter(function (c) { return c.duration <= wantSecs * 1.15 && c.duration >= wantSecs * 0.8; }); }
-    return planLoop(origin, km, style).then(function (list) {
-      if (!list.length || fit(list).length) return list;
-      var avg = list.reduce(function (s, c) { return s + c.duration; }, 0) / list.length;
-      return planLoop(origin, km * wantSecs / Math.max(60, avg), style).then(function (l2) { return fit(l2).length || !fit(list).length ? l2.concat(list) : list; });
-    }).then(function (list) {
-      var ok = fit(list), out = (ok.length ? ok : list).sort(function (a, b) { return Math.abs(a.duration - wantSecs) - Math.abs(b.duration - wantSecs); }).slice(0, 3);
+    var all = [];
+    function fit(c) { return c.duration <= wantSecs * 1.05 && c.duration >= wantSecs * 0.7; }
+    function round(k, tries) {
+      return planLoop(origin, k, style).then(function (list) {
+        all = all.concat(list);
+        if (all.filter(fit).length >= 2 || !tries || !list.length) return;
+        var durs = list.map(function (c) { return c.duration; }).sort(function (x, y) { return x - y; }), med = durs[Math.floor(durs.length / 2)];
+        return round(k * Math.max(0.3, Math.min(3, wantSecs * 0.92 / Math.max(60, med))), tries - 1);
+      });
+    }
+    return round(km, 2).then(function () {
+      var ok = all.filter(fit).sort(function (a, b) { return Math.abs(a.duration - wantSecs * 0.92) - Math.abs(b.duration - wantSecs * 0.92); });
+      if (!ok.length) {
+        ok = all.filter(function (c) { return c.duration <= wantSecs * 1.05; }).sort(function (a, b) { return b.duration - a.duration; });
+        if (!ok.length && all.length) { ok = [all.sort(function (a, b) { return a.duration - b.duration; })[0]]; ok[0].title = "Não deu para caber no tempo · " + ok[0].title; }
+      }
+      var out = distinct(ok, 3);
       out.forEach(function (c) { c.subtitle = "De volta às " + RC.sun.hhmm(Date.now() + c.duration * 1000) + " · " + c.subtitle; });
       return out;
     });
