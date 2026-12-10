@@ -3,7 +3,7 @@
 // - as bibliotecas (Leaflet, letra) ficam guardadas para sempre (têm versão fixa);
 // - os quadrados do mapa que vês (ou que guardas no menu Viagem) ficam guardados e servem sem rede;
 // - a base de dados (data/) vem do cache primeiro e atualiza em fundo.
-const CACHE = "motonav-shell-v34";
+const CACHE = "motonav-shell-v35";
 const DATA = "motonav-data-v1";
 const LIBS = "motonav-libs-v1";
 const TILES = "motonav-tiles-v1";
@@ -25,7 +25,8 @@ const LIB_URLS = [
   "https://unpkg.com/protomaps-leaflet@5.1.0/dist/protomaps-leaflet.js"
 ];
 const LIB_HOSTS = ["cdnjs.cloudflare.com", "unpkg.com", "fonts.googleapis.com", "fonts.gstatic.com"];
-const TILE_HOSTS = ["tile.openstreetmap.fr", "server.arcgisonline.com"];
+const TILE_HOSTS = ["a.tile.openstreetmap.fr", "b.tile.openstreetmap.fr", "c.tile.openstreetmap.fr", "tile.openstreetmap.fr", "server.arcgisonline.com",
+  "a.basemaps.cartocdn.com", "b.basemaps.cartocdn.com", "c.basemaps.cartocdn.com", "d.basemaps.cartocdn.com"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(Promise.all([

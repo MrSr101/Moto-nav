@@ -90,7 +90,9 @@
 
   try {
     RC.initVoice();
-    RC.setMapStyle(RC.settings.mapStyle in { osmfr: 1, esri: 1, topo: 1, sat: 1 } ? RC.settings.mapStyle : "osmfr");
+    // o mapa de origem passou a ser o CARTO (mais rápido); quem tinha o de origem antigo muda uma vez
+    if (RC.settings.mapStyle === "osmfr" && !RC.settings.mapStyleV2) { RC.settings.mapStyle = "carto"; RC.settings.mapStyleV2 = 1; RC.saveSettings(); }
+    RC.setMapStyle(RC.settings.mapStyle in { carto: 1, osmfr: 1, esri: 1, topo: 1, sat: 1 } ? RC.settings.mapStyle : "carto");
     RC.ui.init();
     RC.favorites.init();
     RC.radars.init();

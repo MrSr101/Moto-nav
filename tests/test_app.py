@@ -259,7 +259,9 @@ def handle(rt):
         i = int(url.rsplit(".", 1)[1])
         state["mapchunks"] = state.get("mapchunks", 0) + 1
         return rt.fulfill(status=200, content_type="application/octet-stream", body=MAP_BYTES[i * MAP_CHUNK:(i + 1) * MAP_CHUNK])
-    if "arcgisonline" in url or "openstreetmap.fr" in url: return rt.fulfill(status=200, content_type="image/png", body=TILE_PNG)
+    if "arcgisonline" in url or "openstreetmap.fr" in url or "basemaps.cartocdn.com" in url:
+        state.setdefault("tiles", []).append(url)
+        return rt.fulfill(status=200, content_type="image/png", body=TILE_PNG)
     if "app.test/" in url:
         name = url.split("app.test/")[1].split("?")[0] or "index.html"
         if name == "data/index.json": return js(INDEX)
@@ -1484,6 +1486,27 @@ with sync_playwright() as pw:
     t = page.evaluate("document.getElementById('ask-bar').innerText")
     check("grupo: rota recebida só muda se tocares em Seguir", "João enviou a rota para Sintra" in t and "Seguir" in t and not page.evaluate("RC.nav.active()"), t)
     page.evaluate("RC.settings.groupTopic = null; RC.saveSettings()")
+
+    # ---------- mapa de fundo, modo noite pelo sol, lista antes de sair, diário editável ----------
+    tl = [u for u in state.get("tiles", []) if "cartocdn" in u]
+    check("mapa de origem: CARTO em quadrados grandes e nítidos (@2x, 512 px)", tl and all("@2x" in u for u in tl) and page.evaluate("[...document.querySelectorAll('.leaflet-tile')].some(i => i.style.width === '512px')"), tl[:2])
+    r = page.evaluate("""() => { const d = new Date(); RC.settings.theme = 'auto'; RC.applyTheme();
+      const t = RC.sun.times(RC.state.lastLatLng || RC.refPoint(), Date.now()), day = Date.now() >= t.rise && Date.now() < t.set;
+      return [document.documentElement.getAttribute('data-theme'), day ? 'light' : 'dark']; }""")
+    check("tema Auto: claro de dia, escuro depois do pôr do sol", r[0] == r[1], r)
+    page.evaluate("RC.settings.checklist = true; RC.manut.begin({ distance: 120000, unpavedM: 3000 }, { dirtWanted: false })"); page.wait_for_timeout(400)
+    t = page.evaluate("document.getElementById('check-body').innerText")
+    check("lista antes de sair (ligada nas Definições): volta longa com terra inclui o kit de furos", visible_open(page, "#check-sheet") and "Kit de furos" in t, t)
+    page.click("#btn-check-ok"); page.wait_for_timeout(200)
+    page.evaluate("RC.settings.checklist = false; RC.manut.begin({ distance: 120000, unpavedM: 3000 }, {})"); page.wait_for_timeout(300)
+    check("lista antes de sair desligada: não aparece", not visible_open(page, "#check-sheet"))
+    page.evaluate("RC.ui.closeAll(); RC.manut.open()"); page.wait_for_timeout(300)
+    page.evaluate("document.querySelector('[data-edit=oil]').click()"); page.wait_for_timeout(200)
+    page.fill("#bf-last", "12000"); page.fill("#bf-every", "6000")
+    page.evaluate("document.querySelector('[data-save=oil]').click()"); page.wait_for_timeout(200)
+    t = page.evaluate("document.getElementById('bike-body').innerText.replace(/[\\u00a0\\u202f]/g, ' ')")
+    check("diário: corrigir os km do último óleo e o intervalo (12 000 + 6 000 → faltam 3050 km aos 14 950)", "faltam 3050 km" in t, t[:300])
+    page.evaluate("RC.ui.closeAll()")
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

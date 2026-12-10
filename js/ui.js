@@ -23,7 +23,8 @@
     "stats-sheet": "stats-sheet-scrim",
     "photo-sheet": "photo-sheet-scrim",
     "bike-sheet": "bike-sheet-scrim",
-    "group-sheet": "group-sheet-scrim"
+    "group-sheet": "group-sheet-scrim",
+    "check-sheet": "check-sheet-scrim"
   };
   function isOpen(id) { return $(id).classList.contains("open"); }
   function openPanel(id) {
@@ -186,11 +187,18 @@
     paint();
     return paint;
   }
+  /* Tema "Auto": escuro do pôr ao nascer do sol, calculado para onde estás (RC.sun); revisto a cada minuto. */
+  function autoMode() {
+    var p = RC.state.lastLatLng || RC.refPoint(), now = Date.now(), t = RC.sun.times(p, now);
+    return now >= t.rise && now < t.set ? "light" : "dark";
+  }
   function applyTheme() {
-    var mode = S.theme === "auto" ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : S.theme;
+    var mode = S.theme === "auto" ? autoMode() : S.theme;
+    if (document.documentElement.getAttribute("data-theme") === mode) return;
     document.documentElement.setAttribute("data-theme", mode);
     if (RC.nav && RC.nav.redraw) RC.nav.redraw(); // as cores da rota dependem do tema
   }
+  RC.applyTheme = applyTheme;
   function highlightSwatch() {
     document.querySelectorAll("#pin-colors .swatch").forEach(function (s) { s.classList.toggle("active", !!s.dataset.c && s.dataset.c.toLowerCase() === S.pinColor.toLowerCase()); });
   }
@@ -316,8 +324,19 @@
       var order = ["dark", "light", "auto"];
       S.theme = order[(order.indexOf(S.theme) + 1) % 3]; RC.saveSettings(); applyTheme(); paintTheme();
     });
-    window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", function () { if (S.theme === "auto") applyTheme(); });
+    // quem estava no escuro de origem passa uma vez para "Auto" (claro de dia, escuro de noite); dá para voltar
+    if (!S.themeSun) { if (S.theme === "dark") S.theme = "auto"; S.themeSun = 1; RC.saveSettings(); paintTheme(); }
+    setInterval(function () { if (S.theme === "auto") applyTheme(); }, 60000);
     applyTheme();
+    // instalar como app (Android: fica uma app a sério no telemóvel, que se atualiza sozinha)
+    var installEvt = null;
+    window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); installEvt = e; $("install-group").style.display = ""; });
+    window.addEventListener("appinstalled", function () { $("install-group").style.display = "none"; RC.toast("📲 Rota Curva instalada. Abre-a pelo ícone.", 5000); });
+    $("btn-install").addEventListener("click", function () {
+      if (!installEvt) return;
+      installEvt.prompt();
+      installEvt.userChoice.then(function () { installEvt = null; $("install-group").style.display = "none"; });
+    });
     seg("mapstyle-seg", function (v) { return v === S.mapStyle; }, function (v) { S.mapStyle = v; RC.setMapStyle(v); });
     function setHeadingUp(on) {
       S.headingUp = on;
@@ -334,6 +353,7 @@
     seg("autosave-seg", function (v) { return v === (S.autoSave || "wifi"); }, function (v) { S.autoSave = v; });
     seg("voice-seg", function (v) { return (v === "on") === S.voiceOn; }, function (v) { S.voiceOn = v === "on"; });
     seg("sights-seg", function (v) { return (v === "on") === (S.sights !== false); }, function (v) { S.sights = v === "on"; });
+    seg("checklist-seg", function (v) { return (v === "on") === !!S.checklist; }, function (v) { S.checklist = v === "on"; });
     seg("radar-seg", function (v) { return v === S.radarShow; }, function (v) { S.radarShow = v; RC.radars.render(); });
     seg("radar-warn-seg", function (v) { return +v === (S.radarWarn || 500); }, function (v) { S.radarWarn = +v; });
     seg("limit-seg", function (v) { return (v === "on") === (S.limitOn !== false); }, function (v) { S.limitOn = v === "on"; RC.speedLimit.paint(RC.state.lastSpeedKmh || 0); });

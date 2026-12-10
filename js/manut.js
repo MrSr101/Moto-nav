@@ -3,7 +3,7 @@
    possíveis a andar contam em linha reta + 20%) somados ao valor que escreveste ("Corrigir").
    Manutenção: cada item tem intervalo em km e/ou meses; "✓ Feito" guarda os km e a data. Intervalos por omissão
    da CFMoto 450MT (óleo e filtro 5000 km ou 6 meses; filtro de ar 10 000; velas 12 000), o resto genérico.
-   Toca no nome para mudar o intervalo. Aviso uma vez por dia, ao abrir a app parado, do que está a chegar.
+   Toca numa linha para corrigir (conta-km, pressões, intervalos, km e data do último "Feito"). Aviso uma vez por dia, ao abrir a app parado, do que está a chegar.
    Pneus: ao arrancar uma rota com terra a sério (≥ 5 km, ou ≥ 2 km numa volta de terra) lembra de baixar
    a pressão; quando a terra acaba e ainda faltam ≥ 15 km de alcatrão, lembra de voltar a subir.
    Tudo em settings.bike = { odo, odoAt, items: { id: { every, months, lastKm, lastDate } }, press: { road, dirt } }
@@ -42,55 +42,63 @@
     return { txt: parts.join(" · ") || "—", level: level };
   }
 
+  /* Painel: cada linha abre por baixo um pequeno formulário para mudar os números (sem janelas do sistema).
+     Dá para corrigir o conta-quilómetros, as pressões, o intervalo de cada item e os km/data do último "Feito". */
+  var editing = null;
+  function field(label, id, val, type) {
+    return '<label class="bike-f"><span>' + label + '</span><input id="' + id + '" type="' + (type === "date" ? "date" : "text") + '" inputmode="' + (type === "date" ? "none" : type === "free" ? "text" : "decimal") + '" value="' + RC.escHtml(val == null ? "" : String(val)) + '"></label>';
+  }
+  function editor(id) {
+    var b = bike();
+    if (id === "odo") return field("Km da mota agora", "bf-odo", odo() == null ? "" : Math.round(odo()));
+    if (id === "press") return field("Estrada (frente / trás)", "bf-road", (b.press || {}).road, "free") + field("Terra (frente / trás)", "bf-dirt", (b.press || {}).dirt, "free");
+    var it = b.items[id];
+    return field("De quantos em quantos km (0 = não conta)", "bf-every", it.every || 0) + field("De quantos em quantos meses (0 = não conta)", "bf-months", it.months || 0) +
+      field("Feito aos (km)", "bf-last", it.lastKm == null ? "" : it.lastKm) + field("Em", "bf-date", it.lastDate ? new Date(it.lastDate).toISOString().slice(0, 10) : "", "date");
+  }
+  function numIn(id) { var el = RC.$(id); if (!el || el.value.trim() === "") return null; var v = parseFloat(el.value.replace(/\s/g, "").replace(",", ".")); return isFinite(v) && v >= 0 ? v : null; }
+  function saveEdit(id) {
+    var b = bike();
+    if (id === "odo") { var v = numIn("bf-odo"); if (v != null) { b.odo = v; b.odoAt = S.appKm || 0; } }
+    else if (id === "press") { b.press = b.press || {}; b.press.road = RC.$("bf-road").value.trim(); b.press.dirt = RC.$("bf-dirt").value.trim(); }
+    else {
+      var it = b.items[id], ev = numIn("bf-every"), mo = numIn("bf-months"), lk = numIn("bf-last"), dt = RC.$("bf-date").value;
+      it.every = Math.round(ev || 0); it.months = Math.round(mo || 0);
+      it.lastKm = lk == null ? null : Math.round(lk);
+      it.lastDate = dt ? new Date(dt + "T12:00:00").getTime() : (it.lastKm != null ? it.lastDate || Date.now() : null);
+    }
+    editing = null; RC.saveSettings(); render();
+  }
+  function row(id, icon, title, sub, level, right) {
+    var open = editing === id;
+    return '<div class="bike-item' + (open ? " open" : "") + '"><div class="bike-row lv' + level + '"><button class="bike-name" data-edit="' + id + '"><span class="near-ic">' + icon + "</span><span>" + title +
+      (sub ? '<br><small class="bike-sub">' + sub + "</small>" : "") + "</span></button>" + right + "</div>" +
+      (open ? '<div class="bike-edit">' + editor(id) + '<div class="arrival-btns"><button class="btn-secondary" data-cancel="1">Cancelar</button><button class="btn-primary" data-save="' + id + '">Guardar</button></div></div>' : "") + "</div>";
+  }
   function render() {
     var b = bike(), o = odo(), p = b.press || {};
-    var html = '<button class="near-row" id="bike-odo"><span class="near-ic">🏍️</span><span>Conta-quilómetros</span><small>' + (o == null ? "escrever" : num(o) + " km") + "</small></button>" +
-      '<button class="near-row" id="bike-press"><span class="near-ic">🛞</span><span>Pressão' + (p.road ? "<br><small class=\"bike-sub\">estrada " + RC.escHtml(p.road) + " · terra " + RC.escHtml(p.dirt || "—") + "</small>" : "") +
-      "</span><small>" + (p.road ? "mudar" : "escrever") + "</small></button>" + '<div class="near-title">Manutenção</div>';
+    var html = row("odo", "🏍️", "Conta-quilómetros", o == null ? "toca para escrever" : num(o) + " km", 0, "") +
+      row("press", "🛞", "Pressão dos pneus", p.road ? "estrada " + RC.escHtml(p.road) + " · terra " + RC.escHtml(p.dirt || "—") : "toca para escrever", 0, "") +
+      '<div class="near-title">Manutenção</div>';
     ITEMS.forEach(function (it) {
       var s = status(it[0]);
-      html += '<div class="bike-row lv' + s.level + '"><button class="bike-name" data-id="' + it[0] + '"><span class="near-ic">' + it[1] + "</span><span>" + it[2] +
-        '<br><small class="bike-sub">' + s.txt + '</small></span></button><button class="bike-done" data-id="' + it[0] + '">✓ Feito</button></div>';
+      html += row(it[0], it[1], it[2], s.txt, s.level, '<button class="bike-done" data-id="' + it[0] + '">✓ Feito</button>');
     });
     var body = RC.$("bike-body");
     body.innerHTML = html;
-    RC.$("bike-odo").onclick = askOdo;
-    RC.$("bike-press").onclick = askPress;
+    body.querySelectorAll("[data-edit]").forEach(function (btn) { btn.onclick = function () { editing = editing === btn.dataset.edit ? null : btn.dataset.edit; render(); var f = body.querySelector(".bike-edit input"); if (f) f.focus(); }; });
     body.querySelectorAll(".bike-done").forEach(function (btn) { btn.onclick = function () { done(btn.dataset.id); }; });
-    body.querySelectorAll(".bike-name").forEach(function (btn) { btn.onclick = function () { askInterval(btn.dataset.id); }; });
-  }
-  function askOdo() {
-    var o = odo(), v = window.prompt("Quantos km tem a mota agora?", o == null ? "" : Math.round(o));
-    if (v == null) return;
-    v = parseFloat(String(v).replace(/\s/g, "").replace(",", "."));
-    if (!isFinite(v) || v < 0) return;
-    var b = bike(); b.odo = v; b.odoAt = S.appKm || 0; RC.saveSettings(); render();
-  }
-  function askPress() {
-    var b = bike(), p = b.press || (b.press = {});
-    var road = window.prompt("Pressão em estrada (frente / trás), por exemplo 2,25 / 2,5", p.road || "");
-    if (road == null) return;
-    var dirt = window.prompt("Pressão na terra (frente / trás), por exemplo 1,8 / 2,0", p.dirt || "");
-    p.road = road.trim(); if (dirt != null) p.dirt = dirt.trim();
-    RC.saveSettings(); render();
-  }
-  function askInterval(id) {
-    var it = bike().items[id], name = ITEMS.filter(function (x) { return x[0] === id; })[0][2];
-    var km = window.prompt(name + ": de quantos em quantos km? (0 = não conta km)", it.every || 0);
-    if (km == null) return;
-    var m = window.prompt(name + ": de quantos em quantos meses? (0 = não conta meses)", it.months || 0);
-    it.every = Math.max(0, parseInt(km, 10) || 0);
-    if (m != null) it.months = Math.max(0, parseInt(m, 10) || 0);
-    RC.saveSettings(); render();
+    body.querySelectorAll("[data-save]").forEach(function (btn) { btn.onclick = function () { saveEdit(btn.dataset.save); }; });
+    body.querySelectorAll("[data-cancel]").forEach(function (btn) { btn.onclick = function () { editing = null; render(); }; });
   }
   function done(id) {
     var it = bike().items[id];
-    if (odo() == null) { askOdo(); if (odo() == null) return; }
+    if (odo() == null) { editing = "odo"; render(); RC.toast("Escreve primeiro os km da mota."); return; }
     it.lastKm = Math.round(odo()); it.lastDate = Date.now();
     RC.saveSettings(); render();
-    RC.toast("✓ Registado aos " + num(it.lastKm) + " km.", 2500);
+    RC.toast("✓ Registado aos " + num(it.lastKm) + " km. Toca no nome para corrigir.", 3000);
   }
-  function open() { RC.ui.open("bike-sheet"); render(); if (odo() == null) setTimeout(askOdo, 300); }
+  function open() { editing = odo() == null ? "odo" : null; RC.ui.open("bike-sheet"); render(); }
 
   /* aviso diário (ao abrir a app, parado) */
   function remind() {
@@ -120,8 +128,23 @@
 
   /* pressão dos pneus */
   function pressTxt(k) { var p = bike().press || {}; return p[k] ? " (" + p[k] + ")" : ""; }
+  /* Lista antes de sair (Definições → "Lista antes de sair", desligada por omissão): numa volta longa
+     (≥ 80 km) ou com terra (≥ 2 km) aparece uma lista para ir marcando. Não obriga a nada: "Pronto" fecha. */
+  var CHECK = ["🛞 Pneus e pressão", "⛓️ Corrente", "💡 Luzes e piscas", "🛑 Travões", "⛽ Combustível", "🪪 Documentos e carta", "🔋 Telemóvel carregado"];
+  var CHECK_DIRT = ["🧰 Kit de furos e ferramentas", "💧 Água"];
+  function checklist(c, target) {
+    if (!S.checklist) return;
+    var dirt = (c.unpavedM || 0) >= 2000 || target.dirtWanted;
+    if (c.distance < 80000 && !dirt) return;
+    var items = CHECK.concat(dirt ? CHECK_DIRT : []), box = RC.$("check-body");
+    box.innerHTML = items.map(function (t) { return '<button class="layer-row check-row">' + RC.escHtml(t) + "<i></i></button>"; }).join("");
+    box.querySelectorAll(".check-row").forEach(function (b) { b.onclick = function () { b.classList.toggle("active"); }; });
+    RC.$("btn-check-ok").onclick = function () { RC.ui.close("check-sheet"); };
+    RC.ui.open("check-sheet");
+  }
   function begin(c, target) {
     dirtTrip = null;
+    try { checklist(c, target); } catch (e) {}
     var dirtM = c.unpavedM || 0;
     if (dirtM >= 5000 || (target.dirtWanted && dirtM >= 2000)) {
       dirtTrip = { warned: false };

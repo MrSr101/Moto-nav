@@ -208,6 +208,15 @@
   <div id="bike-body"></div>
 </div>
 
+<!-- Lista antes de sair (Definições) -->
+<div class="sheet-scrim" id="check-sheet-scrim"></div>
+<div class="sheet" id="check-sheet">
+  <div class="sheet-handle"></div>
+  <h3>Antes de sair</h3>
+  <div class="layer-list" id="check-body"></div>
+  <button class="btn-primary" id="btn-check-ok" style="margin-top:12px;width:100%">Pronto</button>
+</div>
+
 <!-- Grupo -->
 <div class="sheet-scrim" id="group-sheet-scrim"></div>
 <div class="sheet" id="group-sheet">
@@ -321,7 +330,7 @@
   <div class="field-group">
     <label class="field-label">Estilo do mapa</label>
     <div class="seg wrap" id="mapstyle-seg">
-      <button data-v="osmfr">Detalhado</button><button data-v="esri">Ruas</button><button data-v="topo">Relevo</button><button data-v="sat">Satélite</button><button data-v="pt">Sem rede</button>
+      <button data-v="carto">Normal</button><button data-v="osmfr">Detalhado</button><button data-v="esri">Ruas</button><button data-v="topo">Relevo</button><button data-v="sat">Satélite</button><button data-v="pt">Sem rede</button>
     </div>
   </div>
 
@@ -340,6 +349,8 @@
     <div class="seg" id="voice-seg"><button data-v="on">Ligado</button><button data-v="off">Desligado</button></div>
     <label class="field-label" style="margin-top:12px">Locais bonitos pelo caminho</label>
     <div class="seg" id="sights-seg"><button data-v="on">Mostrar</button><button data-v="off">Não</button></div>
+    <label class="field-label" style="margin-top:12px">Lista antes de sair</label>
+    <div class="seg" id="checklist-seg"><button data-v="on">Sim</button><button data-v="off">Não</button></div>
     <select id="voice-select" class="select"><option value="auto">Automático (melhor disponível)</option></select>
     <button class="btn-secondary" id="btn-voice-test" style="margin-top:10px">🔊 Ouvir exemplo</button>
   </div>
@@ -429,6 +440,10 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 6.5 7 .8-5.2 4.8 1.5 7L12 17.6 5.7 21l1.5-7L2 9.3l7-.8z"/></svg>
       Importar sítio para os favoritos
     </button>
+  </div>
+
+  <div class="field-group" id="install-group" style="display:none">
+    <button class="btn-primary" id="btn-install">📲 Instalar como app</button>
   </div>
 
   <div class="field-group">
