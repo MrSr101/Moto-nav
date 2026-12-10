@@ -45,6 +45,18 @@ jobs:
             curl -s -X POST -H "Content-Type: application/json" --data @body.json "https://valhalla1.openstreetmap.de/trace_route" > t.json
             echo "== $dir"; jq -c '{err: .error, code: .error_code, km: .trip.summary.length, s: .trip.summary.time, legs: (.trip.legs|length), man: (.trip.legs[0].maneuvers|length), first: [.trip.legs[0].maneuvers[0:5][] | .instruction]}' t.json | cut -c1-900
           done
+      - name: Valhalla trace_route por POST text/plain (sem preflight) e CORS; ao contrário por pontos de passagem
+        run: |
+          set +e
+          jq -c '{shape: ., costing: "motorcycle", shape_match: "map_snap", directions_options: {units: "km", language: "pt-PT"}}' shape.json > body.json
+          curl -s -D h.txt -X POST -H "Content-Type: text/plain;charset=UTF-8" -H "Origin: https://mrsr101.github.io" --data @body.json "https://valhalla1.openstreetmap.de/trace_route" > t.json
+          echo "== POST text/plain"; grep -i "access-control\|^HTTP" h.txt; jq -c '{err: .error, km: .trip.summary.length, man: (.trip.legs[0].maneuvers|length)}' t.json
+          echo "== ao contrário, 18 pontos de passagem"
+          jq -c '[reverse | to_entries[] | select(.key % 12 == 0) | .value] | to_entries | map(.value + {type: (if .key == 0 then "break" else "through" end)})' shape.json > pts.json
+          jq -c '.[-1].type = "break"' pts.json > pts2.json
+          jq -c '{locations: ., costing: "motorcycle", directions_options: {units: "km", language: "pt-PT"}}' pts2.json > rb.json
+          echo "pontos: $(jq length pts2.json)"
+          curl -s -X POST -H "Content-Type: text/plain" --data @rb.json "https://valhalla1.openstreetmap.de/route" | jq -c '{err: .error, km: .trip.summary.length, man: (.trip.legs[0].maneuvers|length)}'
       - name: Valhalla
         run: |
           set +e
