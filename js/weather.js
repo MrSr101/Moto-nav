@@ -39,7 +39,7 @@
     var url = "https://api.open-meteo.com/v1/forecast?latitude=" + points.map(function (s) { return s.p[0].toFixed(3); }).join(",") +
       "&longitude=" + points.map(function (s) { return s.p[1].toFixed(3); }).join(",") +
       "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,is_day" +
-      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max,sunset" +
+      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max" +
       "&timezone=auto&timeformat=unixtime&forecast_days=3";
     return RC.fetchJson(url, null, 12000).then(function (d) { return Array.isArray(d) ? d : [d]; });
   }
@@ -58,8 +58,7 @@
     while (i < daily.time.length - 1 && daily.time[i + 1] <= t) i++;
     return {
       i: i, code: daily.weather_code[i], max: daily.temperature_2m_max[i], min: daily.temperature_2m_min[i],
-      prob: daily.precipitation_probability_max[i] || 0, gust: daily.wind_gusts_10m_max[i],
-      sunset: daily.sunset ? daily.sunset[i] : null
+      prob: daily.precipitation_probability_max[i] || 0, gust: daily.wind_gusts_10m_max[i]
     };
   }
 
@@ -81,8 +80,9 @@
     parts.push("Para o dia de " + when + (loop ? "" : " no destino") + ": " + wmo(d.code)[1] + ", máxima de " + Math.round(d.max) +
       " e mínima de " + Math.round(d.min) + " graus" + (d.prob >= 20 ? ", " + d.prob + " por cento de probabilidade de chuva" : "") + ".");
     // vais apanhar a noite pelo caminho?
-    var now = Date.now() / 1000;
-    if (d.sunset && now < d.sunset && arr.t + 1800 > d.sunset) parts.push("Atenção, o sol põe-se " + hourWord(d.sunset).replace(/ horas$/, "") + (new Date(d.sunset * 1000).getMinutes() ? " e " + new Date(d.sunset * 1000).getMinutes() : "") + ", vais chegar já de noite.");
+    // com a hora exata de chegada (não a hora cheia da previsão) e o pôr do sol calculado para o destino
+    var now = Date.now(), endP = pts[pts.length - 1], arrive = endP.eta * 1000, sun = RC.sun.times(endP.p, now);
+    if (now < sun.set && arrive > sun.set) parts.push("Atenção, o sol põe-se às " + RC.sun.hhmm(sun.set).replace(":", " e ").replace(/ e 00$/, "") + ", vais chegar " + (arrive > sun.dusk ? "já de noite." : "ao anoitecer."));
     return parts.join(" ");
   }
 

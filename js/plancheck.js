@@ -1,0 +1,190 @@
+/* plancheck.js — o que convém saber de cada opção de rota antes de arrancar. Aparece por baixo de cada
+   opção, em linhas curtas, só quando há alguma coisa a dizer:
+   🌙 chegas depois do pôr do sol (e quanta terra fica para o escuro) — calculado no telemóvel (RC.sun)
+   ⛽ o depósito não chega: em que bomba da rota abastecer (a última antes de a autonomia ficar curta)
+   🌧 chuva no caminho à hora a que lá passas, e 🕓 a que horas sair para a evitar
+   💧 lama provável nos troços de terra (chuva dos últimos 3 dias, a mais recente pesa mais)
+   📍 locais bonitos por onde a rota passa (castelos, miradouros, cascatas…)
+   Na navegação: avisa por voz a ~2 km da bomba escolhida (onPosition) e a voz da terra junta "pode ter lama". */
+"use strict";
+(function (RC) {
+  var seq = 0, stop = null, stopWarned = false;
+  // tipo → [emoji, interesse, nome quando não tem nome]
+  var SIGHT = {
+    "historic=castle": ["🏰", 5, "Castelo"], "natural=waterfall": ["💦", 5, "Cascata"], "tourism=viewpoint": ["🔭", 4, "Miradouro"],
+    "historic=fort": ["🏰", 4, "Forte"], "historic=aqueduct": ["🏛️", 3, "Aqueduto"], "tourism=attraction": ["⭐", 3, "Atração"],
+    "historic=ruins": ["🏚️", 2, "Ruínas"], "historic=monument": ["🗿", 2, "Monumento"], "historic=city_gate": ["🏛️", 2, "Porta antiga"],
+    "historic=citywalls": ["🧱", 2, "Muralhas"], "historic=tower": ["🗼", 2, "Torre"], "historic=bridge": ["🌉", 2, "Ponte antiga"],
+    "natural=peak": ["⛰️", 1, "Pico"]
+  };
+  function sightOf(r) {
+    var s = SIGHT[r.type];
+    if (!s || (!r.name && s[1] < 4)) return null;
+    return { lat: r.lat, lon: r.lon, name: r.name || s[2], named: !!r.name, emoji: s[0], score: s[1], type: r.type };
+  }
+  var hhmm = function (ms) { return RC.sun.hhmm(ms); };
+  function km(m) { return Math.max(1, Math.round(m / 1000)); }
+
+  /* ---------- 🌙 pôr do sol ---------- */
+  function sunLine(c, now) {
+    var end = c.coords[c.coords.length - 1], s = RC.sun.times(end, now), arrive = now + c.duration * 1000;
+    if (now >= s.set || arrive <= s.set) return null;
+    var txt = "🌙 Pôr do sol às " + hhmm(s.set) + " · chegas às " + hhmm(arrive) + (arrive > s.dusk ? ", já de noite" : "");
+    var total = c.meta && c.meta.total || c.distance, atSet = (s.set - now) / (c.duration * 1000) * total, dark = 0;
+    (c.unpaved || []).forEach(function (r) { dark += Math.max(0, r.to - Math.max(r.from, atSet)); });
+    if (dark >= 300) txt += " · " + RC.fmtDist(dark) + " de terra sem luz";
+    return txt;
+  }
+
+  /* ---------- ⛽ onde abastecer ---------- */
+  function fuelLine(c, rows, grid) {
+    if (!RC.fuel || !RC.fuel.enabled()) return null;
+    var left = RC.fuel.left(), need = c.distance / 1000;
+    if (need <= left - 30) return null;
+    // a última bomba antes de ficares com menos de 20 km; com pouca autonomia, a primeira da rota
+    var best = null, limit = left - 20, first = limit < 2;
+    rows.forEach(function (r) {
+      if (r.type !== "amenity=fuel") return;
+      var h = grid.near([r.lat, r.lon], 300);
+      if (!h) return;
+      var along = h.i * 50;
+      if (along / 1000 > (first ? left : limit)) return;
+      if (!best || (first ? along < best.along : along > best.along)) best = { lat: r.lat, lon: r.lon, name: r.brand || r.name || "bomba", along: along };
+    });
+    if (best) { c.fuelStop = best; return "⛽ Abastecer: " + best.name + (best.along < 1000 ? ", logo à saída" : ", ao km " + km(best.along)) + " (autonomia ~" + Math.round(left) + " km)"; }
+    return need > left ? "⛽ Sem bomba na rota antes de a autonomia acabar (~" + Math.round(left) + " km)" : "⛽ Chegas à justa: ~" + Math.round(left) + " km de autonomia";
+  }
+
+  /* ---------- 📍 locais bonitos no caminho ---------- */
+  function sightsLine(c, rows, grid) {
+    var list = [];
+    rows.forEach(function (r) {
+      var s = sightOf(r);
+      if (!s) return;
+      var h = grid.near([s.lat, s.lon], s.score >= 4 ? 400 : 250);
+      if (h) { s.along = h.i * 50; list.push(s); }
+    });
+    list.sort(function (a, b) { return a.along - b.along; });
+    c.sights = list;
+    var top = list.filter(function (s) { return s.named && s.score >= 2; }).sort(function (a, b) { return b.score - a.score || a.along - b.along; }).slice(0, 2);
+    if (!top.length) return null;
+    return "📍 Passa por " + top.map(function (s) { return s.name; }).join(" e ") + (list.length > top.length ? " (+" + (list.length - top.length) + ")" : "");
+  }
+
+  /* ---------- 🌧 chuva e 💧 lama (um só pedido ao Open-Meteo para todas as opções) ---------- */
+  function nearestHour(h, t) {
+    var best = 0, bd = Infinity;
+    for (var i = 0; i < h.time.length; i++) { var d = Math.abs(h.time[i] - t); if (d < bd) { bd = d; best = i; } }
+    return best;
+  }
+  // lama: chuva das 72 h antes de passares (incluindo a prevista até lá); as últimas 24 h contam por inteiro,
+  // as 24 h antes 60%, as outras 35%. ≥ 10 → lama provável (2), ≥ 4 → pode ter lama (1). Terra má fica mais depressa.
+  function mudLevel(h, t, bad) {
+    var idx = 0, raw = 0;
+    for (var i = 0; i < h.time.length; i++) {
+      var age = (t - h.time[i]) / 3600, mm = h.precipitation[i] || 0;
+      if (age < 0 || age > 72) continue;
+      raw += mm; idx += mm * (age < 24 ? 1 : age < 48 ? 0.6 : 0.35);
+    }
+    var f = bad ? 0.6 : 1;
+    return { level: idx >= 10 * f ? 2 : idx >= 4 * f ? 1 : 0, mm: raw };
+  }
+  function worstRain(pts, list, now, dur, total, offset) {
+    var w = null;
+    pts.forEach(function (s) {
+      var h = list[s.k] && list[s.k].hourly;
+      if (!h) return;
+      var t = now / 1000 + offset + dur * (s.along / Math.max(1, total)), i = nearestHour(h, t), prob = h.precipitation_probability[i] || 0;
+      if (!w || prob > w.prob) w = { prob: prob, along: s.along, t: t * 1000, code: h.weather_code[i] };
+    });
+    return w;
+  }
+  function weatherLines(list, now, paint, my) {
+    var reqs = [], per = list.map(function (c) {
+      var total = c.meta && c.meta.total || c.distance, cum = c.meta && c.meta.cum || RC.cumDist(c.coords), step = Math.max(5000, total / 8), rain = [], mud = [];
+      for (var a = 0, k = 0; a < total - step / 3; a += step) {
+        while (k < cum.length - 1 && cum[k] < a) k++;
+        rain.push({ p: c.coords[k], along: a, k: reqs.length }); reqs.push(c.coords[k]);
+      }
+      rain.push({ p: c.coords[c.coords.length - 1], along: total, k: reqs.length }); reqs.push(c.coords[c.coords.length - 1]); // o destino
+      // troços de terra juntos quando ficam a menos de 1 km uns dos outros (um ponto por grupo, no máx. 6)
+      var groups = [];
+      (c.unpaved || []).forEach(function (r) {
+        var g = groups[groups.length - 1];
+        if (g && r.from - g.to < 1000) { g.to = r.to; g.runs.push(r); } else groups.push({ from: r.from, to: r.to, runs: [r] });
+      });
+      groups.sort(function (a, b) { return (b.to - b.from) - (a.to - a.from); }).slice(0, 6).forEach(function (g) {
+        var mid = (g.from + g.to) / 2, k2 = 0;
+        while (k2 < cum.length - 1 && cum[k2] < mid) k2++;
+        mud.push({ g: g, along: mid, k: reqs.length }); reqs.push(c.coords[k2]);
+      });
+      return { c: c, total: total, rain: rain, mud: mud };
+    });
+    if (!reqs.length || reqs.length > 90 || !navigator.onLine) return;
+    var url = "https://api.open-meteo.com/v1/forecast?latitude=" + reqs.map(function (p) { return p[0].toFixed(3); }).join(",") +
+      "&longitude=" + reqs.map(function (p) { return p[1].toFixed(3); }).join(",") +
+      "&hourly=precipitation,precipitation_probability,weather_code&past_days=3&forecast_days=3&timeformat=unixtime&timezone=GMT";
+    RC.fetchJson(url, null, 12000).then(function (d) {
+      if (my !== seq) return;
+      var res = Array.isArray(d) ? d : [d];
+      per.forEach(function (o, idx) {
+        var dur = o.c.duration, w = worstRain(o.rain, res, now, dur, o.total, 0);
+        if (w && w.prob >= 40) {
+          paint(idx, "🌧 " + w.prob + "% de " + (w.code >= 95 ? "trovoada" : "chuva") + (w.along < 1000 ? " à saída" : " ao km " + km(w.along)) + " (" + hhmm(w.t) + ")");
+          // a que horas sair para fugir à chuva (até 4 h mais tarde)
+          if (w.prob >= 50) for (var off = 1800; off <= 4 * 3600; off += 1800) {
+            var w2 = worstRain(o.rain, res, now, dur, o.total, off);
+            if (w2 && w2.prob <= 25) { paint(idx, "🕓 Se saíres às " + hhmm(now + off * 1000) + ", quase sem chuva (" + w2.prob + "%)"); break; }
+          }
+        }
+        var mudM = 0, sure = false, mm = 0;
+        o.mud.forEach(function (m) {
+          var h = res[m.k] && res[m.k].hourly;
+          if (!h) return;
+          var bad = m.g.runs.some(function (r) { return r.bad > 0.5; });
+          var lv = mudLevel(h, now / 1000 + dur * (m.along / Math.max(1, o.total)), bad);
+          m.g.runs.forEach(function (r) { r.mud = lv.level; });
+          if (lv.level) { mudM += m.g.runs.reduce(function (s, r) { return s + r.len; }, 0); sure = sure || lv.level === 2; mm = Math.max(mm, lv.mm); }
+        });
+        if (mudM) paint(idx, "💧 " + (sure ? "Lama provável" : "Pode ter lama") + " em " + RC.fmtDist(mudM) + " de terra (" + Math.round(mm) + " mm de chuva em 3 dias)");
+      });
+    }).catch(function () {});
+  }
+
+  /* Junta as linhas a cada botão de opção (els[i] ↔ list[i]) */
+  function forChoices(list, els) {
+    var my = ++seq, now = Date.now();
+    function paint(idx, txt) {
+      if (my !== seq || !txt || !els[idx]) return;
+      var box = els[idx].querySelector(".opt-x");
+      if (!box) { box = document.createElement("div"); box.className = "opt-x"; els[idx].appendChild(box); }
+      var s = document.createElement("small"); s.textContent = txt; box.appendChild(s);
+    }
+    list.forEach(function (c, i) { try { paint(i, sunLine(c, now)); } catch (e) {} });
+    // bombas e locais: base local das zonas por onde as opções passam
+    var all = [].concat.apply([], list.map(function (c) { return c.coords; }));
+    RC.poi.rowsAlong(all, 40).then(function (rows) {
+      if (my !== seq) return;
+      list.forEach(function (c, i) {
+        var res = RC.resample(c.coords, 50), grid = RC.SpatialGrid(res, 400);
+        paint(i, fuelLine(c, rows, grid));
+        paint(i, sightsLine(c, rows, grid));
+      });
+    }).catch(function () {});
+    weatherLines(list, now, paint, my);
+  }
+
+  /* Na navegação: aviso da bomba escolhida a ~2 km (uma vez) */
+  function begin(c) { stop = c.fuelStop || null; stopWarned = false; }
+  function onPosition(latlng) {
+    if (!stop || stopWarned || !RC.nav.active()) return;
+    var d = RC.fastDist(latlng, [stop.lat, stop.lon]);
+    if (d < 2200) {
+      stopWarned = true;
+      RC.speak("Daqui a " + RC.sayDist(Math.round(d / 100) * 100) + ", bomba " + stop.name + ". Abastece aí, a autonomia não chega ao fim.");
+    }
+  }
+
+  RC.plancheck = { forChoices: forChoices, begin: begin, onPosition: onPosition, sightOf: sightOf, SIGHT: SIGHT,
+    _sunLine: sunLine, _mudLevel: mudLevel };
+})(window.RC);

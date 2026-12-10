@@ -31,6 +31,8 @@
     RC.radars.check(latlng);
     RC.speedLimit.onPosition(latlng, st.lastSpeedKmh, st.lastGoodHeading);
     RC.fuel.onPosition(latlng, st.lastSpeedKmh, st.lastAccuracy);
+    if (RC.plancheck) RC.plancheck.onPosition(latlng);
+    if (RC.sights) RC.sights.onPosition(latlng, st.lastSpeedKmh || 0, st.lastGoodHeading);
     RC.trips.onPosition(latlng, st.lastSpeedKmh, st.lastAccuracy);
     RC.crash.onSpeed(st.lastSpeedKmh);
     if (RC.grade) RC.grade.onPosition(latlng, st.lastSpeedKmh, st.lastGoodHeading);
@@ -94,7 +96,7 @@
     RC.lean.init();
     RC.weather.init();
     RC.gmaps.init();
-    [RC.fuel, RC.trips, RC.curvyMap, RC.offline, RC.offmap, RC.backup, RC.live, RC.crash].forEach(function (m) {
+    [RC.fuel, RC.trips, RC.curvyMap, RC.layers, RC.sights, RC.stats, RC.offline, RC.offmap, RC.backup, RC.live, RC.crash].forEach(function (m) {
       try { m.init(); } catch (e) { RC.showErr(e.message); } // uma função nova com problemas não deita a app abaixo
     });
 

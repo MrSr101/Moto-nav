@@ -901,6 +901,7 @@
       btn.addEventListener("click", function () { pick(idx); });
       el.appendChild(btn);
     });
+    if (RC.plancheck) RC.plancheck.forChoices(list, el.children); // pôr do sol, bomba, chuva, lama, locais
     RC.$("search-label").textContent = target.label;
     RC.ui.open("route-choices-sheet");
   }

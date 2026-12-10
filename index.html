@@ -165,12 +165,49 @@
     <button class="menu-tile" id="btn-open-loop"><span>🔁</span>Percurso circular</button>
     <button class="menu-tile" id="btn-navs"><span>🏁</span>Viagens</button>
     <button class="menu-tile" id="btn-trips"><span>⏺</span>Voltas gravadas</button>
-    <button class="menu-tile" id="btn-curvy"><span>〰️</span>Estradas com curvas</button>
+    <button class="menu-tile" id="btn-layers"><span>🗺️</span>Camadas</button>
+    <button class="menu-tile" id="btn-near"><span>📍</span>Perto de mim</button>
+    <button class="menu-tile" id="btn-stats"><span>📊</span>Resumo</button>
     <button class="menu-tile" id="btn-live"><span>📡</span>Partilhar posição</button>
     <button class="menu-tile" id="btn-refuel"><span>⛽</span>Atestei<small id="fuel-status"></small></button>
     <button class="menu-tile" id="btn-favs"><span>⭐</span>Favoritos<small id="fav-count"></small></button>
     <button class="menu-tile" id="btn-gpx-export"><span>⤓</span>Rota em GPX</button>
   </div>
+</div>
+
+<!-- Camadas do mapa (menu Viagem) -->
+<div class="sheet-scrim" id="layers-sheet-scrim"></div>
+<div class="sheet" id="layers-sheet">
+  <div class="sheet-handle"></div>
+  <h3>Camadas</h3>
+  <div class="layer-list">
+    <button class="layer-row" id="btn-curvy"><span>〰️</span>Estradas com curvas<i></i></button>
+    <button class="layer-row" id="btn-layer-ridden"><span>👣</span>Por onde já passei<i></i></button>
+    <button class="layer-row" id="btn-layer-dirt"><span>🟤</span>Estradas de terra<i></i></button>
+  </div>
+</div>
+
+<!-- Perto de ti: comer e ver (menu Viagem, ou ao parar numa volta) -->
+<div class="sheet-scrim" id="near-sheet-scrim"></div>
+<div class="sheet" id="near-sheet">
+  <div class="sheet-handle"></div>
+  <h3>Perto de ti</h3>
+  <div id="near-body"></div>
+</div>
+
+<!-- Resumo do mês / ano -->
+<div class="sheet-scrim" id="stats-sheet-scrim"></div>
+<div class="sheet" id="stats-sheet">
+  <div class="sheet-handle"></div>
+  <div class="stats-head">
+    <button class="choices-btn" id="btn-stats-prev" aria-label="Anterior">‹</button>
+    <h3 id="stats-period">Resumo</h3>
+    <button class="choices-btn" id="btn-stats-next" aria-label="Seguinte">›</button>
+  </div>
+  <div class="seg mini" id="stats-seg"><button data-v="month">Mês</button><button data-v="year">Ano</button></div>
+  <canvas id="stats-canvas" class="stats-canvas"></canvas>
+  <div class="arrival-grid" id="stats-body"></div>
+  <button class="btn-primary" id="btn-stats-share">📤 Partilhar</button>
 </div>
 
 <!-- Favoritos (abre a partir do menu Viagem, como as voltas gravadas) -->
@@ -268,6 +305,8 @@
   <div class="field-group">
     <label class="field-label">Assistente de voz</label>
     <div class="seg" id="voice-seg"><button data-v="on">Ligado</button><button data-v="off">Desligado</button></div>
+    <label class="field-label" style="margin-top:12px">Locais bonitos pelo caminho</label>
+    <div class="seg" id="sights-seg"><button data-v="on">Mostrar</button><button data-v="off">Não</button></div>
     <select id="voice-select" class="select"><option value="auto">Automático (melhor disponível)</option></select>
     <button class="btn-secondary" id="btn-voice-test" style="margin-top:10px">🔊 Ouvir exemplo</button>
   </div>
@@ -384,7 +423,10 @@
 <script src="js/poi.js"></script>
 <script src="js/favorites.js"></script>
 <script src="js/lean.js"></script>
+<script src="js/sun.js"></script>
 <script src="js/weather.js"></script>
+<script src="js/plancheck.js"></script>
+<script src="js/sights.js"></script>
 <script src="js/grade.js"></script>
 <script src="js/eta.js"></script>
 <script src="js/gmaps.js"></script>
@@ -392,6 +434,8 @@
 <script src="js/fuel.js"></script>
 <script src="js/trips.js"></script>
 <script src="js/curvymap.js"></script>
+<script src="js/layers.js"></script>
+<script src="js/stats.js"></script>
 <script src="js/offline.js"></script>
 <script src="js/offmap.js"></script>
 <script src="js/backup.js"></script>

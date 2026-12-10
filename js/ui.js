@@ -17,7 +17,10 @@
     "trip-sheet": "trip-sheet-scrim",
     "trips-sheet": "trips-sheet-scrim",
     "fav-sheet": "fav-sheet-scrim",
-    "arrival-sheet": "arrival-sheet-scrim"
+    "arrival-sheet": "arrival-sheet-scrim",
+    "layers-sheet": "layers-sheet-scrim",
+    "near-sheet": "near-sheet-scrim",
+    "stats-sheet": "stats-sheet-scrim"
   };
   function isOpen(id) { return $(id).classList.contains("open"); }
   function openPanel(id) {
@@ -314,6 +317,7 @@
     seg("autozoom-seg", function (v) { return (v === "on") === (S.autoZoom !== false); }, function (v) { S.autoZoom = v === "on"; });
     seg("autosave-seg", function (v) { return v === (S.autoSave || "wifi"); }, function (v) { S.autoSave = v; });
     seg("voice-seg", function (v) { return (v === "on") === S.voiceOn; }, function (v) { S.voiceOn = v === "on"; });
+    seg("sights-seg", function (v) { return (v === "on") === (S.sights !== false); }, function (v) { S.sights = v === "on"; });
     seg("radar-seg", function (v) { return v === S.radarShow; }, function (v) { S.radarShow = v; RC.radars.render(); });
     seg("radar-warn-seg", function (v) { return +v === (S.radarWarn || 500); }, function (v) { S.radarWarn = +v; });
     seg("limit-seg", function (v) { return (v === "on") === (S.limitOn !== false); }, function (v) { S.limitOn = v === "on"; RC.speedLimit.paint(RC.state.lastSpeedKmh || 0); });

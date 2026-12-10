@@ -24,6 +24,13 @@ jobs:
           curl -s "https://router.project-osrm.org/route/v1/driving/-9.14,38.72;-8.61,41.15?overview=false&steps=true" | jq -c '[.routes[0].legs[].steps[].intersections[]?.classes[]?] | unique'
           echo "== CORS OSRM"
           curl -s -D - -o /dev/null -H "Origin: https://mrsr101.github.io" "https://router.project-osrm.org/route/v1/driving/-9.14,38.72;-9.2,38.8?overview=false" | grep -i "access-control"
+      - name: Open-Meteo (chuva e lama nas opções de rota)
+        run: |
+          set +e
+          echo "== dois pontos, 3 dias para trás e 3 para a frente (plancheck.js)"
+          curl -s "https://api.open-meteo.com/v1/forecast?latitude=38.800,39.100&longitude=-9.300,-8.900&hourly=precipitation,precipitation_probability,weather_code&past_days=3&forecast_days=3&timeformat=unixtime&timezone=GMT" \
+            | jq -c 'if type == "array" then map({n: (.hourly.time|length), first: .hourly.time[0], mm: ([.hourly.precipitation[] // 0] | add), prob_nulls: ([.hourly.precipitation_probability[] | select(. == null)] | length)}) else . end'
+          echo "== agora (UTC):"; date -u +%s
       - name: Valhalla
         run: |
           set +e

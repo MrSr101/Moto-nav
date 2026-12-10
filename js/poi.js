@@ -285,6 +285,18 @@
     },
     // linhas da base local à volta de um ponto (para a autonomia procurar bombas)
     rowsNear: function (center, ring) { return loadIndex().then(function (idx) { return idx ? rowsAround(center, ring) : []; }); },
+    /* linhas das zonas por onde passa uma linha (bombas e locais bonitos no caminho); no máximo `max` zonas */
+    rowsAlong: function (coords, max) {
+      return loadIndex().then(function (idx) {
+        if (!idx) return [];
+        var keys = {}, n = 0, size = idx.tile;
+        RC.resample(coords, 2000).forEach(function (p) {
+          var k = Math.floor(p[0] / size) + "_" + Math.floor(p[1] / size);
+          if (!keys[k] && idx.tiles[k] && n < (max || 30)) { keys[k] = 1; n++; }
+        });
+        return Promise.all(Object.keys(keys).map(loadTile)).then(function (parts) { return [].concat.apply([], parts); });
+      });
+    },
     typeLabel: typeLabel,
     preload: function () { return loadIndex().then(function (idx) { if (idx) rowsAround(RC.refPoint(), 1); }); }
   };

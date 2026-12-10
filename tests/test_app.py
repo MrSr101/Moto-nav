@@ -124,9 +124,10 @@ def row(x, y, t, name, brand=None):
     p = ll(x, y); r = [round(p[0] * 1e5), round(p[1] * 1e5), t, name]
     if brand: r.append(brand)
     return r
-TILE = {"t": ["amenity=fuel", "amenity=pharmacy", "shop=supermarket"],
+TILE = {"t": ["amenity=fuel", "amenity=pharmacy", "shop=supermarket", "historic=castle", "amenity=cafe"],
         "p": [row(2000, 2000, 0, "Repsol Longe"), row(80, 60, 0, "Galp Perto", "Galp"), row(0, 300, 1, "Farmácia Central"),
-              row(300, 0, 2, "Lidl Vila", "Lidl"), row(500, 500, 0, "", )]}
+              row(300, 0, 2, "Lidl Vila", "Lidl"), row(500, 500, 0, "", ),
+              row(40, 1500, 3, "Castelo da Serra"), row(-60, 150, 4, "Tasca do Zé")]}
 # estrada de terra: x = 2000, de y = 1000 a y = 1800 (a rota R_DIRT passa por cima dela)
 R_DIRT = route(STRAIGHT, shift_x=2000)
 R_PAVED = route(STRAIGHT, shift_x=2700, speed=12.0)   # alternativa toda em alcatrão, mais lenta
@@ -689,7 +690,8 @@ with sync_playwright() as pw:
     check("sem rota, não mostra 'Rota em GPX'", not page.locator("#btn-gpx-export").is_visible())
     page.screenshot(path=os.path.join(OUT, "menu.png"))
 
-    # estradas com curvas
+    # camadas → estradas com curvas
+    page.click("#btn-layers"); page.wait_for_timeout(300)
     page.click("#btn-curvy"); page.wait_for_timeout(800)
     check("camada de estradas com curvas desenha as estradas", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && l.options.color === '#DC2626').length") >= 1)
     page.click("#btn-curvy"); page.wait_for_timeout(200)
@@ -1362,6 +1364,59 @@ with sync_playwright() as pw:
     if not QUIET: print("rodou", db)
     check("rodar com dois dedos continua a funcionar (depois de 15° de torção)", 15 < abs(db) < 35, db)
     check("só a mota desliza: os outros marcadores não têm atraso", page.evaluate("getComputedStyle(document.querySelector('.leaflet-marker-icon:not(.bike-marker)') || document.body).transitionDuration") in ("0s", "") )
+
+    # ---------- antes de arrancar: pôr do sol, bomba, chuva, lama, locais; pausas; camadas; resumo ----------
+    page.evaluate("RC.ui.closeAll(); RC.nav.active() && RC.nav.stop()"); page.wait_for_timeout(300)
+    r = page.evaluate("""() => { const d = new Date(); d.setHours(15, 30, 0, 0);
+      const c = { coords: [[38.72, -9.14]], duration: 3 * 3600, distance: 100000, meta: { total: 100000 }, unpaved: [{ from: 80000, to: 90000 }] };
+      return { line: RC.plancheck._sunLine(c, d.getTime()), none: RC.plancheck._sunLine(Object.assign({}, c, { duration: 600 }), d.getTime()),
+               dec: RC.sun.hhmm(RC.sun.times([38.72, -9.14], new Date(2026, 11, 10, 9)).set), jun: RC.sun.hhmm(RC.sun.times([38.72, -9.14], new Date(2026, 5, 21, 9)).set) }; }""")
+    check("pôr do sol em Lisboa certo no inverno e no verão (17:16 e 21:05)", r["dec"] == "17:16" and r["jun"] == "21:05", r)
+    check("opção que chega de noite avisa (e diz quanta terra fica sem luz)", r["line"] and "17:16" in r["line"] and "sem luz" in r["line"] and r["none"] is None, r)
+    r = page.evaluate("""() => { const now = 1e9, h = { time: [], precipitation: [] };
+      for (let i = 0; i < 80; i++) { h.time.push(now - i * 3600); h.precipitation.push(i < 10 ? 0.5 : i > 50 ? 0.3 : 0); }
+      return [RC.plancheck._mudLevel(h, now, false).level, RC.plancheck._mudLevel(h, now, true).level,
+              RC.plancheck._mudLevel({ time: h.time, precipitation: h.time.map(() => 0) }, now, false).level]; }""")
+    check("lama: chuva recente pesa mais; terra má fica com lama mais depressa; sem chuva não há aviso", r == [1, 2, 0], r)
+    page.evaluate("RC.settings.tankKm = 200; RC.fuel.setUsed(190)")
+    page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    state["mode"] = "base"
+    page.evaluate("RC.ui.chooseDest(%s, 'Destino')" % json.dumps(ll(0, 3000))); page.wait_for_timeout(300)
+    page.click("#btn-confirm-route"); page.wait_for_timeout(2500)
+    xs = page.evaluate("[...document.querySelectorAll('#route-choices-list .opt-x')].map(e => e.innerText)")
+    check("depósito curto: a opção diz em que bomba da rota abastecer", any("Abastecer: Galp" in x for x in xs), xs)
+    check("chuva no caminho aparece na opção", any("de chuva" in x for x in xs), xs)
+    page.evaluate("document.querySelector('#route-choices-list .sheet-opt').click()"); page.wait_for_timeout(800)
+    check("a bomba escolhida fica marcada no mapa", page.evaluate("Object.values(RC.map._layers).some(l => l.options && l.options.icon && /⛽/.test(l.options.icon.options.html || ''))"))
+    page.evaluate("RC.settings.tankKm = 0; RC.saveSettings()")
+    page.evaluate("RC.sights._reset(); RC.sights.onPosition(%s, 40, 0)" % json.dumps(ll(0, 1200))); page.wait_for_timeout(500)
+    t = page.evaluate("document.getElementById('ask-bar').innerText")
+    check("a andar: aviso pequeno do castelo à frente, com a distância", "Castelo da Serra" in t and "300 m" in t, t)
+    page.evaluate("RC.sights.onPosition(%s, 40, 0)" % json.dumps(ll(0, 1250))); page.wait_for_timeout(300)
+    page.evaluate("RC.nav.stop()"); page.wait_for_timeout(300); page.evaluate("RC.ui.closeAll()")
+    page.evaluate("RC.sights.openNearby(%s)" % json.dumps(ll(0, 0))); page.wait_for_timeout(600)
+    t = page.evaluate("document.getElementById('near-body').innerText")
+    check("perto de ti: um sítio para comer e um para ver", "Tasca do Zé" in t and "Castelo da Serra" in t, t)
+    page.evaluate("RC.ui.closeAll()")
+    page.evaluate("""() => { const now = Date.now(), pts = []; for (let i = 0; i < 100; i++) pts.push([%f + i * 0.0003, %f, Math.round(now / 1000) + i * 5, 40, 20]);
+      return Promise.all([RC.db.set('trips', 'tz1', { id: 'tz1', start: now - 3600e3, end: now - 3000e3, km: 3.3, moving: 600, vmax: 88, leanL: 31, leanR: 25, pts: pts }),
+        RC.db.set('trips', 'nz1', { id: 'nz1', kind: 'nav', start: now - 3500e3, end: now - 3100e3, km: 3, moving: 500, vmax: 80, pts: [] })]); }""" % (LAT0, LON0))
+    page.click("#btn-plan-trip"); page.wait_for_timeout(300)
+    page.click("#btn-layers"); page.wait_for_timeout(300)
+    page.click("#btn-layer-ridden"); page.wait_for_timeout(800)
+    check("camada 'Por onde já passei' desenha as voltas gravadas", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && l.options.color === '#A78BFA').length") >= 1)
+    page.evaluate("RC.map.setZoom(13)"); page.wait_for_timeout(300)
+    page.click("#btn-layer-dirt"); page.wait_for_timeout(1200)
+    check("camada 'Estradas de terra' desenha a terra da zona", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && ['#E0A867','#A0522D','#6B3E1F'].includes(l.options.color)).length") >= 1)
+    page.click("#btn-layer-ridden"); page.click("#btn-layer-dirt"); page.wait_for_timeout(200)
+    check("camadas desligam-se", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && ['#A78BFA','#E0A867','#A0522D'].includes(l.options.color)).length") == 0)
+    page.evaluate("RC.ui.closeAll()")
+    page.click("#btn-plan-trip"); page.wait_for_timeout(300)
+    page.click("#btn-stats"); page.wait_for_timeout(800)
+    t = page.evaluate("document.getElementById('stats-body').innerText")
+    ids = page.evaluate("RC.stats._rides().then(l => l.map(t => t.id))")
+    check("resumo do mês: a viagem que coincide com uma volta gravada não conta duas vezes", "tz1" in ids and "nz1" not in ids and "31°" in t and "km" in t, [ids, t])
+    page.evaluate("RC.ui.closeAll()")
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

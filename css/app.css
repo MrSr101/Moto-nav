@@ -413,3 +413,29 @@ body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.8
 .day-head b { font-size: 14px; color: var(--accent); }
 .day-head span { font-size: 12px; color: var(--muted); font-weight: 700; }
 .trips-list .day-head:first-child { padding-top: 2px; }
+
+/* opções de rota: linhas curtas por baixo (pôr do sol, bomba, chuva, lama, locais) */
+.opt-x { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.opt-x small { font-size: 13px; font-weight: 600; color: var(--muted); line-height: 1.3; }
+/* camadas do mapa */
+.layer-list { display: flex; flex-direction: column; gap: 10px; }
+.layer-row { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 10px 16px; border-radius: 16px; background: var(--surface-2);
+  border: 1px solid var(--line); color: var(--text); font-family: inherit; font-size: 16px; font-weight: 600; text-align: left; }
+.layer-row span { font-size: 22px; }
+.layer-row i { margin-left: auto; width: 44px; height: 26px; border-radius: 13px; background: var(--line); position: relative; transition: background .2s; }
+.layer-row i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .2s; }
+.layer-row.active { border-color: var(--accent); }
+.layer-row.active i { background: var(--accent); }
+.layer-row.active i::after { left: 21px; }
+/* perto de ti */
+.near-title { margin: 10px 2px 6px; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.near-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; margin-bottom: 8px; padding: 8px 14px; border-radius: 14px;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--text); font-family: inherit; font-size: 15px; font-weight: 600; text-align: left; }
+.near-row .near-ic { font-size: 22px; }
+.near-row small { margin-left: auto; color: var(--muted); font-weight: 600; white-space: nowrap; }
+/* resumo */
+.stats-head { display: flex; align-items: center; gap: 10px; }
+.stats-head h3 { flex: 1; text-align: center; margin: 0; }
+#stats-seg { margin: 12px auto; }
+.stats-canvas { width: 100%; height: 170px; margin-bottom: 12px; border-radius: 14px; background: var(--surface-2); }
+.map-emoji { font-size: 20px; line-height: 22px; text-align: center; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }

@@ -73,7 +73,10 @@
     (R.c.unpaved || []).forEach(function (run) {
       var part = coords.filter(function (p, k) { return R.meta.cum[k] >= run.from - 5 && R.meta.cum[k] <= run.to + 5; });
       if (part.length > 1) layers.push(line(part, { color: "#8B5A2B", weight: 6, opacity: 0.95, dashArray: "10 8", lineCap: "butt" }));
+      if (run.mud && part.length) layers.push(L.marker(part[0], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [22, 22], html: "💧" }) }).addTo(RC.map));
     });
+    // bomba onde abastecer (quando o depósito não chega ao fim)
+    if (R.c.fuelStop) layers.push(L.marker([R.c.fuelStop.lat, R.c.fuelStop.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [26, 26], html: "⛽" }) }).addTo(RC.map));
     passedLayer = line([], { color: "#6B7378", weight: 8, opacity: 0.85, lineCap: "round" });
     layers.push(passedLayer);
     // volta: setas pequenas com o sentido
@@ -100,6 +103,7 @@
     setChip(target.label, R.subDefault);
     if (RC.radars) RC.radars.setRoute(c.coords);
     if (RC.grade && !silent) RC.grade.setRoute(c.coords);
+    if (RC.plancheck && !silent) RC.plancheck.begin(c);
     else if (RC.grade) setTimeout(function () { if (R && R.c === c) RC.grade.setRoute(c.coords); }, 3000);
     if (RC.state.lastLatLng) hud(project(RC.state.lastLatLng).along);
     // guarda o mapa ao longo da rota, para a navegação continuar se a rede falhar (Definições → Guardar a rota)
@@ -440,7 +444,8 @@
       var ahead = d.from - along;
       if (!spoken && !R.dirtWarned[i] && ahead > -20 && ahead < Math.max(300, warnDist)) {
         R.dirtWarned[i] = true; spoken = true;
-        RC.speak((ahead > 60 ? "Daqui a " + RC.sayDist(Math.round(ahead / 50) * 50) + ", a" : "A") + " estrada passa a ser de terra durante " + RC.sayDist(d.len) + ". Vai com calma.", { urgent: true });
+        RC.speak((ahead > 60 ? "Daqui a " + RC.sayDist(Math.round(ahead / 50) * 50) + ", a" : "A") + " estrada passa a ser de terra durante " + RC.sayDist(d.len) + "." +
+          (d.mud === 2 ? " Choveu nos últimos dias, deve ter lama." : d.mud === 1 ? " Pode ter lama." : "") + " Vai com calma.", { urgent: true });
       }
     });
     // indicações de direção: uma vez mais cedo ("daqui a 400 metros…") e outra mesmo antes

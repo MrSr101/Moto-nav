@@ -1,4 +1,4 @@
-/* curvymap.js — camada "Estradas com curvas" (liga-se no menu Viagem; desligada por omissão).
+/* curvymap.js — camada "Estradas com curvas" (menu ☰ Viagem → Camadas; desligada por omissão).
    Pinta as estradas mais sinuosas da zona que estás a ver: amarelo, laranja e vermelho (mais curvas).
    Dados em data/curvy/ (gerados por tools/build_data.py). Tocar numa estrada escolhe-a como destino. */
 "use strict";
@@ -32,7 +32,9 @@
           load(key).then(function (secs) {
             if (!on) return;
             secs.forEach(function (s) {
-              L.polyline(s.pts, { color: COLORS[s.level], weight: 2 + s.level, opacity: 0.8, lineCap: "round" })
+              // com a camada "Por onde já passei": as que já fizeste ficam esbatidas
+              var done = RC.layers && RC.layers.doneFraction(s.pts) >= 0.6;
+              L.polyline(s.pts, { color: COLORS[s.level], weight: 2 + s.level, opacity: done ? 0.3 : 0.8, dashArray: done ? "4 6" : null, lineCap: "round" })
                 .on("click", function (e) {
                   L.DomEvent.stopPropagation(e);
                   RC.ui.chooseDest([e.latlng.lat, e.latlng.lng], "Estrada com curvas");
@@ -53,6 +55,7 @@
   }
 
   RC.curvyMap = {
+    redraw: function () { if (!on) return; layer.clearLayers(); shown = {}; refresh(); },
     toggle: function () { set(!on); RC.toast(on ? "Estradas com curvas: amarelo, laranja e vermelho (mais curvas)" : "Camada de curvas escondida", 3500); },
     init: function () { RC.map.on("moveend", refresh); if (RC.settings.curvyLayer) set(true); }
   };
