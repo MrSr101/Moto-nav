@@ -76,7 +76,6 @@ jobs:
             done
           done
       - name: Valhalla
-      - name: Valhalla
         run: |
           set +e
           V="https://valhalla1.openstreetmap.de/route"
