@@ -80,10 +80,15 @@ def main():
                 if not detoured and d > 0.4 * total and total > 6000:
                     detoured = True
                     here = coords[k]
+                    # sai na perpendicular à estrada (para o lado, não ao longo dela)
+                    nb = coords[min(k + 3, len(coords) - 1)]
+                    de, dn = (nb[1] - here[1]) * math.cos(math.radians(here[0])), nb[0] - here[0]
+                    nn = math.hypot(de, dn) or 1
+                    pe, pn = dn / nn, -de / nn
                     for j in range(1, 15):
-                        fx(offset(here, 25 * j, 0), 12, 90, 10); page.wait_for_timeout(60)
+                        fx(offset(here, 25 * j * pe, 25 * j * pn), 12, None, 10); page.wait_for_timeout(60)
                     # espera pelo recálculo (servidores reais) a mandar a posição fora da rota de 2 em 2 s, como o GPS
-                    far = offset(here, 25 * 14, 0)
+                    far = offset(here, 25 * 14 * pe, 25 * 14 * pn)
                     for _ in range(15):
                         if page.evaluate("RC.diag._trips().slice(-1)[0].ev.some(e => e[1] === 'recalculo')"):
                             break

@@ -1577,6 +1577,11 @@ with sync_playwright() as pw:
     tr = page.evaluate("(t => [t.label, t.route.length > 10, t.fixes.length > 100])(RC.diag._trips().slice(-1)[0])")
     check("caixa negra: guarda a rota e as posições da viagem", tr[0] == "Volta GPS" and tr[1] and tr[2], tr)
     page.evaluate("RC.nav.active() && RC.nav.clear()")
+    page.evaluate("(c) => RC.candidateFromCoords(RC.resample(c, 20)).then(cand => RC.nav.start(cand, { dest: c[1], label: 'Reta', mode: 'gpx' }))", [ll(0, 0), ll(0, 3000)]); page.wait_for_timeout(600)
+    for yy in list(range(0, 801, 20)) + list(range(780, 400, -20)):
+        p = ll(2, yy); page.evaluate("([la, lo]) => RC.onPosition({coords: {latitude: la, longitude: lo, accuracy: 5, speed: 9, heading: null}, timestamp: Date.now()})", [p[0], p[1]])
+    check("a andar no sentido contrário da rota: avisa", "contrario" in page.evaluate("RC.diag._trips().slice(-1)[0].ev.map(e => e[1])"))
+    page.evaluate("RC.nav.active() && RC.nav.clear()")
     state["stadia_off"] = True
     page.evaluate("RC.ui.chooseDest(%s, 'Destino')" % json.dumps(ll(0, 3000))); page.wait_for_timeout(300)
     n0 = len(state.get("valhalla", []))

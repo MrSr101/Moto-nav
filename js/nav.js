@@ -510,6 +510,13 @@
         return;
       }
     }
+    // a andar no sentido contrário da rota (deste meia-volta sem querer): avisa uma vez a cada 2 min
+    if (along > (R.maxAlong || 0)) R.maxAlong = along;
+    if (R.maxAlong - along > 250 && (st.lastSpeedKmh || 0) > 10 && p.d < 40 && Date.now() - (R.wrongWay || 0) > 120000) {
+      R.wrongWay = Date.now();
+      RC.speak("Vais no sentido contrário da rota. Quando puderes, inverte a marcha.", { urgent: true });
+      if (RC.diag) RC.diag.ev("contrario", Math.round(along));
+    }
     if (!R.arrived && !R.rerouting && p.d > 60 && st.lastAccuracy < 50) {
       if (++R.offStrikes >= 3) { reroute(latlng, along); return; }
     } else if (p.d <= 40) R.offStrikes = 0;
@@ -584,6 +591,7 @@
     start: start, clear: clear, stop: stop, onPosition: onPosition, idleRoad: idleRoad, fitPod: fitPod, shortDur: shortDur, detour: detour, resume: resume,
     active: function () { return !!R; },
     onDetour: function () { return !!(R && R.target.resume); },
+    _debug: function () { return R && { strikes: R.offStrikes, rerouting: R.rerouting, arrived: R.arrived, along: R.lastAlong, outliers: R.outliers, detourHere: R.detourHere }; },
     coords: function () { return R ? R.coords : null; },
     // metros até à próxima viragem (zoom pela velocidade)
     nextTurn: function () { var t = RC.nav.nextTurnInfo(); return t ? t.d : null; },
