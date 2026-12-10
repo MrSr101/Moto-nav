@@ -82,11 +82,16 @@ def main():
                     here = coords[k]
                     for j in range(1, 15):
                         fx(offset(here, 25 * j, 0), 12, 90, 10); page.wait_for_timeout(60)
-                    page.wait_for_timeout(9000)  # tempo para recalcular com os servidores reais
-                    reroutes0 = page.evaluate("RC.diag ? RC.diag._trips().slice(-1)[0].ev.filter(e => e[1] === 'recalculo').length : -1")
+                    # espera pelo recálculo (servidores reais) a mandar a posição fora da rota de 2 em 2 s, como o GPS
+                    far = offset(here, 25 * 14, 0)
+                    for _ in range(15):
+                        if page.evaluate("RC.diag._trips().slice(-1)[0].ev.some(e => e[1] === 'recalculo')"):
+                            break
+                        fx(far, 0, None, 8); page.wait_for_timeout(2000)
+                    reroutes0 = page.evaluate("RC.diag._trips().slice(-1)[0].ev.filter(e => e[1] === 'recalculo').length")
                     np = page.evaluate("(p => p && {coords: p.coords, along: p.along})(RC.nav.progress())")
-                    if not np:
-                        break
+                    if not np or not reroutes0:
+                        break  # sem recálculo: o teste abaixo regista a falha (não continua a "teleportar" o condutor)
                     coords = np["coords"]; cum = [0]
                     for kk in range(1, len(coords)):
                         la1, lo1 = coords[kk - 1]; la2, lo2 = coords[kk]
