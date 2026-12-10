@@ -31,6 +31,20 @@ jobs:
           curl -s "https://api.open-meteo.com/v1/forecast?latitude=38.800,39.100&longitude=-9.300,-8.900&hourly=precipitation,precipitation_probability,weather_code&past_days=3&forecast_days=3&timeformat=unixtime&timezone=GMT" \
             | jq -c 'if type == "array" then map({n: (.hourly.time|length), first: .hourly.time[0], mm: ([.hourly.precipitation[] // 0] | add), prob_nulls: ([.hourly.precipitation_probability[] | select(. == null)] | length)}) else . end'
           echo "== agora (UTC):"; date -u +%s
+      - name: Valhalla trace_route (repetir uma volta gravada com indicações)
+        run: |
+          set +e
+          curl -s "https://router.project-osrm.org/route/v1/driving/-9.14,38.72;-9.38,38.80?overview=full&geometries=geojson" > o.json
+          jq -c '{km: (.routes[0].distance/1000), n: (.routes[0].geometry.coordinates|length)}' o.json
+          # pontos de ~em ~ (como uma volta gravada), ao contrário também
+          jq -c '[.routes[0].geometry.coordinates | to_entries[] | select(.key % 3 == 0) | .value | {lat: .[1], lon: .[0]}]' o.json > shape.json
+          jq 'length' shape.json
+          for dir in normal inverso; do
+            if [ $dir = inverso ]; then jq 'reverse' shape.json > s2.json; else cp shape.json s2.json; fi
+            jq -c '{shape: ., costing: "motorcycle", shape_match: "map_snap", directions_options: {units: "km", language: "pt-PT"}}' s2.json > body.json
+            curl -s -X POST -H "Content-Type: application/json" --data @body.json "https://valhalla1.openstreetmap.de/trace_route" > t.json
+            echo "== $dir"; jq -c '{err: .error, code: .error_code, km: .trip.summary.length, s: .trip.summary.time, legs: (.trip.legs|length), man: (.trip.legs[0].maneuvers|length), first: [.trip.legs[0].maneuvers[0:5][] | .instruction]}' t.json | cut -c1-900
+          done
       - name: Valhalla
         run: |
           set +e
