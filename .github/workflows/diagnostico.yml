@@ -57,14 +57,25 @@ jobs:
           jq -c '{locations: ., costing: "motorcycle", directions_options: {units: "km", language: "pt-PT"}}' pts2.json > rb.json
           echo "pontos: $(jq length pts2.json)"
           curl -s -X POST -H "Content-Type: text/plain" --data @rb.json "https://valhalla1.openstreetmap.de/route" | jq -c '{err: .error, km: .trip.summary.length, man: (.trip.legs[0].maneuvers|length)}'
-      - name: Quadrados do mapa (rapidez e CORS)
+      - name: Quadrados do mapa (rapidez e CORS, com Referer da app)
         run: |
           set +e
-          for u in "https://a.tile.openstreetmap.fr/osmfr/15/15560/12470.png" "https://a.basemaps.cartocdn.com/rastertiles/voyager/14/7780/6235@2x.png" "https://b.basemaps.cartocdn.com/rastertiles/voyager/14/7780/6235@2x.png"; do
-            echo "== $u"
-            curl -s -o /dev/null -D h.txt -H "Origin: https://mrsr101.github.io" -w "http=%{http_code} tempo=%{time_total}s bytes=%{size_download} proto=%{http_version}\n" "$u"
-            grep -i "access-control-allow-origin\|cache-control\|content-type" h.txt
+          R="https://mrsr101.github.io/Moto-nav/"
+          for u in \
+            "https://a.tile.openstreetmap.fr/osmfr/15/15560/12470.png" \
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/12470/15560" \
+            "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/12470/15560" \
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/15/12470/15560" \
+            "https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/15/12470/15560" \
+            "https://a.tile.opentopomap.org/15/15560/12470.png" \
+            "https://tile.openstreetmap.de/15/15560/12470.png" \
+            "https://a.basemaps.cartocdn.com/rastertiles/voyager/15/15560/12470@2x.png" \
+            "https://tiles.openfreemap.org/styles/liberty" ; do
+            for i in 1 2; do
+              curl -s -o t.bin -D h.txt -H "Origin: https://mrsr101.github.io" -H "Referer: $R" -w "%{http_code} %{time_total}s %{size_download}B" "$u"; echo "  $(md5sum < t.bin | cut -c1-8) $(grep -i '^access-control-allow-origin' h.txt | tr -d '\r')  $u"
+            done
           done
+      - name: Valhalla
       - name: Valhalla
         run: |
           set +e
