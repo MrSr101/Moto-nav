@@ -57,6 +57,14 @@ jobs:
           jq -c '{locations: ., costing: "motorcycle", directions_options: {units: "km", language: "pt-PT"}}' pts2.json > rb.json
           echo "pontos: $(jq length pts2.json)"
           curl -s -X POST -H "Content-Type: text/plain" --data @rb.json "https://valhalla1.openstreetmap.de/route" | jq -c '{err: .error, km: .trip.summary.length, man: (.trip.legs[0].maneuvers|length)}'
+      - name: Quadrados do mapa (rapidez e CORS)
+        run: |
+          set +e
+          for u in "https://a.tile.openstreetmap.fr/osmfr/15/15560/12470.png" "https://a.basemaps.cartocdn.com/rastertiles/voyager/14/7780/6235@2x.png" "https://b.basemaps.cartocdn.com/rastertiles/voyager/14/7780/6235@2x.png"; do
+            echo "== $u"
+            curl -s -o /dev/null -D h.txt -H "Origin: https://mrsr101.github.io" -w "http=%{http_code} tempo=%{time_total}s bytes=%{size_download} proto=%{http_version}\n" "$u"
+            grep -i "access-control-allow-origin\|cache-control\|content-type" h.txt
+          done
       - name: Valhalla
         run: |
           set +e
