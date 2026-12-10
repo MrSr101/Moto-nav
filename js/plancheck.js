@@ -5,10 +5,12 @@
    🌧 chuva no caminho à hora a que lá passas, e 🕓 a que horas sair para a evitar
    💧 lama provável nos troços de terra (chuva dos últimos 3 dias, a mais recente pesa mais)
    📍 locais bonitos por onde a rota passa (castelos, miradouros, cascatas…)
+   💨 rajadas de vento DE LADO (previsão do Open-Meteo para o sítio e a hora: rajada × seno do ângulo entre o
+      vento e a estrada), na rota (≥ 45 km/h) e nas pontes (≥ 30 km/h: lá em cima sopra mais e não há abrigo)
    Na navegação: avisa por voz a ~2 km da bomba escolhida (onPosition) e a voz da terra junta "pode ter lama". */
 "use strict";
 (function (RC) {
-  var seq = 0, stop = null, stopWarned = false;
+  var seq = 0, stop = null, stopWarned = false, bridges = [];
   // tipo → [emoji, interesse, nome quando não tem nome]
   var SIGHT = {
     "historic=castle": ["🏰", 5, "Castelo"], "natural=waterfall": ["💦", 5, "Cascata"], "tourism=viewpoint": ["🔭", 4, "Miradouro"],
@@ -89,6 +91,13 @@
     var f = bad ? 0.6 : 1;
     return { level: idx >= 10 * f ? 2 : idx >= 4 * f ? 1 : 0, mm: raw };
   }
+  // rajada de lado à hora t num ponto com a estrada no rumo hd: rajada × |seno(vento − estrada)|
+  function crossGust(h, t, hd) {
+    if (!h || hd == null || !h.wind_gusts_10m || !h.wind_direction_10m) return null;
+    var i = nearestHour(h, t), g = h.wind_gusts_10m[i], dir = h.wind_direction_10m[i];
+    if (g == null || dir == null) return null;
+    return { lat: g * Math.abs(Math.sin((dir - hd) * Math.PI / 180)), gust: g, t: h.time[i] * 1000 };
+  }
   function worstRain(pts, list, now, dur, total, offset) {
     var w = null;
     pts.forEach(function (s) {
@@ -102,11 +111,26 @@
   function weatherLines(list, now, paint, my) {
     var reqs = [], per = list.map(function (c) {
       var total = c.meta && c.meta.total || c.distance, cum = c.meta && c.meta.cum || RC.cumDist(c.coords), step = Math.max(5000, total / 8), rain = [], mud = [];
+      // rumo da estrada num ponto (para o vento de lado): de 100 m antes a 100 m depois
+      function heading(i) {
+        var a0 = i, a1 = i;
+        while (a0 > 0 && cum[i] - cum[a0] < 100) a0--;
+        while (a1 < cum.length - 1 && cum[a1] - cum[i] < 100) a1++;
+        return a0 === a1 ? null : RC.bearingOf(c.coords[a0], c.coords[a1]);
+      }
       for (var a = 0, k = 0; a < total - step / 3; a += step) {
         while (k < cum.length - 1 && cum[k] < a) k++;
-        rain.push({ p: c.coords[k], along: a, k: reqs.length }); reqs.push(c.coords[k]);
+        rain.push({ p: c.coords[k], along: a, k: reqs.length, hd: heading(k) }); reqs.push(c.coords[k]);
       }
-      rain.push({ p: c.coords[c.coords.length - 1], along: total, k: reqs.length }); reqs.push(c.coords[c.coords.length - 1]); // o destino
+      rain.push({ p: c.coords[c.coords.length - 1], along: total, k: reqs.length, hd: heading(c.coords.length - 1) }); reqs.push(c.coords[c.coords.length - 1]); // o destino
+      // pontes (nome da estrada "Ponte …"): um ponto a meio de cada uma, no máx. 4
+      var br = [];
+      (c.roads || []).forEach(function (r, ri) {
+        if (br.length >= 4 || !/^ponte\b/i.test(r.name || "")) return;
+        var next = c.roads[ri + 1], mid = next ? (r.along + next.along) / 2 : r.along + 300, k3 = 0;
+        while (k3 < cum.length - 1 && cum[k3] < mid) k3++;
+        br.push({ name: r.name, p: c.coords[k3], along: mid, k: reqs.length, hd: heading(k3) }); reqs.push(c.coords[k3]);
+      });
       // troços de terra juntos quando ficam a menos de 1 km uns dos outros (um ponto por grupo, no máx. 6)
       var groups = [];
       (c.unpaved || []).forEach(function (r) {
@@ -118,16 +142,17 @@
         while (k2 < cum.length - 1 && cum[k2] < mid) k2++;
         mud.push({ g: g, along: mid, k: reqs.length }); reqs.push(c.coords[k2]);
       });
-      return { c: c, total: total, rain: rain, mud: mud };
+      return { c: c, total: total, rain: rain, mud: mud, br: br };
     });
     if (!reqs.length || reqs.length > 90 || !navigator.onLine) return;
     var url = "https://api.open-meteo.com/v1/forecast?latitude=" + reqs.map(function (p) { return p[0].toFixed(3); }).join(",") +
       "&longitude=" + reqs.map(function (p) { return p[1].toFixed(3); }).join(",") +
-      "&hourly=precipitation,precipitation_probability,weather_code&past_days=3&forecast_days=3&timeformat=unixtime&timezone=GMT";
+      "&hourly=precipitation,precipitation_probability,weather_code,wind_gusts_10m,wind_direction_10m&past_days=3&forecast_days=3&timeformat=unixtime&timezone=GMT";
     RC.fetchJson(url, null, 12000).then(function (d) {
       if (my !== seq) return;
       var res = Array.isArray(d) ? d : [d];
-      per.forEach(function (o, idx) {
+      per.forEach(function (o, idx) { try { one(o, idx); } catch (e) {} }); // um erro numa opção não apaga as outras
+      function one(o, idx) {
         var dur = o.c.duration, w = worstRain(o.rain, res, now, dur, o.total, 0);
         if (w && w.prob >= 40) {
           paint(idx, "🌧 " + w.prob + "% de " + (w.code >= 95 ? "trovoada" : "chuva") + (w.along < 1000 ? " à saída" : " ao km " + km(w.along)) + " (" + hhmm(w.t) + ")");
@@ -137,6 +162,21 @@
             if (w2 && w2.prob <= 25) { paint(idx, "🕓 Se saíres às " + hhmm(now + off * 1000) + ", quase sem chuva (" + w2.prob + "%)"); break; }
           }
         }
+        // 💨 vento de lado
+        var side = null;
+        o.rain.forEach(function (s) {
+          var g = crossGust(res[s.k] && res[s.k].hourly, now / 1000 + dur * (s.along / Math.max(1, o.total)), s.hd);
+          if (g && (!side || g.lat > side.lat)) { side = g; side.along = s.along; }
+        });
+        if (side && side.lat >= 45) paint(idx, "💨 Rajadas de lado até " + Math.round(side.lat) + " km/h ao km " + km(side.along) + " (" + hhmm(side.t) + ")");
+        o.c.windBridges = [];
+        o.br.forEach(function (b) {
+          var g = crossGust(res[b.k] && res[b.k].hourly, now / 1000 + dur * (b.along / Math.max(1, o.total)), b.hd);
+          if (g && g.lat >= 30) {
+            o.c.windBridges.push({ lat: b.p[0], lon: b.p[1], name: b.name, gust: Math.round(g.lat) });
+            paint(idx, "💨 Vento de lado na " + b.name + ": rajadas até " + Math.round(g.lat) + " km/h");
+          }
+        });
         var mudM = 0, sure = false, mm = 0;
         o.mud.forEach(function (m) {
           var h = res[m.k] && res[m.k].hourly;
@@ -147,7 +187,7 @@
           if (lv.level) { mudM += m.g.runs.reduce(function (s, r) { return s + r.len; }, 0); sure = sure || lv.level === 2; mm = Math.max(mm, lv.mm); }
         });
         if (mudM) paint(idx, "💧 " + (sure ? "Lama provável" : "Pode ter lama") + " em " + RC.fmtDist(mudM) + " de terra (" + Math.round(mm) + " mm de chuva em 3 dias)");
-      });
+      }
     }).catch(function () {});
   }
 
@@ -175,9 +215,15 @@
   }
 
   /* Na navegação: aviso da bomba escolhida a ~2 km (uma vez) */
-  function begin(c) { stop = c.fuelStop || null; stopWarned = false; }
+  function begin(c) { stop = c.fuelStop || null; stopWarned = false; bridges = (c.windBridges || []).slice(); }
   function onPosition(latlng) {
-    if (!stop || stopWarned || !RC.nav.active()) return;
+    if (!RC.nav.active()) return;
+    bridges = bridges.filter(function (b) {
+      if (RC.fastDist(latlng, [b.lat, b.lon]) > 1500) return true;
+      RC.speak("Atenção, na " + b.name + " há rajadas de vento de lado até " + b.gust + " à hora. Segura bem o guiador.");
+      return false;
+    });
+    if (!stop || stopWarned) return;
     var d = RC.fastDist(latlng, [stop.lat, stop.lon]);
     if (d < 2200) {
       stopWarned = true;
@@ -186,5 +232,5 @@
   }
 
   RC.plancheck = { forChoices: forChoices, begin: begin, onPosition: onPosition, sightOf: sightOf, SIGHT: SIGHT,
-    _sunLine: sunLine, _mudLevel: mudLevel };
+    _sunLine: sunLine, _mudLevel: mudLevel, _crossGust: crossGust };
 })(window.RC);

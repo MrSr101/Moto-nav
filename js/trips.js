@@ -115,6 +115,20 @@
   /* ---------- Dados de uma volta (tocar na volta da lista) ----------
      As voltas ficam guardadas no telemóvel (IndexedDB) até as apagares; só se perdem se limpares os
      dados do site/da app no Chrome. */
+  function again(t, reverse) {
+    var coords = (t.pts || []).map(function (p) { return [p[0], p[1]]; });
+    if (coords.length < 2) { RC.toast("Esta volta não tem trajeto gravado."); return; }
+    if (reverse) coords.reverse();
+    var name = (reverse ? "Ao contrário · " : "Repetir · ") + (t.dest || fmtDate(t.start));
+    RC.ui.closeAll();
+    RC.$("search-label").textContent = "A preparar a volta…";
+    RC.followTrack(coords).then(function (c) {
+      if (!c) { RC.toast("Não consegui preparar esta volta. Verifica a internet."); RC.$("search-label").textContent = ""; return; }
+      var loop = RC.fastDist(coords[0], coords[coords.length - 1]) < 500;
+      // modo "gpx": se saíres da rota, volta a juntar-se a ela (não inventa outro caminho)
+      RC.nav.start(c, { dest: loop ? null : coords[coords.length - 1], label: name, mode: loop ? "loop" : "gpx" });
+    });
+  }
   function detail(t, from) {
     from = from || (t.kind === "nav" ? "navs-sheet" : "trips-sheet");
     var mov = Math.max(t.moving, 1), avg = t.moving >= 60 ? t.km / (mov / 3600) : 0;
@@ -141,6 +155,9 @@
     RC.$("tripd-sheet").dataset.from = from;
     RC.$("btn-tripd-gpx").onclick = function () { RC.download("volta-" + new Date(t.start).toISOString().slice(0, 10) + ".gpx", toGPX("Volta " + fmtDate(t.start), t.pts), "application/gpx+xml"); };
     RC.$("btn-tripd-close").onclick = function () { RC.ui.close("tripd-sheet"); };
+    // fazer outra vez a mesma volta, no mesmo sentido ou ao contrário (as curvas parecem outra estrada)
+    RC.$("btn-tripd-again").onclick = function () { again(t, false); };
+    RC.$("btn-tripd-rev").onclick = function () { again(t, true); };
     RC.$("btn-tripd-del").onclick = function () {
       if (!window.confirm(t.kind === "nav" ? "Apagar esta viagem?" : "Apagar esta volta?")) return;
       RC.db.del("trips", t.id).then(function () { RC.ui.close("tripd-sheet"); RC.ui.open(from); if (t.kind === "nav") renderNavs(); else renderList(); });

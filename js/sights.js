@@ -1,7 +1,8 @@
 /* sights.js — locais bonitos e pausas (base local data/poi, sem rede).
-   A andar (≥ 8 km/h): quando um castelo, miradouro, cascata… fica a menos de 300–500 m à tua frente, aparece
-   um aviso pequeno ("🏰 Castelo de Almourol · 300 m à direita"), sem voz, no máximo um por minuto e cada
-   local uma vez. Desliga-se em Definições (settings.sights === false).
+   A andar (≥ 8 km/h): quando um castelo, miradouro, cascata… fica a ~1 km à tua frente (tempo para decidir),
+   aparece um aviso pequeno ("🏰 Castelo de Almourol · 1 km à direita") com "Ir": vai lá sem perder a rota
+   (RC.nav.detour) e depois continua. Sem voz, no máximo um por minuto e cada local uma vez.
+   Desliga-se em Definições (settings.sights === false).
    Parado 2 min depois de andar ≥ 5 min: pergunta se queres ver sítios para uma pausa → painel "Perto de ti"
    (cafés e restaurantes até 3 km, locais bonitos até 10 km). O painel também abre no menu ☰ Viagem. */
 "use strict";
@@ -13,7 +14,7 @@
 
   function lookAhead(latlng, heading) {
     RC.poi.rowsNear(latlng, 0).then(function (rows) {
-      var best = null, box = 0.006;
+      var best = null, box = 0.012;
       rows.forEach(function (r) {
         if (Math.abs(r.lat - latlng[0]) > box || Math.abs(r.lon - latlng[1]) > box * 1.3) return;
         var s = RC.plancheck.sightOf(r);
@@ -21,15 +22,16 @@
         var key = s.type + s.lat + s.lon;
         if (seen[key]) return;
         var d = RC.fastDist(latlng, [s.lat, s.lon]);
-        if (d > (s.score >= 4 ? 500 : 300)) return;
+        if (d > 1200 || d < 150) return; // ~1 km antes: dá tempo de pensar se vais
         var rel = RC.angleDiff(heading, RC.bearingOf(latlng, [s.lat, s.lon]));
-        if (Math.abs(rel) > 70 && d > 80) return; // já ficou para trás
+        if (Math.abs(rel) > 50) return; // fica para trás ou muito para o lado
         s.key = key; s.d = d; s.rel = rel;
         if (!best || s.score > best.score || (s.score === best.score && d < best.d)) best = s;
       });
       if (!best || Date.now() - lastPop < 60000) return;
       seen[best.key] = true; lastPop = Date.now();
-      RC.ask(best.emoji + " " + best.name + " · " + (best.d < 80 ? "aqui" : RC.fmtDist(Math.round(best.d / 50) * 50) + " " + side(best.rel)), [["👍"]], 9000);
+      var s = best;
+      RC.ask(s.emoji + " " + s.name + " · " + RC.fmtDist(Math.round(s.d / 100) * 100) + " " + side(s.rel), [["Ir", function () { RC.nav.detour([s.lat, s.lon], s.name); }], ["✕"]], 15000);
     }).catch(function () {});
   }
 
@@ -83,7 +85,11 @@
       body.innerHTML = html || '<div class="note">Não encontrei nada perto.</div>';
       body.querySelectorAll(".near-row").forEach(function (b) {
         var it = (b.dataset.g === "f" ? food : see)[+b.dataset.i];
-        b.addEventListener("click", function () { RC.ui.close("near-sheet"); RC.ui.chooseDest([it.lat, it.lon], it.name); });
+        // a navegar: vai lá e depois continua a rota; sem rota: escolhe o caminho como um destino normal
+        b.addEventListener("click", function () {
+          RC.ui.close("near-sheet");
+          if (RC.nav.active()) RC.nav.detour([it.lat, it.lon], it.name); else RC.ui.chooseDest([it.lat, it.lon], it.name);
+        });
       });
     }).catch(function () { body.innerHTML = '<div class="note">Não consegui procurar.</div>'; });
   }

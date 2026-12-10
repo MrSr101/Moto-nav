@@ -184,9 +184,9 @@ window.RC = window.RC || {};
   var dbP = null;
   function db() {
     if (!dbP) dbP = new Promise(function (res, rej) {
-      var r = indexedDB.open("rotacurva", 2);
+      var r = indexedDB.open("rotacurva", 3);
       r.onupgradeneeded = function () {
-        ["trips", "kv", "map"].forEach(function (n) { if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); });
+        ["trips", "kv", "map", "photos"].forEach(function (n) { if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); });
       };
       r.onsuccess = function () { res(r.result); };
       r.onerror = function () { dbP = null; rej(r.error); };

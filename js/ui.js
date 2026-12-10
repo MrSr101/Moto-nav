@@ -20,7 +20,10 @@
     "arrival-sheet": "arrival-sheet-scrim",
     "layers-sheet": "layers-sheet-scrim",
     "near-sheet": "near-sheet-scrim",
-    "stats-sheet": "stats-sheet-scrim"
+    "stats-sheet": "stats-sheet-scrim",
+    "photo-sheet": "photo-sheet-scrim",
+    "bike-sheet": "bike-sheet-scrim",
+    "group-sheet": "group-sheet-scrim"
   };
   function isOpen(id) { return $(id).classList.contains("open"); }
   function openPanel(id) {
@@ -231,12 +234,23 @@
     });
 
     // percurso circular
-    var loopKm = 20, slider = $("loop-km-slider");
+    var loopKm = 20, loopMin = 0, slider = $("loop-km-slider");
     function setLoopKm(km) {
-      loopKm = km; slider.value = km; $("loop-km-label").textContent = km + " km";
+      loopKm = km; loopMin = 0; slider.value = km; $("loop-km-label").textContent = km + " km";
       document.querySelectorAll("#loop-dist-row button").forEach(function (b) { b.classList.toggle("active", +b.dataset.km === km); });
+      document.querySelectorAll("#loop-time-row button").forEach(function (b) { b.classList.remove("active"); });
     }
+    // volta pelo tempo que tens: os km saem da velocidade média de cada tipo de volta (routing.js afina)
+    var LOOP_KMH = { fast: 50, curvy: 42, dirt: 26 };
     document.querySelectorAll("#loop-dist-row button").forEach(function (b) { b.addEventListener("click", function () { setLoopKm(+b.dataset.km); }); });
+    document.querySelectorAll("#loop-time-row button").forEach(function (b) {
+      b.addEventListener("click", function () {
+        loopMin = +b.dataset.min;
+        document.querySelectorAll("#loop-dist-row button").forEach(function (x) { x.classList.remove("active"); });
+        document.querySelectorAll("#loop-time-row button").forEach(function (x) { x.classList.toggle("active", x === b); });
+        $("loop-km-label").textContent = "≈ " + loopMin / 60 + " h";
+      });
+    });
     slider.addEventListener("input", function (e) { setLoopKm(+e.target.value); });
     // menu Viagem: tudo o que não é preciso o tempo todo fica aqui, para o ecrã não encher
     $("btn-plan-trip").addEventListener("click", function () {
@@ -260,7 +274,9 @@
     $("btn-confirm-loop").addEventListener("click", function () {
       closePanel("loop-sheet");
       if (!RC.state.lastLatLng) { RC.toast("Espera pela localização GPS antes de criar um percurso."); return; }
-      RC.requestLoop(RC.state.lastLatLng, loopKm, S.loopStyle || "fast");
+      var st = S.loopStyle || "fast";
+      if (loopMin) RC.requestLoop(RC.state.lastLatLng, Math.round(LOOP_KMH[st] * loopMin / 60), st, loopMin * 60);
+      else RC.requestLoop(RC.state.lastLatLng, loopKm, st);
     });
 
     // tocar no mapa: fecha o painel aberto, senão escolhe esse ponto como destino

@@ -168,7 +168,9 @@
     <button class="menu-tile" id="btn-layers"><span>🗺️</span>Camadas</button>
     <button class="menu-tile" id="btn-near"><span>📍</span>Perto de mim</button>
     <button class="menu-tile" id="btn-stats"><span>📊</span>Resumo</button>
+    <button class="menu-tile" id="btn-group"><span>👥</span>Grupo</button>
     <button class="menu-tile" id="btn-live"><span>📡</span>Partilhar posição</button>
+    <button class="menu-tile" id="btn-bike"><span>🔧</span>Diário da mota</button>
     <button class="menu-tile" id="btn-refuel"><span>⛽</span>Atestei<small id="fuel-status"></small></button>
     <button class="menu-tile" id="btn-favs"><span>⭐</span>Favoritos<small id="fav-count"></small></button>
     <button class="menu-tile" id="btn-gpx-export"><span>⤓</span>Rota em GPX</button>
@@ -184,7 +186,34 @@
     <button class="layer-row" id="btn-curvy"><span>〰️</span>Estradas com curvas<i></i></button>
     <button class="layer-row" id="btn-layer-ridden"><span>👣</span>Por onde já passei<i></i></button>
     <button class="layer-row" id="btn-layer-dirt"><span>🟤</span>Estradas de terra<i></i></button>
+    <button class="layer-row" id="btn-layer-photos"><span>📷</span>Fotos<i></i></button>
   </div>
+  <button class="btn-secondary layer-add" id="btn-photo-add">＋ Adicionar foto</button>
+</div>
+
+<!-- Foto do mapa -->
+<div class="sheet-scrim" id="photo-sheet-scrim"></div>
+<div class="sheet" id="photo-sheet">
+  <div class="sheet-handle"></div>
+  <img class="photo-big" id="photo-img" alt="">
+  <div class="photo-when" id="photo-when"></div>
+  <div class="arrival-btns"><button class="btn-secondary" id="btn-photo-go">🧭 Ir lá</button><button class="btn-secondary" id="btn-photo-del" aria-label="Apagar">🗑</button><button class="btn-primary" id="btn-photo-close">Fechar</button></div>
+</div>
+
+<!-- Diário da mota -->
+<div class="sheet-scrim" id="bike-sheet-scrim"></div>
+<div class="sheet" id="bike-sheet">
+  <div class="sheet-handle"></div>
+  <h3>Diário da mota</h3>
+  <div id="bike-body"></div>
+</div>
+
+<!-- Grupo -->
+<div class="sheet-scrim" id="group-sheet-scrim"></div>
+<div class="sheet" id="group-sheet">
+  <div class="sheet-handle"></div>
+  <h3>Grupo</h3>
+  <div id="group-body"></div>
 </div>
 
 <!-- Perto de ti: comer e ver (menu Viagem, ou ao parar numa volta) -->
@@ -250,6 +279,7 @@
   <h3 id="tripd-title">Volta</h3>
   <div class="arrival-grid" id="tripd-body"></div>
   <div class="tripd-chart" id="tripd-chart"></div>
+  <div class="arrival-btns tripd-again"><button class="btn-secondary" id="btn-tripd-again">🔁 Repetir</button><button class="btn-secondary" id="btn-tripd-rev">↩️ Ao contrário</button></div>
   <div class="arrival-btns"><button class="btn-secondary" id="btn-tripd-map">🗺 Ver no mapa</button><button class="btn-secondary" id="btn-tripd-gpx">⤓ GPX</button><button class="btn-secondary" id="btn-tripd-del" aria-label="Apagar">🗑</button><button class="btn-primary" id="btn-tripd-close">Fechar</button></div>
 </div>
 
@@ -260,6 +290,9 @@
   <h3>Rota circular</h3>
   <div class="loop-dist-row" id="loop-dist-row">
     <button data-km="10">~10 km</button><button data-km="20" class="active">~20 km</button><button data-km="40">~40 km</button><button data-km="80">~80 km</button>
+  </div>
+  <div class="loop-dist-row" id="loop-time-row">
+    <button data-min="60">⏱ 1 h</button><button data-min="120">⏱ 2 h</button><button data-min="180">⏱ 3 h</button><button data-min="240">⏱ 4 h</button>
   </div>
   <div class="sheet-row">
     <span>Distância personalizada</span>
@@ -436,6 +469,9 @@
 <script src="js/curvymap.js"></script>
 <script src="js/layers.js"></script>
 <script src="js/stats.js"></script>
+<script src="js/manut.js"></script>
+<script src="js/photos.js"></script>
+<script src="js/group.js"></script>
 <script src="js/offline.js"></script>
 <script src="js/offmap.js"></script>
 <script src="js/backup.js"></script>

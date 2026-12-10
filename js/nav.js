@@ -104,12 +104,13 @@
     if (RC.radars) RC.radars.setRoute(c.coords);
     if (RC.grade && !silent) RC.grade.setRoute(c.coords);
     if (RC.plancheck && !silent) RC.plancheck.begin(c);
+    if (RC.manut && !silent) RC.manut.begin(c, target);
     else if (RC.grade) setTimeout(function () { if (R && R.c === c) RC.grade.setRoute(c.coords); }, 3000);
     if (RC.state.lastLatLng) hud(project(RC.state.lastLatLng).along);
     // guarda o mapa ao longo da rota, para a navegação continuar se a rede falhar (Definições → Guardar a rota)
     // (só ao começar: num recálculo a rota nova é quase toda a mesma, e voltar a pedir milhares de quadrados gasta bateria)
     if (!silent) { clearTimeout(R0.autoSave); R0.autoSave = setTimeout(function () { if (R && RC.offline) RC.offline.auto(); }, 6000); }
-    if (silent) { RC.speak("Pronto, rota recalculada."); return; }
+    if (silent) { if (silent !== "quiet") RC.speak("Pronto, rota recalculada."); return; }
     ride = { t0: Date.now(), km: 0, vmax: 0, leanL: 0, leanR: 0, last: null, pts: [], plan: c.duration, planKm: c.distance / 1000, label: target.label, loop: target.mode === "loop" };
     var msg = (intro ? intro + " " : "") + (target.mode === "loop" ? "Percurso circular de " : "Vamos lá. São ") +
       RC.sayDist(c.distance) + ", mais ou menos " + RC.sayDur(c.duration) + ".";
@@ -311,34 +312,77 @@
     if ((t.mode === "fast" || t.mode === "shortest") && t.dest) {
       job = RC.quickRoute([latlng, t.dest], qo);
     } else {
-      var cum = R.meta.cum, joinAlong = Math.min(R.meta.total, alongNow + Math.max(800, 0.08 * (R.meta.total - alongNow)));
-      var k = 0; while (k < cum.length - 1 && cum[k] < joinAlong) k++;
-      var rest = R.coords.slice(k), restLen = R.meta.total - cum[k];
-      var restDur = R.c.eta ? RC.eta.remaining({ eta: R.c.eta }, cum[k]) : R.info.duration * restLen / Math.max(1, R.meta.total);
-      // troços que faltam da rota original, a seguir ao caminho novo
-      var restSegs = R.c.eta ? R.c.eta.segs.filter(function (sg) { return sg[1] > cum[k]; }) : null;
-      job = RC.quickRoute([latlng, R.coords[k]], qo).then(function (c) {
-        if (!c) return null;
-        var coords = c.coords.concat(rest.slice(1));
-        var meta = RC.analyseCurves(coords, c.raw);
-        var newLen = meta.total - restLen, oldTurns = mine.turns.filter(function (tn) { return tn.along > cum[k] + 5; })
-          .map(function (tn) { return { along: tn.along - cum[k] + newLen, say: tn.say, icon: tn.icon, name: tn.name, exit: tn.exit }; });
-        var oldRoads = (mine.roads || []).filter(function (r) { return r.along > cum[k] + 5; })
-          .map(function (r) { return { along: r.along - cum[k] + newLen, ref: r.ref, name: r.name }; });
-        var eta = c.eta && restSegs ? { engine: c.eta.engine, segs: c.eta.segs.concat(restSegs.map(function (sg) {
-          var a0 = Math.max(sg[0], cum[k]), f = (sg[1] - a0) / Math.max(1, sg[1] - sg[0]);
-          return [a0 - cum[k] + newLen, sg[1] - cum[k] + newLen, sg[2] * f, sg[3], sg[4] * f];
-        })) } : null;
-        return RC.surface.annotate([{ coords: coords, meta: meta, distance: c.distance + restLen, duration: c.duration + restDur, toll: c.toll, ferry: c.ferry, fixed: 0, remaining: [],
-          turns: (c.turns || []).concat(oldTurns), roads: (c.roads || []).concat(oldRoads), raw: c.raw, eta: eta }])
-          .then(function (l) { return l[0]; });
-      });
+      job = rejoin(latlng, mine, Math.min(R.meta.total, alongNow + Math.max(800, 0.08 * (R.meta.total - alongNow))), qo);
     }
     job.then(function (c) {
       if (R !== mine) return; // entretanto cancelaste ou mudaste de rota
       if (!c) { R.rerouting = false; return; }
       start(c, t, "", true);
     }).catch(function () { if (R === mine) R.rerouting = false; });
+  }
+  /* Caminho novo até um ponto da rota `src` (o R de uma navegação) a joinAlong metros do início, e daí em
+     diante a rota original tal e qual (viragens, estradas e tempos incluídos). */
+  function rejoin(latlng, src, joinAlong, qo) {
+    var mine = src, cum = src.meta.cum;
+    var k = 0; while (k < cum.length - 1 && cum[k] < joinAlong) k++;
+    var rest = src.coords.slice(k), restLen = src.meta.total - cum[k];
+    var restDur = src.c.eta ? RC.eta.remaining({ eta: src.c.eta }, cum[k]) : src.info.duration * restLen / Math.max(1, src.meta.total);
+    // troços que faltam da rota original, a seguir ao caminho novo
+    var restSegs = src.c.eta ? src.c.eta.segs.filter(function (sg) { return sg[1] > cum[k]; }) : null;
+    return RC.quickRoute([latlng, src.coords[k]], qo).then(function (c) {
+      if (!c) return null;
+      var coords = c.coords.concat(rest.slice(1));
+      var meta = RC.analyseCurves(coords, c.raw);
+      var newLen = meta.total - restLen, oldTurns = mine.turns.filter(function (tn) { return tn.along > cum[k] + 5; })
+        .map(function (tn) { return { along: tn.along - cum[k] + newLen, say: tn.say, icon: tn.icon, name: tn.name, exit: tn.exit }; });
+      var oldRoads = (mine.roads || []).filter(function (r) { return r.along > cum[k] + 5; })
+        .map(function (r) { return { along: r.along - cum[k] + newLen, ref: r.ref, name: r.name }; });
+      var eta = c.eta && restSegs ? { engine: c.eta.engine, segs: c.eta.segs.concat(restSegs.map(function (sg) {
+        var a0 = Math.max(sg[0], cum[k]), f = (sg[1] - a0) / Math.max(1, sg[1] - sg[0]);
+        return [a0 - cum[k] + newLen, sg[1] - cum[k] + newLen, sg[2] * f, sg[3], sg[4] * f];
+      })) } : null;
+      return RC.surface.annotate([{ coords: coords, meta: meta, distance: c.distance + restLen, duration: c.duration + restDur, toll: c.toll, ferry: c.ferry, fixed: 0, remaining: [],
+        turns: (c.turns || []).concat(oldTurns), roads: (c.roads || []).concat(oldRoads), raw: c.raw, eta: eta }])
+        .then(function (l) { return l[0]; });
+    });
+  }
+
+  /* ---------- Desvio: ir a um sítio (castelo, café, bomba…) SEM perder a rota ----------
+     A rota original fica guardada em target.resume. Ao chegar ao sítio pergunta "Continuar a rota"; também
+     continua sozinho quando te afastas 200 m. A continuação volta à rota original no ponto mais próximo
+     à frente de onde a deixaste (mesmo percurso, mesmas viragens). Sem navegação: vai lá e pronto. */
+  function detour(point, name) {
+    var at = RC.state.lastLatLng;
+    if (!at) { RC.toast("Espera pela localização GPS."); return; }
+    var orig = R && !R.target.resume ? { c: R.c, coords: R.coords, meta: R.meta, turns: R.turns, roads: R.roads, info: R.info, target: R.target, along: R.lastAlong || 0 } :
+      R ? R.target.resume : null;
+    RC.toast("A calcular o caminho para " + name + "…", 3000);
+    RC.quickRoute([at, point], {}).then(function (c) {
+      if (!c) { RC.toast("Não consegui calcular o caminho."); return; }
+      var t = { dest: point, label: name, mode: "fast", resume: orig };
+      if (R) { start(c, t, "", "quiet"); RC.speak("A caminho de " + name + "." + (orig ? " Depois continuas a rota." : "")); }
+      else start(c, t);
+    });
+  }
+  function resume() {
+    var o = R && R.target.resume, at = RC.state.lastLatLng;
+    if (!o || !at || R.resuming) return;
+    R.resuming = true;
+    // o ponto da rota original mais perto daqui, a partir de onde a deixaste (até 30 km à frente)
+    var cum = o.meta.cum, best = -1, bd = Infinity;
+    for (var i = 0; i < o.coords.length; i++) {
+      if (cum[i] < o.along - 200) continue;
+      if (cum[i] > o.along + 30000) break;
+      var d = RC.fastDist(at, o.coords[i]);
+      if (d < bd) { bd = d; best = i; }
+    }
+    var joinAlong = best < 0 ? o.along : Math.min(o.meta.total, cum[best] + 300), mine = R;
+    rejoin(at, o, joinAlong, {}).then(function (c) {
+      if (R !== mine) return;
+      if (!c) { R.resuming = false; RC.toast("Não consegui voltar à rota."); return; }
+      start(c, o.target, "", "quiet");
+      RC.speak("A voltar à rota para " + o.target.label + ".");
+    }).catch(function () { if (R === mine) R.resuming = false; });
   }
 
   /* ---------- Chegada: como correu a viagem ---------- */
@@ -410,6 +454,16 @@
        a) faltam menos de 40 m da rota e estás nela;  b) estás a menos de 50 m do fim (ou do sítio escolhido);
        c) parado 8 s a menos de 150 m do fim ou 120 m do sítio escolhido (estacionaste ao lado).
        Num percurso circular só conta depois de teres feito mais de metade da volta. */
+    if (R.target.resume) {
+      // desvio: chegaste ao sítio → pergunta; afastaste-te 200 m depois de lá chegar → continua a rota
+      var dSpot = RC.fastDist(latlng, R.target.dest);
+      if (!R.detourHere && (dSpot < 60 || (dSpot < 150 && (st.lastSpeedKmh || 0) < 5))) {
+        R.detourHere = true;
+        RC.speak("Chegaste a " + R.target.label + ".");
+        RC.ask("📍 " + R.target.label, [["Continuar a rota", resume], ["Terminar", function () { stop(); }]], 600000);
+      } else if (R.detourHere && dSpot > 200) resume();
+      if (R.detourHere) return;
+    }
     if (!R.arrived) {
       var end = R.coords[R.coords.length - 1], dest = R.target.dest, remain = R.meta.total - along;
       var dEnd = RC.fastDist(latlng, end), dDest = dest ? RC.fastDist(latlng, dest) : Infinity;
@@ -497,7 +551,7 @@
 
   RC.nav = {
     redraw: function () { if (R) { draw(true); if (passedLayer) passedLayer.setLatLngs(R.coords.slice(0, R.passedIdx + 1)); } },
-    start: start, clear: clear, stop: stop, onPosition: onPosition, idleRoad: idleRoad, fitPod: fitPod, shortDur: shortDur,
+    start: start, clear: clear, stop: stop, onPosition: onPosition, idleRoad: idleRoad, fitPod: fitPod, shortDur: shortDur, detour: detour, resume: resume,
     active: function () { return !!R; },
     coords: function () { return R ? R.coords : null; },
     // metros até à próxima viragem (zoom pela velocidade)
@@ -510,6 +564,6 @@
       return null;
     },
     // para outros módulos (autonomia, tempo, partilha): distância percorrida na rota e o que falta
-    progress: function () { return R ? { along: R.lastAlong || 0, total: R.meta.total, cum: R.meta.cum, coords: R.coords, info: R.info, target: R.target } : null; }
+    progress: function () { return R ? { along: R.lastAlong || 0, total: R.meta.total, cum: R.meta.cum, coords: R.coords, info: R.info, target: R.target, c: R.c } : null; }
   };
 })(window.RC);

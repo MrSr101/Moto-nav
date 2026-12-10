@@ -768,13 +768,28 @@
       else showChoices(list, target);
     }).catch(function () { failed("Erro ao calcular a rota. Verifica a ligação à internet."); });
   };
-  RC.requestLoop = function (origin, km, style) {
+  /* wantSecs: volta pelo tempo que tens ("tenho 2 h"). Os km saem da velocidade média do tipo de volta; se as
+     voltas ficarem fora de −20%/+15% do tempo, pede outra vez com os km corrigidos. Ficam primeiro as que
+     cabem no tempo, e cada uma diz a que horas estás de volta. */
+  function loopForTime(origin, km, style, wantSecs) {
+    function fit(list) { return list.filter(function (c) { return c.duration <= wantSecs * 1.15 && c.duration >= wantSecs * 0.8; }); }
+    return planLoop(origin, km, style).then(function (list) {
+      if (!list.length || fit(list).length) return list;
+      var avg = list.reduce(function (s, c) { return s + c.duration; }, 0) / list.length;
+      return planLoop(origin, km * wantSecs / Math.max(60, avg), style).then(function (l2) { return fit(l2).length || !fit(list).length ? l2.concat(list) : list; });
+    }).then(function (list) {
+      var ok = fit(list), out = (ok.length ? ok : list).sort(function (a, b) { return Math.abs(a.duration - wantSecs) - Math.abs(b.duration - wantSecs); }).slice(0, 3);
+      out.forEach(function (c) { c.subtitle = "De volta às " + RC.sun.hhmm(Date.now() + c.duration * 1000) + " · " + c.subtitle; });
+      return out;
+    });
+  }
+  RC.requestLoop = function (origin, km, style, wantSecs) {
     RC.$("search-label").textContent = "A gerar percursos…";
     if (style !== "fast") RC.toast(style === "dirt" ? "À procura de estradas de terra…" : "À procura das voltas com mais curvas…", 6000);
-    planLoop(origin, km, style).then(function (list) {
+    (wantSecs ? loopForTime(origin, km, style, wantSecs) : planLoop(origin, km, style)).then(function (list) {
       if (!list.length) return failed("Não foi possível gerar o percurso circular.");
       var target = { dest: null, label: style === "dirt" ? "Volta de terra" : style === "curvy" ? "Volta com curvas" : "Percurso circular", mode: "loop", dirtWanted: style === "dirt" };
-      if (list.length === 1 && !list[0].noFree && !list[0].noPaved && !list[0].littleDirt) RC.nav.start(list[0], target);
+      if (list.length === 1 && !list[0].noFree && !list[0].noPaved && !list[0].littleDirt && !wantSecs) RC.nav.start(list[0], target);
       else showChoices(list, target);
     }).catch(function () { failed("Erro ao gerar o percurso. Verifica a ligação à internet."); });
   };
@@ -794,6 +809,32 @@
       pts.push(points[points.length - 1]);
     }
     return osrmRoutes(pts).then(function (rs) { return rs.length ? RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; }) : null; });
+  };
+  /* Seguir uma volta gravada (Repetir / Ao contrário, rota do grupo), com indicações de viragem.
+     1.º trace_route do Valhalla (encaixa o trajeto nas estradas, por POST text/plain: sem pedido prévio de
+     CORS, confirmado no diagnóstico). Se o resultado não bater com o trajeto (± 15%: ao contrário, uma
+     estrada de sentido único não dá), passa pela OSRM com 25 pontos do trajeto (carro: respeita os sentidos). */
+  RC.followTrack = function (coords) {
+    var cum = RC.cumDist(coords), total = cum[cum.length - 1];
+    var shape = RC.resample(coords, Math.max(60, total / 3500)).map(function (p) { return { lat: +p[0].toFixed(6), lon: +p[1].toFixed(6) }; });
+    var body = { shape: shape, costing: "motorcycle", shape_match: "map_snap", directions_options: { units: "km", language: "pt-PT" } };
+    var p = vq.then(function () {
+      return new Promise(function (r) { setTimeout(r, Math.max(0, vLast + (RC.valhallaGap || 1100) - Date.now())); });
+    }).then(function () {
+      vLast = Date.now();
+      return fetch("https://valhalla1.openstreetmap.de/trace_route", { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify(body) })
+        .then(function (r) { return r.ok ? r.json() : null; });
+    });
+    vq = p.catch(function () {});
+    return p.then(function (d) {
+      if (!d || !d.trip) return null;
+      var c = candidate(vToOsrm(d.trip));
+      return c.distance > total * 0.85 && c.distance < total * 1.15 ? c : null;
+    }).catch(function () { return null; }).then(function (c) {
+      if (c) return RC.surface.annotate([c]).then(function (l) { return l[0]; });
+      var pts = RC.resample(coords, Math.max(200, total / 24));
+      return RC.routeThrough(pts);
+    });
   };
   // recálculo em viagem: um só caminho, sem perguntas
   /* Recálculo em viagem. opts.free: a rota que escolheste não pagava nada, por isso o novo caminho também
