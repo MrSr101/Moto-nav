@@ -25,6 +25,7 @@ jobs:
       - name: Conduzir
         env:
           RC_ONLY: ${{ github.event.inputs.so }}
+          RC_DUMP: ${{ github.event.inputs.so }}
         run: python tools/estrada.py
       - uses: actions/upload-artifact@v4
         if: always()

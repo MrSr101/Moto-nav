@@ -126,6 +126,9 @@ def main():
                 full = page.evaluate("JSON.stringify({ trip: RC.diag._trips().slice(-1)[0], coords: window.__coords0 })")
                 __import__("os").makedirs("caixa-negra", exist_ok=True)
                 open("caixa-negra/" + "".join(ch if ch.isalnum() else "_" for ch in name) + ".json", "w").write(full)
+                if __import__("os").environ.get("RC_DUMP"):  # também no registo (comprimido), para quem não pode descarregar
+                    import base64, zlib
+                    print("CAIXA-NEGRA", name, base64.b64encode(zlib.compress(full.encode(), 9)).decode())
             if errs: fails.append(name + ": erros na página " + str(errs[:2]))
             if first > 300: fails.append(name + f": ao arrancar ficou a {first} m do início")
             if backs > 3: fails.append(name + f": a posição andou para trás {backs} vezes")
