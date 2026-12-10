@@ -237,10 +237,11 @@
     // fora da rota (> 80 m) só passa para outra parte dela se estiveres mesmo em cima (< 50 m): senão, ao sair
     // da rota, a posição "saltava" para um troço que passava ali perto (simulador de estrada, Mafra → Ericeira)
     if (res.d > 80) { var g = search(0, n - 1); if (g.d < Math.min(res.d - 30, 50)) res = g; }
-    // ponto disparatado do GPS (longe da rota e a saltar mais do que dá para andar desde o último): ignora-o
-    // até 2 vezes seguidas; se continuar, é a sério (saíste da rota ou o GPS recompôs-se noutro sítio)
+    // ponto disparatado do GPS (a saltar mais ao longo da rota do que dá para andar desde o último ponto,
+    // mesmo que caia em cima de outra parte da rota que passa ali perto): ignora-o até 2 vezes seguidas; se
+    // continuar, é a sério (GPS recomposto depois de um túnel, por exemplo). Simulador: Mafra → Ericeira.
     var now = Date.now(), dt = R.lastProjT ? (now - R.lastProjT) / 1000 : 1, maxMove = 150 + 70 * Math.min(dt, 60);
-    if (R.lastAlong != null && res.d > 60 && Math.abs(res.along - a0) > maxMove && (R.outliers || 0) < 2) {
+    if (R.lastAlong != null && Math.abs(res.along - a0) > maxMove && (R.outliers || 0) < 2) {
       R.outliers = (R.outliers || 0) + 1;
       return { d: res.d, idx: R.lastIdx, along: a0, outlier: true };
     }
