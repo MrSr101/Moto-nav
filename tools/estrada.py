@@ -61,7 +61,7 @@ def main():
             if not page.evaluate("RC.nav.active()"):
                 page.evaluate("document.querySelector('#route-choices-list .sheet-opt').click()")
                 page.wait_for_timeout(1500)
-            p0 = page.evaluate("(p => ({total: p.total, coords: p.coords, label: p.target.label}))(RC.nav.progress())")
+            p0 = page.evaluate("(p => { window.__coords0 = p.coords; return {total: p.total, coords: p.coords, label: p.target.label}; })(RC.nav.progress())")
             server = page.evaluate("RC.routingServer ? RC.routingServer() : '?'")
             coords, total = p0["coords"], p0["total"]
             # condução: um ponto a cada ~25 m com erro de GPS; aos 40% sai 350 m da rota e volta a juntar-se
@@ -121,6 +121,11 @@ def main():
                    "recalculos": ev.count("recalculo"), "saltos": ev.count("salto"), "chegou": "chegada" in ev, "erros": errs[:3],
                    "acontecimentos": [e[1:] for e in evf if e[1] != "fim"]}
             report.append(out)
+            # caixa negra completa (rota tal como a app a tinha ao arrancar + posições) para repetir nos testes
+            if out["saltos"] or out["recuos"]:
+                full = page.evaluate("JSON.stringify({ trip: RC.diag._trips().slice(-1)[0], coords: window.__coords0 })")
+                __import__("os").makedirs("caixa-negra", exist_ok=True)
+                open("caixa-negra/" + "".join(ch if ch.isalnum() else "_" for ch in name) + ".json", "w").write(full)
             if errs: fails.append(name + ": erros na página " + str(errs[:2]))
             if first > 300: fails.append(name + f": ao arrancar ficou a {first} m do início")
             if backs > 3: fails.append(name + f": a posição andou para trás {backs} vezes")

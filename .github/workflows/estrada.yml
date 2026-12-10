@@ -26,3 +26,6 @@ jobs:
         env:
           RC_ONLY: ${{ github.event.inputs.so }}
         run: python tools/estrada.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: caixa-negra, path: caixa-negra/, if-no-files-found: ignore }
