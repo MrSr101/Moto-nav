@@ -921,6 +921,7 @@
   };
 
   function showChoices(list, target) {
+    RC.lastChoices = list; // para tools/sondar.py e testes
     RC.clearPreview();
     var bounds = null;
     function pick(idx) {

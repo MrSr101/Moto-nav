@@ -234,7 +234,9 @@
     while (i0 > 0 && cum[i0] > a0 - 300) i0--;
     while (i1 < n - 1 && cum[i1] < a0 + 2000) i1++;
     var res = search(i0, i1 + 1);
-    if (res.d > 80) { var g = search(0, n - 1); if (g.d < res.d - 30) res = g; }
+    // fora da rota (> 80 m) só passa para outra parte dela se estiveres mesmo em cima (< 50 m): senão, ao sair
+    // da rota, a posição "saltava" para um troço que passava ali perto (simulador de estrada, Mafra → Ericeira)
+    if (res.d > 80) { var g = search(0, n - 1); if (g.d < Math.min(res.d - 30, 50)) res = g; }
     // ponto disparatado do GPS (longe da rota e a saltar mais do que dá para andar desde o último): ignora-o
     // até 2 vezes seguidas; se continuar, é a sério (saíste da rota ou o GPS recompôs-se noutro sítio)
     var now = Date.now(), dt = R.lastProjT ? (now - R.lastProjT) / 1000 : 1, maxMove = 150 + 70 * Math.min(dt, 60);
