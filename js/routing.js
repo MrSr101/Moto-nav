@@ -55,19 +55,36 @@
   function safe(p) { return p.catch(function () { return []; }); }
   RC.osrmRoutes = osrmRoutes;
 
-  /* ---------- Valhalla ---------- */
-  var vq = Promise.resolve(), vLast = 0;
-  function valhallaGet(body) {
-    // um pedido de cada vez e pelo menos 1,1 s entre eles (regra do servidor gratuito)
+  /* ---------- Valhalla ----------
+     1.º Stadia Maps (Valhalla alojado, com perfil de mota; plano grátis não comercial, sem chave: autoriza pelo
+     domínio mrsr101.github.io registado na conta do David). Mais rápido e fiável, sem limite de 1 pedido/s.
+     Se falhar (domínio por registar → 401/403 durante 1 h; servidor em baixo ou limite → 5 min) usa o
+     servidor gratuito da FOSSGIS (valhalla1.openstreetmap.de), um pedido de cada vez e 1,1 s entre eles. */
+  var vq = Promise.resolve(), vLast = 0, stadiaOff = 0;
+  RC.routingServer = function () { return Date.now() > stadiaOff ? "stadia" : "fossgis"; };
+  function fossgis(path, body) {
     var p = vq.then(function () {
       return new Promise(function (r) { setTimeout(r, Math.max(0, vLast + (RC.valhallaGap || 1100) - Date.now())); });
     }).then(function () {
       vLast = Date.now();
-      return RC.fetchJson("https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(body)), null, 20000);
+      if (path === "route") return RC.fetchJson("https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(body)), null, 20000);
+      // POST text/plain: sem pedido prévio de CORS (confirmado no diagnóstico)
+      return RC.fetchJson("https://valhalla1.openstreetmap.de/" + path, { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify(body) }, 30000);
     });
     vq = p.catch(function () {});
     return p;
   }
+  function valhalla(path, body) {
+    if (Date.now() <= stadiaOff) return fossgis(path, body);
+    return RC.fetchJson("https://api.stadiamaps.com/" + path + "/v1", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, 20000)
+      .catch(function (e) {
+        var code = +((/HTTP (\d+)/.exec(String(e && e.message)) || [])[1] || 0);
+        if (code === 400) throw e; // pedido sem caminho possível: o outro servidor diria o mesmo
+        stadiaOff = Date.now() + (code === 401 || code === 403 ? 3600e3 : 300e3);
+        return fossgis(path, body);
+      });
+  }
+  function valhallaGet(body) { return valhalla("route", body); }
   // linha codificada com 6 casas decimais → [[lat, lon], ...]
   function decode6(str) {
     var out = [], idx = 0, lat = 0, lon = 0;
@@ -822,22 +839,13 @@
     return osrmRoutes(pts).then(function (rs) { return rs.length ? RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; }) : null; });
   };
   /* Seguir uma volta gravada (Repetir / Ao contrário, rota do grupo), com indicações de viragem.
-     1.º trace_route do Valhalla (encaixa o trajeto nas estradas, por POST text/plain: sem pedido prévio de
-     CORS, confirmado no diagnóstico). Se o resultado não bater com o trajeto (± 15%: ao contrário, uma
+     1.º trace_route do Valhalla (encaixa o trajeto nas estradas; Stadia ou FOSSGIS, ver valhalla()). Se o resultado não bater com o trajeto (± 15%: ao contrário, uma
      estrada de sentido único não dá), passa pela OSRM com 25 pontos do trajeto (carro: respeita os sentidos). */
   RC.followTrack = function (coords) {
     var cum = RC.cumDist(coords), total = cum[cum.length - 1];
     var shape = RC.resample(coords, Math.max(60, total / 3500)).map(function (p) { return { lat: +p[0].toFixed(6), lon: +p[1].toFixed(6) }; });
     var body = { shape: shape, costing: "motorcycle", shape_match: "map_snap", directions_options: { units: "km", language: "pt-PT" } };
-    var p = vq.then(function () {
-      return new Promise(function (r) { setTimeout(r, Math.max(0, vLast + (RC.valhallaGap || 1100) - Date.now())); });
-    }).then(function () {
-      vLast = Date.now();
-      return fetch("https://valhalla1.openstreetmap.de/trace_route", { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify(body) })
-        .then(function (r) { return r.ok ? r.json() : null; });
-    });
-    vq = p.catch(function () {});
-    return p.then(function (d) {
+    return valhalla("trace_route", body).then(function (d) {
       if (!d || !d.trip) return null;
       var c = candidate(vToOsrm(d.trip));
       return c.distance > total * 0.85 && c.distance < total * 1.15 ? c : null;

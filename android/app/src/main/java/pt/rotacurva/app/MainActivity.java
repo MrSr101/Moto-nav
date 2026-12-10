@@ -6,6 +6,10 @@ import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -49,6 +53,44 @@ public class MainActivity extends Activity {
     LocationManager lm;
     ValueCallback<Uri[]> fileCb;
     final Handler ui = new Handler(Looper.getMainLooper());
+
+    /* Sensores para o inclinómetro (js/lean.js): o WebView não entrega o giroscópio à página, por isso a app lê
+       o acelerómetro e o giroscópio do Android e manda-os 20 vezes por segundo (só com o inclinómetro ligado
+       e a app à vista). Mesmas unidades e eixos do "devicemotion" do Chrome: m/s² e graus/s. */
+    SensorManager sm;
+    boolean motionOn = false;
+    final float[] acc = new float[3], gyr = new float[3];
+    boolean gotAcc = false, gotGyr = false;
+    final SensorEventListener sensors = new SensorEventListener() {
+        @Override public void onSensorChanged(SensorEvent e) {
+            if (e.sensor.getType() == Sensor.TYPE_ACCELEROMETER) { System.arraycopy(e.values, 0, acc, 0, 3); gotAcc = true; }
+            else { System.arraycopy(e.values, 0, gyr, 0, 3); gotGyr = true; }
+        }
+        @Override public void onAccuracyChanged(Sensor s, int a) {}
+    };
+    final Runnable motionTick = new Runnable() {
+        @Override public void run() {
+            if (!motionOn) return;
+            if (gotAcc && gotGyr) {
+                double k = 180 / Math.PI;
+                web.evaluateJavascript(String.format(Locale.US, "window.RC&&RC.lean&&RC.lean.native(%.3f,%.3f,%.3f,%.2f,%.2f,%.2f)",
+                    acc[0], acc[1], acc[2], gyr[2] * k, gyr[0] * k, gyr[1] * k), null);
+            }
+            ui.postDelayed(this, 50);
+        }
+    };
+    void motion(boolean on) {
+        if (sm == null) sm = (SensorManager) getSystemService(SENSOR_SERVICE);
+        sm.unregisterListener(sensors);
+        ui.removeCallbacks(motionTick);
+        motionOn = on;
+        if (!on) return;
+        Sensor a = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), g = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+        if (a != null) sm.registerListener(sensors, a, SensorManager.SENSOR_DELAY_GAME);
+        if (g != null) sm.registerListener(sensors, g, SensorManager.SENSOR_DELAY_GAME);
+        ui.postDelayed(motionTick, 50);
+    }
+    boolean motionWanted = false;
 
     final LocationListener gps = new LocationListener() {
         @Override public void onLocationChanged(Location l) { sendPosition(l); }
@@ -157,10 +199,11 @@ public class MainActivity extends Activity {
         web.evaluateJavascript(js, null);
     }
 
-    @Override protected void onStart() { super.onStart(); visible = true; RideService.setAppVisible(true); startGps(); }
+    @Override protected void onStart() { super.onStart(); visible = true; RideService.setAppVisible(true); startGps(); if (motionWanted) motion(true); }
     @Override protected void onStop() {
         super.onStop();
         visible = false; RideService.setAppVisible(false); // a viagem continua: aparece o atalho por cima
+        if (motionOn) motion(false); // sem ecrã não há inclinómetro para desenhar
         if (!riding) lm.removeUpdates(gps); // parado e fora da app: não gasta bateria
     }
     @Override protected void onDestroy() {
@@ -187,6 +230,22 @@ public class MainActivity extends Activity {
     /* ---------- Ponte com a página (js/android.js) ---------- */
     class Bridge {
         @JavascriptInterface public int versionCode() { return BuildConfigVersion.CODE; }
+        @JavascriptInterface public String versionName() { return BuildConfigVersion.NAME; }
+        @JavascriptInterface public boolean hasGyro() {
+            SensorManager s = (SensorManager) getSystemService(SENSOR_SERVICE);
+            return s != null && s.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null;
+        }
+        @JavascriptInterface public void motion(boolean on) { ui.post(() -> { motionWanted = on; MainActivity.this.motion(on); }); }
+        /* testar o atalho por cima sem estar em viagem: liga 25 s; sai da app para o ver */
+        @JavascriptInterface public void overlayTest() {
+            ui.post(() -> {
+                if (riding) return;
+                Intent i = new Intent(MainActivity.this, RideService.class).putExtra("title", "Teste do atalho").putExtra("text", "Toca aqui para voltar ao mapa");
+                RideService.appVisible = visible;
+                startForegroundService(i);
+                ui.postDelayed(() -> { if (!riding) stopService(new Intent(MainActivity.this, RideService.class)); }, 25000);
+            });
+        }
         @JavascriptInterface public void speak(String text, boolean urgent, float rate) {
             if (!ttsReady) return;
             tts.setSpeechRate(rate > 0 ? rate : 1f);

@@ -6,7 +6,7 @@ Precisa de: pip install playwright pillow  e cópias locais do Leaflet 1.9.4 e l
 em $RC_LIBS (por omissão tests/libs/):  leaflet.js, leaflet.css, leaflet-rotate.js
 (ex.: npm pack leaflet@1.9.4 leaflet-rotate@0.6.2 e copiar os ficheiros de dist/).
 """
-import json, math, os, sys
+import json, random, math, os, sys
 from urllib.parse import unquote_plus as unquote, parse_qs, urlparse
 from playwright.sync_api import sync_playwright
 
@@ -191,11 +191,15 @@ SPEED_TILE = {"w": [[90, 50, round(_la[0] * 1e5), round(_la[1] * 1e5), round(_lb
 def handle(rt):
     url = rt.request.url
     def js(o): return rt.fulfill(status=200, content_type="application/json", body=json.dumps(o))
-    if "valhalla1.openstreetmap.de/trace_route" in url:
+    stadia = "api.stadiamaps.com" in url
+    if stadia:
+        state["stadia_calls"] = state.get("stadia_calls", 0) + 1
+        if state.get("stadia_off"): return rt.fulfill(status=401, content_type="application/json", body="{}")
+    if "valhalla1.openstreetmap.de/trace_route" in url or "api.stadiamaps.com/trace_route" in url:
         state["trace"] = state.get("trace", 0) + 1
         return js({"trip": valhalla_trip(STRAIGHT)})
-    if "valhalla1.openstreetmap.de" in url:
-        q = json.loads(unquote(url.split("json=", 1)[1]))
+    if "valhalla1.openstreetmap.de" in url or "api.stadiamaps.com/route" in url:
+        q = json.loads(rt.request.post_data) if stadia else json.loads(unquote(url.split("json=", 1)[1]))
         state.setdefault("valhalla", []).append(q)
         if state["mode"] == "shortest":
             return js({"trip": valhalla_trip(STRAIGHT, shift_x=8000, speed=8.0)})
@@ -1540,12 +1544,52 @@ with sync_playwright() as pw:
     check("volta por tempo: se nenhuma cabe no tempo, fica a mais curta e avisa", len(xs) == 1 and "Não deu para caber no tempo" in xs[0], xs)
     page.evaluate("RC.ui.closeAll(); RC.clearPreview()")
 
+    # ---------- GPS imperfeito numa volta, caixa negra, Stadia com reserva, inclinómetro pela app ----------
+    page.evaluate("RC.ui.closeAll(); RC.nav.active() && RC.nav.clear()"); page.wait_for_timeout(200)
+    check("rotas: usa primeiro o Stadia Maps", state.get("stadia_calls", 0) > 0, state.get("stadia_calls"))
+    random.seed(3)
+    sq = [ll(0, 0), ll(0, 1500), ll(1500, 1500), ll(1500, 0), ll(0, 0)]
+    page.evaluate("(c) => RC.candidateFromCoords(RC.resample(c, 20)).then(cand => RC.nav.start(cand, { dest: null, label: 'Volta GPS', mode: 'loop' }))", sq); page.wait_for_timeout(800)
+    pts = []
+    for (ax, ay), (bx, by) in [((0, 0), (0, 1500)), ((0, 1500), (1500, 1500)), ((1500, 1500), (1500, 0)), ((1500, 0), (0, 0))]:
+        for k in range(0, 60):
+            t = k / 60
+            pts.append((ax + (bx - ax) * t, ay + (by - ay) * t))
+    pts.append((0, 0))
+    backs, last = 0, None
+    for n, (x, y) in enumerate(pts):
+        if n % 37 == 5: continue          # buraco de sinal
+        nx, ny = x + random.gauss(0, 6), y + random.gauss(0, 6)
+        if n == 90: nx, ny = x + 250, y - 200   # um ponto disparatado
+        p = ll(nx, ny)
+        page.evaluate("([la, lo, a]) => RC.onPosition({coords: {latitude: la, longitude: lo, accuracy: a, speed: 13, heading: null}, timestamp: Date.now()})", [p[0], p[1], random.choice([5, 9, 15, 25])])
+        a = page.evaluate("(p => p ? p.along : null)(RC.nav.progress())")
+        if a is None: break
+        if last is not None and a < last - 120: backs += 1
+        last = a
+    for _ in range(4):
+        p = ll(0, 0); page.evaluate("([la, lo]) => RC.onPosition({coords: {latitude: la, longitude: lo, accuracy: 5, speed: 0, heading: null}, timestamp: Date.now()})", [p[0], p[1]])
+    page.wait_for_timeout(500)
+    ev = page.evaluate("RC.diag._trips().slice(-1)[0].ev.map(e => e[1])")
+    check("GPS imperfeito numa volta de 6 km: não anda para trás, não recalcula à toa e dá chegada", backs == 0 and "recalculo" not in ev and ("chegada" in ev or "terminada" in ev), [backs, ev])
+    tr = page.evaluate("(t => [t.label, t.route.length > 10, t.fixes.length > 100])(RC.diag._trips().slice(-1)[0])")
+    check("caixa negra: guarda a rota e as posições da viagem", tr[0] == "Volta GPS" and tr[1] and tr[2], tr)
+    page.evaluate("RC.nav.active() && RC.nav.clear()")
+    state["stadia_off"] = True
+    page.evaluate("RC.ui.chooseDest(%s, 'Destino')" % json.dumps(ll(0, 3000))); page.wait_for_timeout(300)
+    n0 = len(state.get("valhalla", []))
+    page.click("#btn-confirm-route"); page.wait_for_timeout(3000)
+    check("Stadia em baixo ou por registar: as rotas vêm do servidor gratuito", len(state.get("valhalla", [])) > n0 and page.evaluate("RC.routingServer()") == "fossgis", page.evaluate("RC.routingServer()"))
+    state["stadia_off"] = False
+    page.evaluate("RC.ui.closeAll(); RC.clearPreview(); RC.nav.active() && RC.nav.clear()")
+
     # (contexto à parte)
     ctx2 = browser.new_context(viewport={"width": 412, "height": 860}, service_workers="block")
     ctx2.add_init_script(INIT.replace("%LAT0%", str(LAT0)).replace("%LON0%", str(LON0)))
     ctx2.add_init_script("""window.__calls = []; window.RCAndroid = { versionCode: () => 1, speak: (t, u, r) => __calls.push(['speak', t, u]), stopSpeech: () => __calls.push(['stop']),
       ride: (t, x) => __calls.push(['ride', t, x]), rideStop: () => __calls.push(['rideStop']), share: (a, b, c) => __calls.push(['share', a, b, c]),
-      openUrl: (u) => __calls.push(['open', u]), saveFile: (n, t, m) => { __calls.push(['save', n, m]); return true; } };
+      openUrl: (u) => __calls.push(['open', u]), saveFile: (n, t, m) => { __calls.push(['save', n, m]); return true; },
+      motion: (on) => __calls.push(['motion', on]), versionName: () => '1.3', canOverlay: () => true, askOverlay: () => 0, overlayTest: () => 0 };
       navigator.geolocation.watchPosition = () => { window.__webgps = true; return 1; };""")
     ctx2.route("**/*", handle)
     p2 = ctx2.new_page(); errs2 = []
@@ -1556,6 +1600,9 @@ with sync_playwright() as pw:
     p2.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 12, heading: 0}})" % (LAT0, LON0))
     p2.evaluate("RC.speak('Olá', {urgent: true}); RC.download('a.gpx', '<gpx/>', 'application/gpx+xml'); navigator.share({title: 'T', text: 'x', url: 'https://u'})")
     p2.evaluate("RC.androidApp._tick()")
+    p2.evaluate("RC.settings.leanOn = true; document.querySelector('#lean-seg [data-v=on]').click()"); p2.wait_for_timeout(200)
+    p2.evaluate("RC.state.lastSpeedKmh = 54; new Promise(r => { let i = 0; const t = setInterval(() => { RC.lean.native(0, 0, 9.81, 20, 0, 0); if (++i > 40) { clearInterval(t); r(); } }, 50); })"); p2.wait_for_timeout(300)
+    check("app Android: inclinómetro com os sensores da app (o WebView não dá o giroscópio)", p2.evaluate("Math.abs(RC.lean.value()) > 20") and ["motion", True] in p2.evaluate("__calls"), p2.evaluate("RC.lean.value()"))
     calls = p2.evaluate("__calls")
     kinds = [c[0] for c in calls]
     check("app Android: voz do Android, ficheiros em Transferências, partilha e notificação fixa ao andar",

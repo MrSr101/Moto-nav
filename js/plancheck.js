@@ -212,6 +212,7 @@
       });
     }).catch(function () {});
     weatherLines(list, now, paint, my);
+    if (RC.traffic && RC.traffic.on()) list.forEach(function (c, i) { RC.traffic.line(c).then(function (t) { paint(i, t); }); });
   }
 
   /* Na navegação: aviso da bomba escolhida a ~2 km (uma vez) */

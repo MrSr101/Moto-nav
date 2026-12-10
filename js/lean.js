@@ -5,7 +5,9 @@
    - não precisa de calibração nem de saber como o telemóvel está montado;
    - a vibração e a força centrífuga já não enganam o valor (antes usava só o acelerómetro);
    - parado ou devagar mostra 0°.
-   Sem giroscópio, usa a variação do rumo do GPS (menos preciso, com ~1 s de atraso). */
+   Sem giroscópio, usa a variação do rumo do GPS (menos preciso, com ~1 s de atraso).
+   Na app Android o WebView não dá o giroscópio à página: a app lê os sensores e chama RC.lean.native(…)
+   20 vezes por segundo, com as mesmas unidades do "devicemotion". */
 "use strict";
 (function (RC) {
   var S = RC.settings, G = 9.81;
@@ -42,7 +44,9 @@
     return RC.toDeg(Math.asin(Math.max(-0.9, Math.min(0.9, s)))); // máx. ~64°
   };
 
+  var A = window.RCAndroid, useNative = !!(A && A.motion);
   function onMotion(e) {
+    if (useNative && e.type === "devicemotion") return; // na app Android só contam os sensores do Android
     var a = e.accelerationIncludingGravity, r = e.rotationRate;
     if (!a || a.x == null) return;
     var now = performance.now(), dt = lastT ? Math.min(0.2, (now - lastT) / 1000) : 0.02;
@@ -86,6 +90,7 @@
     if (running) return;
     running = true; gotGyro = false; gInit = false; lastT = 0;
     window.addEventListener("devicemotion", onMotion, true);
+    if (useNative) A.motion(true);
     RC.$("lean-gauge").classList.add("show");
     RC.$("lean-perm").classList.remove("show");
     draw(0);
@@ -96,10 +101,12 @@
   function stop() {
     running = false;
     window.removeEventListener("devicemotion", onMotion, true);
+    if (useNative) A.motion(false);
     RC.$("lean-gauge").classList.remove("show");
     RC.$("lean-perm").classList.remove("show");
   }
   function request() {
+    if (useNative) { start(); return; } // a app Android não precisa de autorização para os sensores
     if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
       // pede logo; se o telemóvel exigir um toque (iPhone ao abrir a app), mostra o botão "Ativar"
       DeviceMotionEvent.requestPermission().then(function (st) {
@@ -113,6 +120,9 @@
 
   RC.lean = {
     onGps: onGps,
+    native: function (ax, ay, az, alpha, beta, gamma) {
+      if (running) onMotion({ type: "native", accelerationIncludingGravity: { x: ax, y: ay, z: az }, rotationRate: { alpha: alpha, beta: beta, gamma: gamma } });
+    },
     value: function () { return running ? lean : null; }, // positivo = direita
     init: function () {
       RC.$("btn-lean-enable").addEventListener("click", function () {

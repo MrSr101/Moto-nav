@@ -104,6 +104,8 @@
     if (RC.radars) RC.radars.setRoute(c.coords);
     if (RC.grade && !silent) RC.grade.setRoute(c.coords);
     if (RC.plancheck && !silent) RC.plancheck.begin(c);
+    if (RC.traffic) RC.traffic.begin(silent);
+    if (RC.diag) { if (!silent) RC.diag.begin(c, target); else RC.diag.ev(target.resume ? "desvio" : "recalculo", { label: target.label, km: Math.round(c.distance / 100) / 10 }); }
     if (RC.manut && !silent) RC.manut.begin(c, target);
     if (RC.sights && !silent) RC.sights.begin(c);
     else if (RC.grade) setTimeout(function () { if (R && R.c === c) RC.grade.setRoute(c.coords); }, 3000);
@@ -187,7 +189,9 @@
 
   function clear(keepVoice) {
     hideNotif();
+    if (RC.diag) RC.diag.end();
     RC.eta.end();
+    if (RC.traffic) RC.traffic.end();
     clearTimeout(R0.autoSave);
     if (!keepVoice) RC.stopSpeech(); // cancelaste: cala logo o que estava a dizer
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = []; passedLayer = null;
@@ -231,6 +235,14 @@
     while (i1 < n - 1 && cum[i1] < a0 + 2000) i1++;
     var res = search(i0, i1 + 1);
     if (res.d > 80) { var g = search(0, n - 1); if (g.d < res.d - 30) res = g; }
+    // ponto disparatado do GPS (longe da rota e a saltar mais do que dá para andar desde o último): ignora-o
+    // até 2 vezes seguidas; se continuar, é a sério (saíste da rota ou o GPS recompôs-se noutro sítio)
+    var now = Date.now(), dt = R.lastProjT ? (now - R.lastProjT) / 1000 : 1, maxMove = 150 + 70 * Math.min(dt, 60);
+    if (R.lastAlong != null && res.d > 60 && Math.abs(res.along - a0) > maxMove && (R.outliers || 0) < 2) {
+      R.outliers = (R.outliers || 0) + 1;
+      return { d: res.d, idx: R.lastIdx, along: a0, outlier: true };
+    }
+    R.outliers = 0; R.lastProjT = now;
     R.lastIdx = res.idx;
     return res;
   }
@@ -296,6 +308,7 @@
     var remain = Math.max(0, R.meta.total - alongNow);
     var remainDur = RC.eta.remaining(R.c, alongNow);
     if (remainDur == null) remainDur = R.info.duration * (remain / Math.max(1, R.meta.total));
+    if (RC.traffic) remainDur += RC.traffic.delayAhead(alongNow); // filas à frente (TomTom)
     R.remainDur = remainDur;
     // hora de chegada como terceiro número, do mesmo tamanho (a etiqueta pequena não se lia no guiador)
     var at = new Date(Date.now() + remainDur * 1000), hhmm = ("0" + at.getHours()).slice(-2) + ":" + ("0" + at.getMinutes()).slice(-2);
@@ -398,6 +411,7 @@
   /* ---------- Chegada: como correu a viagem ---------- */
   // partial: terminaste a viagem antes de chegar (✕ longe do destino), mas já tinhas andado ≥ 1 km
   function arrived(partial) {
+    if (RC.diag) RC.diag.ev(partial ? "terminada" : "chegada", Math.round(R.lastAlong || 0));
     if (RC.trips) RC.trips.tag(R.target.label);
     if (!ride) { RC.speak("Chegaste ao destino."); RC.toast("🏁 Chegaste"); return; }
     var secs = (Date.now() - ride.t0) / 1000, avg = secs > 30 ? ride.km / (secs / 3600) : 0, diff = Math.round((secs - ride.plan) / 60);
@@ -449,6 +463,7 @@
   function onPosition(latlng) {
     if (!R) return;
     var p = project(latlng), along = p.along, st = RC.state;
+    if (RC.diag && R.lastAlong != null && Math.abs(along - R.lastAlong) > 1500) RC.diag.ev("salto", [Math.round(R.lastAlong), Math.round(along), Math.round(p.d)]);
     R.lastAlong = along;
     RC.eta.tick(along, st.lastSpeedKmh || 0);
 

@@ -447,6 +447,12 @@
 
   <div class="field-group" id="overlay-group" style="display:none">
     <button class="btn-secondary" id="btn-overlay">Autorizar atalho por cima das outras apps</button>
+    <button class="btn-secondary" id="btn-overlay-test" style="margin-top:8px;display:none">Testar o atalho</button>
+    <button class="btn-secondary" id="btn-app-update" style="margin-top:8px">📲 Procurar atualização</button>
+  </div>
+
+  <div class="field-group">
+    <button class="btn-secondary" id="btn-diag-report">📤 Enviar relatório da última viagem</button>
   </div>
 
   <div class="field-group" id="install-group">
@@ -468,6 +474,7 @@
 <script src="https://unpkg.com/leaflet-rotate@0.6.2/dist/leaflet-rotate.js" onerror="window.__rotateFailed=true"></script>
 <!-- Ordem importa: core primeiro, main por último. Ver CLAUDE.md -->
 <script src="js/core.js"></script>
+<script src="js/keys.js"></script>
 <script src="js/voice.js"></script>
 <script src="js/map.js"></script>
 <script src="js/curves.js"></script>
@@ -482,6 +489,7 @@
 <script src="js/sun.js"></script>
 <script src="js/weather.js"></script>
 <script src="js/plancheck.js"></script>
+<script src="js/traffic.js"></script>
 <script src="js/sights.js"></script>
 <script src="js/grade.js"></script>
 <script src="js/eta.js"></script>
@@ -496,6 +504,7 @@
 <script src="js/photos.js"></script>
 <script src="js/group.js"></script>
 <script src="js/android.js"></script>
+<script src="js/diag.js"></script>
 <script src="js/offline.js"></script>
 <script src="js/offmap.js"></script>
 <script src="js/backup.js"></script>

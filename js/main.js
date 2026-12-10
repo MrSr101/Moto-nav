@@ -4,6 +4,7 @@
   var S = RC.settings, st = RC.state, prevFix = null, deniedWarned = false;
 
   function onPosition(pos) {
+    if (RC.diag) RC.diag.fix(pos);
     var c = pos.coords, latlng = [c.latitude, c.longitude];
     st.lastLatLng = latlng; st.lastFixAt = Date.now(); st.lastAccuracy = c.accuracy || 0;
     RC.placeMarker(latlng, c.accuracy);
@@ -99,7 +100,7 @@
     RC.lean.init();
     RC.weather.init();
     RC.gmaps.init();
-    [RC.fuel, RC.trips, RC.curvyMap, RC.layers, RC.sights, RC.stats, RC.manut, RC.photos, RC.group, RC.androidApp, RC.offline, RC.offmap, RC.backup, RC.live, RC.crash].forEach(function (m) {
+    [RC.fuel, RC.trips, RC.curvyMap, RC.layers, RC.sights, RC.stats, RC.manut, RC.photos, RC.group, RC.androidApp, RC.traffic, RC.diag, RC.offline, RC.offmap, RC.backup, RC.live, RC.crash].forEach(function (m) {
       try { m.init(); } catch (e) { RC.showErr(e.message); } // uma função nova com problemas não deita a app abaixo
     });
 
