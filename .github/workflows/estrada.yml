@@ -4,6 +4,11 @@ name: Simulador de estrada
 # todas as segundas de manhã e depois de cada publicação do site (com 5 min para o GitHub Pages atualizar).
 on:
   workflow_dispatch:
+    inputs:
+      so:
+        description: "Só as rotas com este texto no nome (vazio = todas)"
+        required: false
+        default: ""
   schedule:
     - cron: "17 6 * * 1"
 
@@ -18,4 +23,6 @@ jobs:
       - name: Chrome
         run: pip install playwright==1.49.1 && python -m playwright install --with-deps chromium
       - name: Conduzir
+        env:
+          RC_ONLY: ${{ github.event.inputs.so }}
         run: python tools/estrada.py

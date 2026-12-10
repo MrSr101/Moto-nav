@@ -14,6 +14,7 @@ SINTRA = [38.7979, -9.3880]      # Sintra, centro
 MAFRA = [38.9369, -9.3276]       # Palácio de Mafra
 ERICEIRA = [38.9630, -9.4150]
 COIMBRA = [40.2033, -8.4103]
+ONLY = __import__("os").environ.get("RC_ONLY")  # só as rotas cujo nome tem este texto
 TRIPS = [
     ("Lisboa → Sintra (rápida)", LISBOA, SINTRA, "fast", None),
     ("Mafra → Ericeira (curvas)", MAFRA, ERICEIRA, "curvy", None),
@@ -35,6 +36,8 @@ def main():
         ctx = b.new_context(viewport={"width": 412, "height": 860}, is_mobile=True, has_touch=True,
                             user_agent="Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36")
         for name, a, z, style, secs in TRIPS:
+            if ONLY and ONLY not in name:
+                continue
             page = ctx.new_page()
             errs = []
             page.on("pageerror", lambda e: errs.append(str(e)))
@@ -112,9 +115,11 @@ def main():
                 if alongs and a2 < alongs[-1] - 120:
                     backs += 1
                 alongs.append(a2)
-            ev = page.evaluate("RC.diag ? RC.diag._trips().slice(-1)[0].ev.map(e => e[1]) : []")
+            evf = page.evaluate("RC.diag ? RC.diag._trips().slice(-1)[0].ev : []")
+            ev = [e[1] for e in evf]
             out = {"rota": name, "servidor": server, "km": round(total / 1000, 1), "inicio_m": first, "recuos": backs,
-                   "recalculos": ev.count("recalculo"), "saltos": ev.count("salto"), "chegou": "chegada" in ev, "erros": errs[:3]}
+                   "recalculos": ev.count("recalculo"), "saltos": ev.count("salto"), "chegou": "chegada" in ev, "erros": errs[:3],
+                   "acontecimentos": [e[1:] for e in evf if e[1] != "fim"]}
             report.append(out)
             if errs: fails.append(name + ": erros na página " + str(errs[:2]))
             if first > 300: fails.append(name + f": ao arrancar ficou a {first} m do início")
