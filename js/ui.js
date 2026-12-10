@@ -250,7 +250,7 @@
       document.querySelectorAll("#loop-time-row button").forEach(function (b) { b.classList.remove("active"); });
     }
     // volta pelo tempo que tens: os km saem da velocidade média de cada tipo de volta (routing.js afina)
-    var LOOP_KMH = { fast: 45, curvy: 36, dirt: 12 };
+    var LOOP_KMH = { fast: 40, curvy: 34, dirt: 24 };
     document.querySelectorAll("#loop-dist-row button").forEach(function (b) { b.addEventListener("click", function () { setLoopKm(+b.dataset.km); }); });
     document.querySelectorAll("#loop-time-row button").forEach(function (b) {
       b.addEventListener("click", function () {

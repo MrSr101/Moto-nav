@@ -145,6 +145,7 @@
         c.unpaved = runs; c.unpavedM = total(runs);
         // terra que vale a pena de mota (a má — erva, areia, lama — quase não conta)
         c.dirtValue = runs.reduce(function (t, r) { return t + r.len * (1 - 0.8 * r.bad) * (1 + 0.3 * r.good); }, 0);
+        if (RC.eta && RC.eta.dirt) RC.eta.dirt(c); // tempos realistas na terra (o Valhalla põe ~5 km/h)
       }).catch(function () { c.unpaved = []; c.unpavedM = 0; c.dirtValue = 0; });
       var b = Promise.all([analyse(c.coords, "toll", 250), tollPointsOn(c.coords)]).then(function (r) {
         var runs = r[0], pays = r[1], T = pays && pays.T;

@@ -70,6 +70,25 @@
     return c;
   }
 
+  /* Terra: o Valhalla (perfil de mota) conta os caminhos de terra a ~5 km/h (sonda de dez. 2026: volta de terra
+     de 4,6 km em 45 min). Uma mota de aventura anda lá a ~30 km/h em terra boa, ~22 normal, ~15 má.
+     Nos troços de terra usa o mais rápido dos dois (nunca abranda o que o servidor já dá como rápido).
+     Chamado por surface.annotate depois de marcar c.unpaved. */
+  function dirt(c) {
+    if (!c || !c.eta || !c.unpaved || !c.unpaved.length) return c;
+    c.unpaved.forEach(function (r) {
+      var good = r.good || 0, bad = r.bad || 0, v = (30 * good + 15 * bad + 22 * Math.max(0, 1 - good - bad)) / 3.6; // m/s
+      c.eta.segs.forEach(function (sg) {
+        var len = sg[1] - sg[0], o = Math.max(0, Math.min(sg[1], r.to) - Math.max(sg[0], r.from));
+        if (o <= 0 || len <= 0) return;
+        var now = sg[2] * o / len, want = o / v;
+        if (want < now) sg[2] -= now - want;
+      });
+    });
+    c.duration = c.eta.segs.reduce(function (t, sg) { return t + sg[2]; }, 0);
+    return c;
+  }
+
   // tempo que falta a partir de "along" (metros na linha da rota)
   function remaining(c, along) {
     if (!c || !c.eta) return null;
@@ -124,7 +143,7 @@
   function end() { trip = null; }
 
   RC.eta = {
-    adjust: adjust, remaining: remaining, begin: begin, tick: tick, end: end, factor: factor, speedFactor: speedFactor, profile: profile,
+    adjust: adjust, dirt: dirt, remaining: remaining, begin: begin, tick: tick, end: end, factor: factor, speedFactor: speedFactor, profile: profile,
     // para ver nas Definições/testes: fatores atuais
     factors: function () { var o = {}; ["osrm", "valhalla"].forEach(function (e) { o[e] = {}; ["U", "R", "H"].forEach(function (b) { o[e][b] = +factor(e, b).toFixed(2); }); }); return o; },
     reset: function () { st = {}; RC.save(KEY, st); }
