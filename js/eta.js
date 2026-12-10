@@ -49,7 +49,11 @@
       if (len <= 0) return;
       // sem tempo por passo (ex.: o Valhalla antigo): reparte o total pela distância
       var dur = s.duration != null && stepsDur > 0 ? s.duration * (raw.duration / stepsDur) : raw.duration * (s.distance / sumD);
-      var ferry = s.mode === "ferry", v = s.distance / Math.max(1, dur) * 3.6, b = ferry ? "F" : band(v);
+      var ferry = s.mode === "ferry", v = s.distance / Math.max(1, dur) * 3.6;
+      // o Valhalla dá ~5–10 km/h em caminhos (de terra ou não marcados como tal): numa mota de aventura, um troço
+      // com mais de 150 m nunca conta abaixo de 18 km/h (sonda: volta de 9,4 km "em 62 min")
+      if (e === "valhalla" && !ferry && s.distance >= 150 && v < 18) { dur = s.distance / (18 / 3.6); v = 18; }
+      var b = ferry ? "F" : band(v);
       segs.push([a, a + len, dur * (ferry ? 1 : speedFactor(e, v)), b, dur, v]);
       a += len;
     });
