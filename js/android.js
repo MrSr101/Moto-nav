@@ -1,7 +1,9 @@
 /* android.js — quando a página corre dentro da app Android (android/, ponte window.RCAndroid):
    voz do Android, notificação FIXA da viagem (RideService), guardar ficheiros em Transferências, partilhar e
    aviso de versão nova da app. O GPS vem do Android (MainActivity chama RC.onPosition); main.js não liga o do
-   navegador. Também pede (uma vez) o atalho por cima das outras apps (RideService). No Chrome normal não faz nada. */
+   navegador. Também pede (uma vez) o atalho por cima das outras apps (RideService) e, quando android/versao.json
+   tem uma versão maior, oferece "Atualizar" (a app descarrega o APK e o Android pede confirmação). No Chrome
+   normal não faz nada. */
 "use strict";
 (function (RC) {
   var A = window.RCAndroid;
@@ -46,13 +48,25 @@
     }
   }
 
+  /* atualizar: com A.update (app 1.2+) descarrega e o Android só pede "Atualizar"; nas antigas abre o link */
+  function update() {
+    if (!A.update) { A.openUrl(RC.APK_URL); return; }
+    if (RC.nav.active()) { RC.toast("Atualiza no fim da viagem.", 3000); return; }
+    if (A.update(RC.APK_URL)) RC.toast("📲 A descarregar a versão nova…", 5000);
+    else RC.toast("Autoriza \"instalar apps desta origem\" e toca outra vez em Atualizar.", 6000);
+  }
+
   RC.androidApp = {
+    updated: function (what) {
+      if (what === "assinatura") RC.toast("Esta versão tem outra assinatura: guarda uma cópia de segurança, desinstala e instala pelo link.", 8000);
+      else RC.toast("Não consegui atualizar. Tenta mais tarde.", 4000);
+    },
     init: function () {
       setInterval(tick, 10000);
       // versão nova da app (a casca Android; o resto atualiza-se sozinho)
       setTimeout(function () {
         RC.fetchJson("android/versao.json?" + Date.now(), null, 10000).then(function (v) {
-          if (v && v.code > A.versionCode()) RC.ask("📲 Há uma versão nova da app", [["Instalar", function () { A.openUrl(RC.APK_URL); }], ["Depois"]], 20000);
+          if (v && v.code > A.versionCode()) RC.ask("📲 Há uma versão nova da app (" + v.name + ")", [["Atualizar", update], ["Depois"]], 30000);
         }).catch(function () {});
       }, 15000);
     },

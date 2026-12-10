@@ -3,7 +3,7 @@
 // - as bibliotecas (Leaflet, letra) ficam guardadas para sempre (têm versão fixa);
 // - os quadrados do mapa que vês (ou que guardas no menu Viagem) ficam guardados e servem sem rede;
 // - a base de dados (data/) vem do cache primeiro e atualiza em fundo.
-const CACHE = "motonav-shell-v37";
+const CACHE = "motonav-shell-v38";
 const DATA = "motonav-data-v1";
 const LIBS = "motonav-libs-v1";
 const TILES = "motonav-tiles-v1";

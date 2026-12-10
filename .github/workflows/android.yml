@@ -43,6 +43,7 @@ jobs:
       - name: Compilar
         run: gradle -p android assembleRelease --no-daemon --stacktrace
       - name: Publicar em Releases
+        if: github.ref == 'refs/heads/main'   # noutros ramos só compila (para testar)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
