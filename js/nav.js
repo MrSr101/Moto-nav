@@ -134,7 +134,7 @@
      o mapa volta a seguir-te e a app diz a próxima indicação. */
   var hiddenAt = 0;
   function askNotify() {
-    if (!("Notification" in window) || Notification.permission !== "default" || RC.load("motonav_notify_asked", false)) return;
+    if (RC.native || !("Notification" in window) || Notification.permission !== "default" || RC.load("motonav_notify_asked", false)) return;
     RC.save("motonav_notify_asked", true);
     RC.ask("🔔 Se saíres da app a andar (uma chamada, por exemplo), deixo uma notificação para voltares ao mapa com um toque?", [
       ["Sim", function () { try { Notification.requestPermission(); } catch (e) {} }], ["Não"]], 30000);
@@ -147,7 +147,7 @@
   // a andar (a navegar, a gravar uma volta, ou em movimento): ao sair da app fica a notificação para voltar
   function riding() { return !!R || !!(RC.trips && RC.trips.current()) || (RC.state.lastSpeedKmh || 0) > 8; }
   function showNotif() {
-    if (!riding() || !("Notification" in window) || Notification.permission !== "granted" || !navigator.serviceWorker) return;
+    if (RC.native || !riding() || !("Notification" in window) || Notification.permission !== "granted" || !navigator.serviceWorker) return; // na app Android a notificação é a fixa
     navigator.serviceWorker.getRegistration().then(function (reg) {
       // "keep": se a afastares sem querer, o sw.js volta a pô-la enquanto a app estiver em segundo plano
       if (reg) reg.showNotification(R ? "🏍️ Rota Curva — a navegar" : "🏍️ Rota Curva", {
@@ -182,7 +182,7 @@
       else RC.speak("Continuamos. Faltam " + RC.sayDist(Math.max(0, R.meta.total - (R.lastAlong || 0))) + ".", { urgent: true });
     }
   });
-  RC.navBackground = { showNotif: showNotif, hideNotif: hideNotif, askNotify: askNotify }; // para os testes e as voltas
+  RC.navBackground = { showNotif: showNotif, hideNotif: hideNotif, askNotify: askNotify, riding: riding, text: notifText }; // testes, voltas e app Android
 
   function clear(keepVoice) {
     hideNotif();

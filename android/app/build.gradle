@@ -1,0 +1,28 @@
+// App Android da Rota Curva: uma "casca" que abre o site (que se atualiza sozinho) com o que o Chrome não dá:
+// notificação fixa durante a viagem, GPS com o ecrã desligado, voz do Android, ficheiros e partilha.
+plugins { id "com.android.application" }
+
+android {
+    namespace "pt.rotacurva.app"
+    compileSdk 34
+    defaultConfig {
+        applicationId "pt.rotacurva.app"
+        minSdk 26
+        targetSdk 34
+        // a mesma versão está em android/versao.json (a app avisa quando há uma nova)
+        versionCode 1
+        versionName "1.0"
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv("RC_KEYSTORE") ?: "debug.jks")
+            storePassword System.getenv("RC_KS_PASS") ?: "android"
+            keyAlias System.getenv("RC_KS_ALIAS") ?: "rotacurva"
+            keyPassword System.getenv("RC_KS_PASS") ?: "android"
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.release }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

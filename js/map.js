@@ -43,27 +43,25 @@
   })();
 
   /* Estilos sem chave de API. NUNCA usar tile.openstreetmap.org (bloqueou a app antes). */
-  /* big: quadrados de 512 px (@2x) um nível acima (zoomOffset −1): 4× menos pedidos para a mesma zona e mais
-     nítido no telemóvel, por isso carrega mais depressa e vêem-se menos "quadrados" a aparecer. */
+  /* Rapidez medida no diagnóstico (dez. 2026, por quadrado): Esri ~0,05–0,3 s (CDN), OSM France ~0,5–2 s.
+     O CARTO NÃO serve: sem chave devolve um quadrado com "API KEY REQUIRED". Por isso o de origem é o Esri. */
   var MAP_STYLES = {
-    carto: { url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png", sub: "abcd", max: 20, big: true, invert: true,
-             attrib: 'Mapa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · © CARTO' },
     osmfr: { url: "https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png", sub: "abc", max: 20, invert: true,
              attrib: 'Mapa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · OSM France' },
     esri:  { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: true,
              attrib: "Mapa © Esri, HERE, Garmin, OpenStreetMap" },
-    topo:  { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: true,
+    // relevo: acima do 17 o Esri quase não tem quadrados próprios em Portugal (ficava à espera de erros); amplia o 17
+    topo:  { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 17, invert: true,
              attrib: "Mapa © Esri, HERE, Garmin, OpenStreetMap" },
     sat:   { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: false,
              attrib: "Imagem © Esri, Maxar, Earthstar Geographics" },
     // mapa de Portugal guardado no telemóvel (offmap.js); não usa a internet
     pt:    { url: "", sub: "", max: 14, invert: true, attrib: "Mapa © OpenStreetMap · Protomaps (guardado no telemóvel)" }
   };
-  var FALLBACK_ORDER = ["carto", "osmfr", "esri", "topo"];
-  var currentStyle = MAP_STYLES[S.mapStyle] ? S.mapStyle : "carto";
+  var FALLBACK_ORDER = ["esri", "osmfr", "topo"];
+  var currentStyle = MAP_STYLES[S.mapStyle] ? S.mapStyle : "esri";
   var st0 = MAP_STYLES[currentStyle];
-  var tileLayer = L.tileLayer(st0.url, { subdomains: st0.sub || "abc", maxZoom: 20, maxNativeZoom: st0.max, updateWhenZooming: false, updateWhenIdle: false, keepBuffer: 4, noWrap: true,
-    tileSize: st0.big ? 512 : 256, zoomOffset: st0.big ? -1 : 0 }).addTo(map);
+  var tileLayer = L.tileLayer(st0.url, { subdomains: st0.sub || "abc", maxZoom: 20, maxNativeZoom: st0.max, updateWhenZooming: false, updateWhenIdle: false, keepBuffer: 4, noWrap: true }).addTo(map);
   var tileErrorCount = 0, tileLoadCount = 0, triedStyles = {};
 
   // URL de um quadrado do mapa atual (para guardar mapas sem rede); mesmo subdomínio que o Leaflet usa
@@ -84,13 +82,7 @@
     if (key !== "pt") {
       tileLayer.options.subdomains = s.sub || "abc";
       tileLayer.options.maxNativeZoom = s.max;
-      var size = s.big ? 512 : 256;
-      if (tileLayer.options.tileSize !== size) {
-        // o tamanho dos quadrados só muda ao voltar a pôr a camada (a grelha é recalculada)
-        tileLayer.options.tileSize = size; tileLayer.options.zoomOffset = s.big ? -1 : 0;
-        tileLayer._url = s.url;
-        if (map.hasLayer(tileLayer)) { map.removeLayer(tileLayer); tileLayer.addTo(map); }
-      } else tileLayer.setUrl(s.url);
+      tileLayer.setUrl(s.url);
     }
     if (RC.offmap) RC.offmap.update();
     RC.$("map-attrib").innerHTML = s.attrib;

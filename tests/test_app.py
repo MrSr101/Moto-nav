@@ -1488,8 +1488,8 @@ with sync_playwright() as pw:
     page.evaluate("RC.settings.groupTopic = null; RC.saveSettings()")
 
     # ---------- mapa de fundo, modo noite pelo sol, lista antes de sair, diário editável ----------
-    tl = [u for u in state.get("tiles", []) if "cartocdn" in u]
-    check("mapa de origem: CARTO em quadrados grandes e nítidos (@2x, 512 px)", tl and all("@2x" in u for u in tl) and page.evaluate("[...document.querySelectorAll('.leaflet-tile')].some(i => i.style.width === '512px')"), tl[:2])
+    tl = state.get("tiles", [])
+    check("mapa de origem: Esri (o mais rápido sem chave), nunca o CARTO (pede chave)", tl and any("World_Street_Map" in u for u in tl) and not any("cartocdn" in u for u in tl), tl[:2])
     r = page.evaluate("""() => { const d = new Date(); RC.settings.theme = 'auto'; RC.applyTheme();
       const t = RC.sun.times(RC.state.lastLatLng || RC.refPoint(), Date.now()), day = Date.now() >= t.rise && Date.now() < t.set;
       return [document.documentElement.getAttribute('data-theme'), day ? 'light' : 'dark']; }""")
@@ -1507,6 +1507,28 @@ with sync_playwright() as pw:
     t = page.evaluate("document.getElementById('bike-body').innerText.replace(/[\\u00a0\\u202f]/g, ' ')")
     check("diário: corrigir os km do último óleo e o intervalo (12 000 + 6 000 → faltam 3050 km aos 14 950)", "faltam 3050 km" in t, t[:300])
     page.evaluate("RC.ui.closeAll()")
+
+    # (contexto à parte)
+    ctx2 = browser.new_context(viewport={"width": 412, "height": 860}, service_workers="block")
+    ctx2.add_init_script(INIT.replace("%LAT0%", str(LAT0)).replace("%LON0%", str(LON0)))
+    ctx2.add_init_script("""window.__calls = []; window.RCAndroid = { versionCode: () => 1, speak: (t, u, r) => __calls.push(['speak', t, u]), stopSpeech: () => __calls.push(['stop']),
+      ride: (t, x) => __calls.push(['ride', t, x]), rideStop: () => __calls.push(['rideStop']), share: (a, b, c) => __calls.push(['share', a, b, c]),
+      openUrl: (u) => __calls.push(['open', u]), saveFile: (n, t, m) => { __calls.push(['save', n, m]); return true; } };
+      navigator.geolocation.watchPosition = () => { window.__webgps = true; return 1; };""")
+    ctx2.route("**/*", handle)
+    p2 = ctx2.new_page(); errs2 = []
+    p2.on("pageerror", lambda e: errs2.append(str(e)))
+    p2.goto("https://app.test/index.html"); p2.wait_for_timeout(2500)
+    # ---------- dentro da app Android (ponte RCAndroid simulada) ----------
+    check("app Android: o GPS vem do Android (o do navegador não liga)", p2.evaluate("[RC.native, !!window.__webgps]") == [True, False])
+    p2.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 12, heading: 0}})" % (LAT0, LON0))
+    p2.evaluate("RC.speak('Olá', {urgent: true}); RC.download('a.gpx', '<gpx/>', 'application/gpx+xml'); navigator.share({title: 'T', text: 'x', url: 'https://u'})")
+    p2.evaluate("RC.androidApp._tick()")
+    calls = p2.evaluate("__calls")
+    kinds = [c[0] for c in calls]
+    check("app Android: voz do Android, ficheiros em Transferências, partilha e notificação fixa ao andar",
+          ["speak", "Olá", True] in calls and "save" in kinds and "share" in kinds and "ride" in kinds and not errs2, [calls, errs2])
+    ctx2.close()
 
     check("nenhum erro no fim", not errors, errors)
     browser.close()

@@ -329,13 +329,15 @@
     setInterval(function () { if (S.theme === "auto") applyTheme(); }, 60000);
     applyTheme();
     // instalar como app (Android: fica uma app a sério no telemóvel, que se atualiza sozinha)
+    // app Android a sério (android/): descarrega o APK; dentro dela este grupo desaparece
+    if (RC.native) $("install-group").style.display = "none";
+    $("btn-apk").addEventListener("click", function () { window.open(RC.APK_URL, "_blank"); });
     var installEvt = null;
-    window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); installEvt = e; $("install-group").style.display = ""; });
-    window.addEventListener("appinstalled", function () { $("install-group").style.display = "none"; RC.toast("📲 Rota Curva instalada. Abre-a pelo ícone.", 5000); });
+    window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); installEvt = e; $("btn-install").style.display = ""; });
     $("btn-install").addEventListener("click", function () {
       if (!installEvt) return;
       installEvt.prompt();
-      installEvt.userChoice.then(function () { installEvt = null; $("install-group").style.display = "none"; });
+      installEvt.userChoice.then(function () { installEvt = null; $("btn-install").style.display = "none"; });
     });
     seg("mapstyle-seg", function (v) { return v === S.mapStyle; }, function (v) { S.mapStyle = v; RC.setMapStyle(v); });
     function setHeadingUp(on) {

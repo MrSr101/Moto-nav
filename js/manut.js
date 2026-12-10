@@ -4,8 +4,9 @@
    Manutenção: cada item tem intervalo em km e/ou meses; "✓ Feito" guarda os km e a data. Intervalos por omissão
    da CFMoto 450MT (óleo e filtro 5000 km ou 6 meses; filtro de ar 10 000; velas 12 000), o resto genérico.
    Toca numa linha para corrigir (conta-km, pressões, intervalos, km e data do último "Feito"). Aviso uma vez por dia, ao abrir a app parado, do que está a chegar.
-   Pneus: ao arrancar uma rota com terra a sério (≥ 5 km, ou ≥ 2 km numa volta de terra) lembra de baixar
-   a pressão; quando a terra acaba e ainda faltam ≥ 15 km de alcatrão, lembra de voltar a subir.
+   Pneus (sempre, não depende da lista): numa rota com terra a sério (≥ 5 km, ou ≥ 2 km numa volta de terra),
+   ~600 m antes do primeiro troço de terra com ≥ 1 km avisa (voz + aviso) para baixar a pressão; quando a terra
+   acaba e ainda faltam ≥ 15 km de alcatrão, avisa para voltar a subir.
    Tudo em settings.bike = { odo, odoAt, items: { id: { every, months, lastKm, lastDate } }, press: { road, dirt } }
    e settings.appKm (km contados pela app). */
 "use strict";
@@ -130,7 +131,7 @@
   function pressTxt(k) { var p = bike().press || {}; return p[k] ? " (" + p[k] + ")" : ""; }
   /* Lista antes de sair (Definições → "Lista antes de sair", desligada por omissão): numa volta longa
      (≥ 80 km) ou com terra (≥ 2 km) aparece uma lista para ir marcando. Não obriga a nada: "Pronto" fecha. */
-  var CHECK = ["🛞 Pneus e pressão", "⛓️ Corrente", "💡 Luzes e piscas", "🛑 Travões", "⛽ Combustível", "🪪 Documentos e carta", "🔋 Telemóvel carregado"];
+  var CHECK = ["🛞 Pneus (estado e furos)", "⛓️ Corrente", "💡 Luzes e piscas", "🛑 Travões", "⛽ Combustível", "🪪 Documentos e carta", "🔋 Telemóvel carregado"];
   var CHECK_DIRT = ["🧰 Kit de furos e ferramentas", "💧 Água"];
   function checklist(c, target) {
     if (!S.checklist) return;
@@ -146,16 +147,24 @@
     dirtTrip = null;
     try { checklist(c, target); } catch (e) {}
     var dirtM = c.unpavedM || 0;
-    if (dirtM >= 5000 || (target.dirtWanted && dirtM >= 2000)) {
-      dirtTrip = { warned: false };
-      setTimeout(function () { RC.ask("🛞 " + RC.fmtDist(dirtM) + " de terra: baixa a pressão dos pneus" + pressTxt("dirt"), [["OK"]], 15000); }, 6000);
-    }
+    if (dirtM >= 5000 || (target.dirtWanted && dirtM >= 2000)) dirtTrip = { down: false, warned: false, dirtM: dirtM };
   }
   function dirtEnd() {
     if (!dirtTrip || dirtTrip.warned) return;
     var p = RC.nav.progress();
     if (!p || !p.c) { dirtTrip = null; return; }
     var runs = p.c.unpaved || [], last = runs.length ? runs[runs.length - 1].to : 0;
+    if (!dirtTrip.down) {
+      // antes do primeiro troço de terra com pelo menos 1 km
+      var big = runs.filter(function (r) { return r.to - r.from >= 1000; })[0];
+      if (big && p.along >= big.from - 600 && p.along < big.to) {
+        dirtTrip.down = true;
+        var ahead = Math.max(0, big.from - p.along), rest = runs.filter(function (r) { return r.to > p.along; }).reduce(function (s, r) { return s + r.to - Math.max(r.from, p.along); }, 0);
+        RC.speak((ahead > 100 ? "Daqui a " + RC.sayDist(Math.round(ahead / 100) * 100) + " começa" : "Começa") + " a terra. Se quiseres, para e baixa a pressão dos pneus.");
+        RC.ask("🛞 Terra" + (ahead > 100 ? " daqui a " + RC.fmtDist(Math.round(ahead / 100) * 100) : "") + " (" + RC.fmtDist(rest) + "): baixa a pressão" + pressTxt("dirt"), [["OK"]], 20000);
+      }
+      return;
+    }
     if (!last || p.along < last + 300 || p.total - p.along < 15000) return;
     dirtTrip.warned = true;
     RC.speak("Acabou a terra. Quando parares, volta a pôr a pressão de estrada nos pneus.");

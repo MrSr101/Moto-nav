@@ -1,6 +1,8 @@
 /* layers.js — menu ☰ Viagem → "Camadas": o que se pinta por cima do mapa. Cada linha liga/desliga uma camada:
    〰️ Estradas com curvas (curvymap.js), 👣 Por onde já passei (todas as voltas e viagens gravadas, a roxo)
-   e 🟤 Estradas de terra (data/unpaved, só a partir do zoom 12: clara = boa, escura = normal, tracejada = má).
+   e 🟤 Estradas de terra (data/unpaved, todo o país, mas só se desenha a zona que estás a ver a partir do zoom 12 —
+   mais longe seriam centenas de milhares de caminhos; ao afastar esconde-se para não parecer que só há terra
+   num sítio; clara = boa, escura = normal, tracejada = má).
    Com "curvas" e "já passei" ligadas, as estradas com curvas que já fizeste ficam esbatidas: sobressaem as que faltam.
    Escolhas guardadas em settings.layerRidden / settings.layerDirt. */
 "use strict";
@@ -51,26 +53,37 @@
   }
 
   /* ---------- 🟤 Estradas de terra ---------- */
+  var hinted = false;
   function refreshDirt() {
     if (!dirt) return;
-    if (RC.map.getZoom() < 12) return;
+    if (RC.map.getZoom() < 12) {
+      if (RC.map.hasLayer(dirt)) RC.map.removeLayer(dirt);
+      if (!hinted) { hinted = true; RC.toast("🟤 Aproxima o mapa para ver as estradas de terra dessa zona.", 3500); }
+      return;
+    }
+    hinted = false;
+    if (!RC.map.hasLayer(dirt)) dirt.addTo(RC.map);
     RC.poi.index().then(function (idx) {
       if (!idx || !idx.unpaved || !dirt) return;
-      var b = RC.map.getBounds(), size = idx.tile;
+      var b = RC.map.getBounds(), size = idx.tile, want = {};
       for (var y = Math.floor(b.getSouth() / size); y <= Math.floor(b.getNorth() / size); y++)
-        for (var x = Math.floor(b.getWest() / size); x <= Math.floor(b.getEast() / size); x++) {
-          var key = y + "_" + x;
-          if (!idx.unpaved[key] || dirtShown[key]) continue;
+        for (var x = Math.floor(b.getWest() / size); x <= Math.floor(b.getEast() / size); x++) want[y + "_" + x] = true;
+      // tira as zonas que já não se veem (poupa memória ao andar pelo país)
+      Object.keys(dirtShown).forEach(function (k) { if (!want[k] && dirtShown[k] !== true) { dirt.removeLayer(dirtShown[k]); delete dirtShown[k]; } });
+      Object.keys(want).forEach(function (key) {
+          if (!idx.unpaved[key] || dirtShown[key]) return;
           dirtShown[key] = true;
           RC.fetchJson("data/unpaved/" + key + ".json", null, 20000).then(function (d) {
-            if (!dirt) return;
+            if (!dirt || !dirtShown[key]) return;
+            var g = L.layerGroup().addTo(dirt);
+            dirtShown[key] = g;
             (d.w || []).forEach(function (enc, wi) {
               var pts = [[enc[0] / 1e5, enc[1] / 1e5]], la = enc[0], lo = enc[1], q = d.q ? d.q[wi] : 1, st = DIRT[q] || DIRT[1];
               for (var i = 2; i + 1 < enc.length; i += 2) { la += enc[i]; lo += enc[i + 1]; pts.push([la / 1e5, lo / 1e5]); }
-              L.polyline(pts, { renderer: renderer(), color: st.color, weight: 3, opacity: 0.9, dashArray: st.dash, interactive: false }).addTo(dirt);
+              L.polyline(pts, { renderer: renderer(), color: st.color, weight: 3, opacity: 0.9, dashArray: st.dash, interactive: false }).addTo(g);
             });
           }).catch(function () { delete dirtShown[key]; });
-        }
+      });
     });
   }
   function setDirt(on) {
@@ -78,7 +91,7 @@
     if (dirt) { RC.map.removeLayer(dirt); dirt = null; dirtShown = {}; }
     if (!on) return;
     dirt = L.layerGroup().addTo(RC.map);
-    if (RC.map.getZoom() < 12) RC.toast("Aproxima o mapa para ver as estradas de terra.", 3000);
+    hinted = false;
     refreshDirt();
   }
 

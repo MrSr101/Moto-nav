@@ -90,16 +90,16 @@
 
   try {
     RC.initVoice();
-    // o mapa de origem passou a ser o CARTO (mais rápido); quem tinha o de origem antigo muda uma vez
-    if (RC.settings.mapStyle === "osmfr" && !RC.settings.mapStyleV2) { RC.settings.mapStyle = "carto"; RC.settings.mapStyleV2 = 1; RC.saveSettings(); }
-    RC.setMapStyle(RC.settings.mapStyle in { carto: 1, osmfr: 1, esri: 1, topo: 1, sat: 1 } ? RC.settings.mapStyle : "carto");
+    // o mapa de origem passou a ser o Esri (o mais rápido sem chave); o CARTO pede chave e saiu
+    if (RC.settings.mapStyle === "carto" || (RC.settings.mapStyle === "osmfr" && !RC.settings.mapStyleV3)) { RC.settings.mapStyle = "esri"; RC.settings.mapStyleV3 = 1; RC.saveSettings(); }
+    RC.setMapStyle(RC.settings.mapStyle in { osmfr: 1, esri: 1, topo: 1, sat: 1 } ? RC.settings.mapStyle : "esri");
     RC.ui.init();
     RC.favorites.init();
     RC.radars.init();
     RC.lean.init();
     RC.weather.init();
     RC.gmaps.init();
-    [RC.fuel, RC.trips, RC.curvyMap, RC.layers, RC.sights, RC.stats, RC.manut, RC.photos, RC.group, RC.offline, RC.offmap, RC.backup, RC.live, RC.crash].forEach(function (m) {
+    [RC.fuel, RC.trips, RC.curvyMap, RC.layers, RC.sights, RC.stats, RC.manut, RC.photos, RC.group, RC.androidApp, RC.offline, RC.offmap, RC.backup, RC.live, RC.crash].forEach(function (m) {
       try { m.init(); } catch (e) { RC.showErr(e.message); } // uma função nova com problemas não deita a app abaixo
     });
 
@@ -116,7 +116,9 @@
     }
     function gpsStale() { return !st.lastFixAt || Date.now() - st.lastFixAt > 10000; }
     RC.restartGps = startGps;
-    if ("geolocation" in navigator) {
+    if (window.RCAndroid) {
+      // app Android: as posições vêm do GPS do Android (também com o ecrã desligado), não do navegador
+    } else if ("geolocation" in navigator) {
       startGps();
       setInterval(function () { if (gpsStale() && Date.now() - lastStart > 5000) startGps(); }, 2500);
       document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && gpsStale()) startGps(); });

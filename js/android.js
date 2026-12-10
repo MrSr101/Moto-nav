@@ -1,0 +1,56 @@
+/* android.js — quando a página corre dentro da app Android (android/, ponte window.RCAndroid):
+   voz do Android, notificação FIXA da viagem (RideService), guardar ficheiros em Transferências, partilhar e
+   aviso de versão nova da app. O GPS vem do Android (MainActivity chama RC.onPosition); main.js não liga o do
+   navegador. No Chrome normal não faz nada. */
+"use strict";
+(function (RC) {
+  var A = window.RCAndroid;
+  RC.APK_URL = "https://github.com/MrSr101/Moto-nav/releases/download/app/RotaCurva.apk";
+  RC.native = !!A;
+  if (!A) { RC.androidApp = { init: function () {} }; return; }
+  var S = RC.settings;
+
+  RC.speak = function (text, opts) {
+    if (!S.voiceOn || !text) return;
+    try { A.speak(String(text), !!(opts && opts.urgent), S.voiceRate || 1); } catch (e) {}
+  };
+  RC.stopSpeech = function () { try { A.stopSpeech(); } catch (e) {} };
+  RC.download = function (name, text, type) {
+    var ok = false;
+    try { ok = A.saveFile(name, String(text), type || ""); } catch (e) {}
+    RC.toast(ok ? "📁 Guardado em Transferências: " + name : "Não consegui guardar o ficheiro.", 4000);
+  };
+  navigator.share = function (d) {
+    d = d || {};
+    try { A.share(d.title || "Rota Curva", d.text || "", d.url || ""); } catch (e) {}
+    return Promise.resolve();
+  };
+
+  /* notificação fixa: liga ao começar a andar (navegar, gravar volta ou > 8 km/h), atualiza de 10 em 10 s e
+     sai 2 min depois de deixares de andar (paragens curtas não a fazem desaparecer) */
+  var on = false, idleSince = 0;
+  function tick() {
+    var nb = RC.navBackground;
+    if (!nb || !nb.riding) return;
+    if (nb.riding()) {
+      idleSince = 0; on = true;
+      try { A.ride(RC.nav.active() ? "🏍️ Rota Curva — a navegar" : "🏍️ Rota Curva", nb.text()); } catch (e) {}
+    } else if (on) {
+      if (!idleSince) idleSince = Date.now();
+      if (Date.now() - idleSince > 120000) { on = false; try { A.rideStop(); } catch (e) {} }
+    }
+  }
+
+  RC.androidApp = {
+    init: function () {
+      setInterval(tick, 10000);
+      // versão nova da app (a casca Android; o resto atualiza-se sozinho)
+      setTimeout(function () {
+        RC.fetchJson("android/versao.json?" + Date.now(), null, 10000).then(function (v) {
+          if (v && v.code > A.versionCode()) RC.ask("📲 Há uma versão nova da app", [["Instalar", function () { A.openUrl(RC.APK_URL); }], ["Depois"]], 20000);
+        }).catch(function () {});
+      }, 15000);
+    },
+    _tick: tick
+  };
+})(window.RC);

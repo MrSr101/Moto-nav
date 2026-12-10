@@ -1,0 +1,55 @@
+name: App Android
+
+# Faz o APK da app Android (pasta android/) e põe-no em Releases → "app" → RotaCurva.apk
+# (link fixo: https://github.com/MrSr101/Moto-nav/releases/download/app/RotaCurva.apk).
+# Assinatura: segredos ANDROID_KEYSTORE (base64 do .jks) e ANDROID_KS_PASS. Sem eles usa uma chave
+# provisória (funciona, mas cada APK novo pede para desinstalar o anterior).
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Chave de assinatura
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE }}
+          KP: ${{ secrets.ANDROID_KS_PASS }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/rc.jks"
+            echo "RC_KS_PASS=$KP" >> "$GITHUB_ENV"
+            echo "SIGN=definitiva" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Sem o segredo ANDROID_KEYSTORE: APK assinado com uma chave provisória."
+            keytool -genkeypair -keystore "$RUNNER_TEMP/rc.jks" -alias rotacurva -keyalg RSA -keysize 2048 -validity 20000 \
+              -storepass android -keypass android -dname "CN=Rota Curva provisoria, C=PT"
+            echo "RC_KS_PASS=android" >> "$GITHUB_ENV"
+            echo "SIGN=provisória" >> "$GITHUB_ENV"
+          fi
+          echo "RC_KEYSTORE=$RUNNER_TEMP/rc.jks" >> "$GITHUB_ENV"
+      - name: Compilar
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
+      - name: Publicar em Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk RotaCurva.apk
+          V=$(jq -r .name android/versao.json)
+          NOTES="App Android da Rota Curva $V (assinatura $SIGN). Instalar: abrir RotaCurva.apk no telemóvel e permitir instalar desta origem. O mapa e as funções atualizam-se sozinhos; este ficheiro só muda quando a parte Android muda."
+          gh release view app >/dev/null 2>&1 || gh release create app --title "App Android" --notes "$NOTES" --latest
+          gh release edit app --notes "$NOTES"
+          gh release upload app RotaCurva.apk --clobber
+          ls -la RotaCurva.apk

@@ -330,7 +330,7 @@
   <div class="field-group">
     <label class="field-label">Estilo do mapa</label>
     <div class="seg wrap" id="mapstyle-seg">
-      <button data-v="carto">Normal</button><button data-v="osmfr">Detalhado</button><button data-v="esri">Ruas</button><button data-v="topo">Relevo</button><button data-v="sat">Satélite</button><button data-v="pt">Sem rede</button>
+      <button data-v="esri">Ruas</button><button data-v="osmfr">Detalhado</button><button data-v="topo">Relevo</button><button data-v="sat">Satélite</button><button data-v="pt">Sem rede</button>
     </div>
   </div>
 
@@ -442,8 +442,9 @@
     </button>
   </div>
 
-  <div class="field-group" id="install-group" style="display:none">
-    <button class="btn-primary" id="btn-install">📲 Instalar como app</button>
+  <div class="field-group" id="install-group">
+    <button class="btn-primary" id="btn-apk">📲 App para Android</button>
+    <button class="btn-secondary" id="btn-install" style="display:none;margin-top:8px">Instalar pelo Chrome</button>
   </div>
 
   <div class="field-group">
@@ -487,6 +488,7 @@
 <script src="js/manut.js"></script>
 <script src="js/photos.js"></script>
 <script src="js/group.js"></script>
+<script src="js/android.js"></script>
 <script src="js/offline.js"></script>
 <script src="js/offmap.js"></script>
 <script src="js/backup.js"></script>
