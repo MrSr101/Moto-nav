@@ -95,6 +95,7 @@ public class MainActivity extends Activity {
             if (st == TextToSpeech.SUCCESS) { tts.setLanguage(new Locale("pt", "PT")); ttsReady = true; }
         });
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        InstallReceiver.page = this;
         askPermissions();
         web.loadUrl(urlFrom(getIntent()));
     }
@@ -211,6 +212,17 @@ public class MainActivity extends Activity {
             String body = (text == null ? "" : text) + (url == null || url.isEmpty() ? "" : (text == null || text.isEmpty() ? "" : "\n") + url);
             Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body).putExtra(Intent.EXTRA_SUBJECT, title);
             ui.post(() -> startActivity(Intent.createChooser(i, title)));
+        }
+        /* atualizar a app: descarrega o APK novo e o Android mostra "Atualizar" (um toque). Só funciona se o APK
+           novo tiver a mesma assinatura (chave definitiva no GitHub). Devolve false se faltar a autorização
+           "instalar apps desta origem" (abre essa definição; depois volta a tocar em Atualizar). */
+        @JavascriptInterface public boolean update(String url) {
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                ui.post(() -> { try { startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { /* nada */ } });
+                return false;
+            }
+            new Thread(() -> Updater.install(MainActivity.this, url)).start();
+            return true;
         }
         @JavascriptInterface public void openUrl(String url) {
             ui.post(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception e) { /* nada */ } });
