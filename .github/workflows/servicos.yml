@@ -38,6 +38,9 @@ jobs:
           echo "== Stadia altitude"
           curl -s -H "$O" -H "Content-Type: application/json" -X POST "https://api.stadiamaps.com/elevation/v1" \
             -d '{"range":true,"shape":[{"lat":38.76,"lon":-9.25},{"lat":38.79,"lon":-9.39},{"lat":38.80,"lon":-9.43}]}' | jq -c '{erro: .error, n: (.range_height|length), ex: .range_height}'
+          echo "== Stadia altitude com 1500 pontos (como a app)"
+          python3 -c "import json;print(json.dumps({'range':False,'shape':[{'lat':38.70+i*0.0002,'lon':-9.30+i*0.0001} for i in range(1500)]}))" > el.json
+          curl -s -H "$O" -H "Content-Type: application/json" -X POST "https://api.stadiamaps.com/elevation/v1" -d @el.json | jq -c '{erro: .error, n: (.height|length), min: (.height|min), max: (.height|max)}'
           echo "== Stadia até onde chego (30 min e 60 km de mota)"
           curl -s -H "$O" -H "Content-Type: application/json" -X POST "https://api.stadiamaps.com/isochrone/v1" \
             -d '{"locations":[{"lat":38.76,"lon":-9.25}],"costing":"motorcycle","contours":[{"time":30}],"polygons":true,"denoise":0.5,"generalize":150}' | jq -c '{erro: .error, n: (.features|length), tipo: .features[0].geometry.type, pts: (.features[0].geometry.coordinates[0]|length)}'
