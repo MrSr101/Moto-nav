@@ -1,5 +1,6 @@
-/* grade.js — inclinação da estrada (subida/descida em %), pelo relevo (Open-Meteo, modelo Copernicus de 90 m).
-   Com rota: perfil de altitude ao longo dela, pedido ao começar (de 40 em 40 m; rotas grandes mais espaçado).
+/* grade.js — inclinação da estrada (subida/descida em %), pelo relevo.
+   Com rota: perfil de altitude ao longo dela, pedido ao começar (de 40 em 40 m; rotas grandes mais espaçado):
+   ao Stadia (um pedido para tudo, até 1500 pontos), e se falhar ao Open-Meteo (Copernicus 90 m, 100 de cada vez).
    Sem rota: a altitude 100 m atrás e 100 m à frente no teu rumo, de 15 em 15 s enquanto andas.
    Aparece ao lado da velocidade só quando a estrada inclina 3% ou mais (↗ subida, ↘ descida). Sem voz. */
 "use strict";
@@ -13,7 +14,16 @@
       .then(function (d) { return d && d.elevation && d.elevation.length === pts.length ? d.elevation : null; });
   }
 
-  // perfil da rota: altitudes de "step" em "step" metros, pedidas 100 de cada vez
+  // Stadia: altitudes de muitos pontos num só pedido (5 créditos)
+  function stadia(pts) {
+    return RC.fetchJson("https://api.stadiamaps.com/elevation/v1", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ range: false, shape: pts.map(function (p) { return { lat: +p[0].toFixed(5), lon: +p[1].toFixed(5) }; }) }) }, 15000)
+      .then(function (d) {
+        var h = d && (d.height || (d.range_height && d.range_height.map(function (x) { return x[1]; })));
+        return h && h.length === pts.length && h.every(function (v) { return typeof v === "number" && v > -500; }) ? h : null;
+      });
+  }
+  // perfil da rota: altitudes de "step" em "step" metros (Stadia de uma vez; se falhar, Open-Meteo 100 de cada vez)
   function setRoute(coords) {
     var my = ++gen;
     prof = null; paint(0);
@@ -22,9 +32,13 @@
     // numa subida de 23% a app dizia 16%
     var total = RC.cumDist(coords)[coords.length - 1], step = Math.max(40, Math.ceil(total / 1500 / 10) * 10);
     var pts = RC.resample(coords, step), out = new Array(pts.length), i = 0, fails = 0;
+    stadia(pts).then(function (h) {
+      if (my !== gen) return;
+      if (h) prof = { step: step, e: h, src: "stadia" }; else next();
+    }, function () { if (my === gen) next(); });
     function next() {
       if (my !== gen) return;
-      if (i >= pts.length) { prof = { step: step, e: out }; return; }
+      if (i >= pts.length) { prof = { step: step, e: out, src: "open-meteo" }; return; }
       var k = i; i += 100;
       elev(pts.slice(k, k + 100)).then(function (e) {
         if (!e) throw new Error("sem altitude");
@@ -32,7 +46,6 @@
         setTimeout(next, 250);
       }).catch(function () { i = k; if (my === gen && ++fails <= 5) setTimeout(next, 5000); });
     }
-    next();
   }
   function at(a) {
     var x = Math.max(0, Math.min(prof.e.length - 1, a / prof.step)), i = Math.floor(x), f = x - i;

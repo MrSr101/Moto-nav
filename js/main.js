@@ -35,6 +35,7 @@
     if (RC.plancheck) RC.plancheck.onPosition(latlng);
     if (RC.manut) RC.manut.onPosition(latlng, st.lastSpeedKmh || 0, st.lastAccuracy);
     if (RC.segments) RC.segments.onPosition(latlng, st.lastSpeedKmh || 0, st.lastGoodHeading);
+    if (RC.incidents) RC.incidents.onPosition();
     if (RC.sights) RC.sights.onPosition(latlng, st.lastSpeedKmh || 0, st.lastGoodHeading);
     RC.trips.onPosition(latlng, st.lastSpeedKmh, st.lastAccuracy);
     RC.crash.onSpeed(st.lastSpeedKmh);
@@ -101,7 +102,7 @@
     RC.lean.init();
     RC.weather.init();
     RC.gmaps.init();
-    [RC.fuel, RC.trips, RC.curvyMap, RC.layers, RC.sights, RC.stats, RC.manut, RC.photos, RC.group, RC.androidApp, RC.traffic, RC.diag, RC.myRoutes, RC.segments, RC.offline, RC.offmap, RC.backup, RC.live, RC.crash].forEach(function (m) {
+    [RC.fuel, RC.trips, RC.curvyMap, RC.layers, RC.sights, RC.stats, RC.manut, RC.photos, RC.group, RC.androidApp, RC.traffic, RC.incidents, RC.diag, RC.myRoutes, RC.reach, RC.segments, RC.offline, RC.offmap, RC.backup, RC.live, RC.crash].forEach(function (m) {
       try { m.init(); } catch (e) { RC.showErr(e.message); } // uma função nova com problemas não deita a app abaixo
     });
 

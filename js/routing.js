@@ -86,6 +86,7 @@
       });
   }
   function valhallaGet(body) { return valhalla("route", body); }
+  RC.valhallaCall = valhalla; // isócronas ("Até onde chego") e outros serviços do Valhalla, Stadia primeiro
   // linha codificada com 6 casas decimais → [[lat, lon], ...]
   function decode6(str) {
     var out = [], idx = 0, lat = 0, lon = 0;
@@ -871,8 +872,9 @@
     function viaOsrm() {
       return osrmRoutes(points).then(function (rs) { return rs.length ? RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; }) : null; });
     }
-    if (!opts.free && !opts.paved) return viaOsrm();
-    return valhallaRoutes(points, { tolls: opts.free ? 0 : 0.5, ferry: opts.free ? 0 : 0.5, paved: !!opts.paved }).then(function (rs) {
+    if (!opts.free && !opts.paved && !opts.exclude) return viaOsrm();
+    // exclude: zonas a evitar (estrada cortada — incidents.js), só o Valhalla sabe fugir delas
+    return valhallaRoutes(points, { tolls: opts.free ? 0 : 0.5, ferry: opts.free ? 0 : 0.5, paved: !!opts.paved, exclude: opts.exclude }).then(function (rs) {
       if (!rs.length) return viaOsrm();
       return RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; });
     }, viaOsrm);

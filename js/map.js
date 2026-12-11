@@ -53,6 +53,9 @@
     // relevo: acima do 17 o Esri quase não tem quadrados próprios em Portugal (ficava à espera de erros); amplia o 17
     topo:  { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 17, invert: true,
              attrib: "Mapa © Esri, HERE, Garmin, OpenStreetMap" },
+    // Stadia Outdoors: caminhos de terra, trilhos e relevo bem marcados (autorizado pelo domínio do site)
+    outdoors: { url: "https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}{r}.png", sub: "", max: 20, invert: true,
+             attrib: '© <a href="https://stadiamaps.com/" target="_blank" rel="noopener">Stadia Maps</a> © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' },
     sat:   { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: false,
              attrib: "Imagem © Esri, Maxar, Earthstar Geographics" },
     // mapa de Portugal guardado no telemóvel (offmap.js); não usa a internet
@@ -65,11 +68,13 @@
   var tileErrorCount = 0, tileLoadCount = 0, triedStyles = {};
 
   // URL de um quadrado do mapa atual (para guardar mapas sem rede); mesmo subdomínio que o Leaflet usa
+  // (o Outdoors guarda-se como Esri: os créditos grátis do Stadia não chegam para guardar mapas inteiros; sem rede
+  //  o estilo troca sozinho para o Esri guardado)
   RC.tileUrl = function (z, x, y) {
-    var st = MAP_STYLES[currentStyle], sub = st.sub || "abc";
-    return st.url.replace("{s}", sub[Math.abs(x + y) % sub.length]).replace("{z}", z).replace("{x}", x).replace("{y}", y);
+    var st = MAP_STYLES[currentStyle === "outdoors" ? "esri" : currentStyle], sub = st.sub || "abc";
+    return st.url.replace("{s}", sub[Math.abs(x + y) % sub.length]).replace("{z}", z).replace("{x}", x).replace("{y}", y).replace("{r}", "");
   };
-  RC.tileMaxZoom = function () { return MAP_STYLES[currentStyle].max; };
+  RC.tileMaxZoom = function () { return MAP_STYLES[currentStyle === "outdoors" ? "esri" : currentStyle].max; };
   RC.setMapStyle = function (key, isFallback) {
     var s = MAP_STYLES[key]; if (!s) return;
     if (key === "pt") {

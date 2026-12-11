@@ -6,7 +6,7 @@ Precisa de: pip install playwright pillow  e cópias locais do Leaflet 1.9.4 e l
 em $RC_LIBS (por omissão tests/libs/):  leaflet.js, leaflet.css, leaflet-rotate.js
 (ex.: npm pack leaflet@1.9.4 leaflet-rotate@0.6.2 e copiar os ficheiros de dist/).
 """
-import json, random, math, os, sys
+import json, math, random, math, os, sys
 from urllib.parse import unquote_plus as unquote, parse_qs, urlparse
 from playwright.sync_api import sync_playwright
 
@@ -196,6 +196,16 @@ def handle(rt):
     if stadia:
         state["stadia_calls"] = state.get("stadia_calls", 0) + 1
         if state.get("stadia_off"): return rt.fulfill(status=401, content_type="application/json", body="{}")
+    if "api.stadiamaps.com/elevation" in url:
+        if not stadia: return rt.fulfill(status=404, body="")
+        sh = json.loads(rt.request.post_data)["shape"]
+        state["stadia_elev"] = state.get("stadia_elev", 0) + 1
+        return js({"height": [round(100 + (p["lat"] - LAT0) * 111320 * 0.06, 1) for p in sh]})
+    if "api.stadiamaps.com/isochrone" in url or "valhalla1.openstreetmap.de/isochrone" in url:
+        q = json.loads(rt.request.post_data); c = q["locations"][0]; state["iso"] = q["contours"]
+        ring = [[c["lon"] + 0.05 * math.cos(a / 10), c["lat"] + 0.04 * math.sin(a / 10)] for a in range(0, 63)] 
+        ring.append(ring[0])
+        return js({"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring]}, "properties": {}}]})
     if "valhalla1.openstreetmap.de/trace_route" in url or "api.stadiamaps.com/trace_route" in url:
         state["trace"] = state.get("trace", 0) + 1
         return js({"trip": valhalla_trip(STRAIGHT)})
@@ -264,6 +274,27 @@ def handle(rt):
         i = int(url.rsplit(".", 1)[1])
         state["mapchunks"] = state.get("mapchunks", 0) + 1
         return rt.fulfill(status=200, content_type="application/octet-stream", body=MAP_BYTES[i * MAP_CHUNK:(i + 1) * MAP_CHUNK])
+    if "api.tomtom.com" in url:
+        state.setdefault("tt", []).append(url.split("?")[0].replace("https://api.tomtom.com/", ""))
+        if state.get("tt_limit"): return rt.fulfill(status=403, content_type="application/json", body='{"detailedError":{"message":"Over the limit"}}')
+        if "/incidentDetails" in url: return js({"incidents": state.get("tt_inc", [])})
+        if "snapToRoads" in url:
+            pts = [f["geometry"]["coordinates"] for f in json.loads(rt.request.post_data)["points"]]
+            return js({"route": [{"type": "Feature", "geometry": {"type": "LineString", "coordinates": pts[i:i + 6]},
+                                  "properties": {"speedLimits": {"value": 70, "unit": "kmph", "type": "Maximum"}}} for i in range(0, len(pts) - 1, 5)]})
+        if "calculateRoute" in url:
+            if rt.request.method == "POST":
+                sp = json.loads(rt.request.post_data)["supportingPoints"]
+                n = len(sp); jam = state.get("tt_jam")
+                secs = [{"sectionType": "TRAFFIC", "startPointIndex": n // 3, "endPointIndex": n // 2, "delayInSeconds": jam, "effectiveSpeedInKmh": 8, "simpleCategory": "JAM"}] if jam else []
+                return js({"routes": [{"summary": {"travelTimeInSeconds": 900 + (jam or 0), "trafficDelayInSeconds": jam or 0}, "legs": [{"points": sp}], "sections": secs}]})
+            # caminho alternativo (mais rápido) — ao lado do nosso
+            alt = [{"latitude": a, "longitude": b} for a, b in [ll(x, 1500 + 400 * (x / 3000)) for x in range(0, 3001, 100)]]
+            return js({"routes": [{"summary": {"travelTimeInSeconds": state.get("tt_fast", 5000), "trafficDelayInSeconds": 0}, "legs": [{"points": alt}], "sections": []}]})
+        return rt.fulfill(status=404, body="")
+    if "tiles.stadiamaps.com" in url:
+        state.setdefault("tiles", []).append(url)
+        return rt.fulfill(status=200, content_type="image/png", body=TILE_PNG)
     if "arcgisonline" in url or "openstreetmap.fr" in url or "basemaps.cartocdn.com" in url:
         state.setdefault("tiles", []).append(url)
         return rt.fulfill(status=200, content_type="image/png", body=TILE_PNG)
@@ -1154,7 +1185,7 @@ with sync_playwright() as pw:
     if not page.evaluate("RC.nav.active()"):
         page.locator("#route-choices-list .sheet-opt").first.click(); page.wait_for_timeout(500)
     page.wait_for_timeout(1500)
-    check("inclinação: pede o relevo da rota ao começar", (state.get("elev") or 0) >= 1 and page.evaluate("!!RC.grade.profile()"), state.get("elev"))
+    check("inclinação: pede o relevo da rota ao começar (Stadia, um só pedido)", (state.get("stadia_elev") or 0) >= 1 and page.evaluate("RC.grade.profile() && RC.grade.profile().src") == "stadia", [state.get("stadia_elev"), state.get("elev")])
     drive(page, Path(0, 0).straight(300, step=20), every=1, speed=12)
     gb = page.evaluate("[document.getElementById('grade-badge').className, document.getElementById('grade-badge').textContent]")
     check("inclinação da estrada ao lado da velocidade (sobe 6%)", "show" in gb[0] and gb[1] == "↗ 6%", gb)
@@ -1669,6 +1700,87 @@ with sync_playwright() as pw:
     page.evaluate("document.getElementById('btn-home').click()"); page.wait_for_timeout(3000)
     check("🏠 Casa (menu): rota para o favorito 🏠 arranca sozinha", page.evaluate("RC.nav.active()"), page.evaluate("document.getElementById('search-label').textContent"))
     page.evaluate("RC.nav.stop(true)"); page.wait_for_timeout(300)
+
+    # ---------- TomTom: acidentes e estradas cortadas ----------
+    page.evaluate("RC.ui.closeAll(); RC.nav.active() && RC.nav.stop(true)"); page.wait_for_timeout(300)
+    def feat(cat, pts, fid, frm=""):
+        g = {"type": "Point", "coordinates": [pts[0][1], pts[0][0]]} if len(pts) == 1 else {"type": "LineString", "coordinates": [[p[1], p[0]] for p in pts]}
+        return {"type": "Feature", "geometry": g, "properties": {"id": fid, "iconCategory": cat, "from": frm, "roadNumbers": []}}
+    route = [ll(30000, y) for y in range(0, 3001, 50)]
+    incs = [feat(8, [ll(30000, y) for y in (1500, 1530, 1560)], "a", "Rua da Serra"), feat(8, [ll(30000 + x, 1000) for x in (-60, 0, 60)], "b"),
+            feat(8, [ll(30000, y) for y in (2200, 2170, 2140)], "c"), feat(1, [ll(30003, 800)], "d")]
+    r = page.evaluate("([c, l]) => RC.incidents.onRoute(c, l).map(x => x.id)", [route, incs])
+    check("incidentes: só os que estão em cima da rota e no teu sentido (rua que cruza ou sentido contrário não contam)", r == ["d", "a"], r)
+    state["tt_inc"] = incs
+    t = page.evaluate("(c) => RC.incidents.line({coords: c})", route)
+    check("opções de rota: ⛔ estrada cortada e 💥 acidente no caminho", t and "⛔" in t and "Serra" in t and "💥" in t, t)
+    # na navegação: voz ~2 km antes e pergunta se quer outro caminho
+    page.evaluate("RC.state.lastLatLng = %s; RC.requestRoute(%s, %s, 'Teste', 'fast', {auto: true})" % (json.dumps(ll(0, 0)), json.dumps(ll(0, 0)), json.dumps(ll(3000, 3000))))
+    page.wait_for_timeout(3000)
+    co = page.evaluate("RC.nav.active() ? RC.nav.progress().coords : null")
+    check("rota de teste arrancou", bool(co))
+    if co:
+        cum = page.evaluate("RC.nav.progress().cum")
+        k = next(i for i, c in enumerate(cum) if c >= 900)
+        state["tt_inc"] = [{"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[p[1], p[0]] for p in co[k:k + 4]]},
+                            "properties": {"id": "z", "iconCategory": 8, "from": "Rua do Teste", "roadNumbers": []}}]
+        n0 = len(page.evaluate("window.__spoken"))
+        page.evaluate("RC.incidents.begin(false)"); page.wait_for_timeout(4800)
+        page.evaluate("([la, lo]) => RC.onPosition({coords: {latitude: la, longitude: lo, accuracy: 5, speed: 10, heading: null}})", co[1]); page.wait_for_timeout(300)
+        sp = page.evaluate("window.__spoken")[n0:]
+        ab = page.inner_text("#ask-bar")
+        check("navegação: 'Estrada cortada à frente' por voz e pergunta 'Outro caminho'", any("Estrada cortada à frente" in x for x in sp) and "Outro caminho" in ab, [sp, ab])
+        nv = len(state.get("valhalla", []))
+        page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'Outro caminho').click()"); page.wait_for_timeout(1500)
+        vq = state.get("valhalla", [])[nv:]
+        check("outro caminho: pede uma rota que foge à estrada cortada", any(q.get("exclude_polygons") for q in vq), len(vq))
+        # limites de velocidade da TomTom ao longo da rota
+        check("limites da TomTom pedidos ao começar a rota", page.evaluate("RC.speedLimit._tt()") > 0 and any("snapToRoads" in u for u in state.get("tt", [])), page.evaluate("RC.speedLimit._tt()"))
+        co = page.evaluate("RC.nav.progress().coords")
+        page.evaluate("([a, b]) => RC.speedLimit.onPosition(a, 30, RC.bearingOf(a, b))", [co[5], co[6]])
+        check("limite da TomTom onde o OpenStreetMap não tem (70)", page.evaluate("RC.state.limit") == 70, page.evaluate("RC.state.limit"))
+
+        # ---------- caminho mais rápido com trânsito ----------
+        state["tt_jam"] = 600; state["tt_fast"] = 300
+        n0 = len(page.evaluate("window.__spoken"))
+        page.evaluate("RC.traffic.begin(false)"); page.wait_for_timeout(4500)
+        ab = page.inner_text("#ask-bar")
+        check("trânsito: fila de 10 min → pergunta 'Caminho X min mais rápido'", "mais rápido" in ab and "Ir" in ab, ab)
+        if "Ir" in ab:
+            page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'Ir').click()"); page.wait_for_timeout(2500)
+            sp = page.evaluate("window.__spoken")[n0:]
+            check("'Ir' → muda para o caminho mais rápido sem parar a viagem", page.evaluate("RC.nav.active()") and any("caminho mais rápido" in x for x in sp), sp)
+        state["tt_jam"] = None
+        page.evaluate("RC.nav.stop(true)"); page.wait_for_timeout(300)
+
+    # orçamento diário: nunca passa do limite e pára quando a TomTom diz que chega
+    nt = len(state.get("tt", []))
+    page.evaluate("localStorage.setItem('motonav_tomtom_v1', JSON.stringify({day: (d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate())(new Date()), n: 1000}))")
+    r1 = page.evaluate("RC.tomtom.get('https://api.tomtom.com/traffic/services/5/incidentDetails?bbox=0,0,1,1')")
+    check("TomTom: com 1000 pedidos hoje neste telemóvel, não pede mais (e nada falha)", r1 is None and len(state.get("tt", [])) == nt)
+    page.evaluate("localStorage.removeItem('motonav_tomtom_v1')"); state["tt_limit"] = True
+    page.evaluate("RC.tomtom.get('https://api.tomtom.com/traffic/services/5/incidentDetails?bbox=0,0,1,1')"); nt = len(state.get("tt", []))
+    page.evaluate("RC.tomtom.get('https://api.tomtom.com/traffic/services/5/incidentDetails?bbox=0,0,1,1')")
+    check("TomTom: 'chega por hoje' (403) → pára de pedir durante 2 h", len(state.get("tt", [])) == nt)
+    state["tt_limit"] = False; page.evaluate("localStorage.removeItem('motonav_tomtom_v1')")
+
+    # ---------- Stadia: até onde chego, mapa Terra, relevo de reserva ----------
+    page.evaluate("RC.state.lastLatLng = %s; RC.reach.show(30)" % json.dumps(ll(0, 0))); page.wait_for_timeout(1200)
+    ab = page.inner_text("#ask-bar")
+    check("🧭 até onde chego em 30 min: zona no mapa", "30 min" in ab and state.get("iso") == [{"time": 30}], [ab, state.get("iso")])
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'OK').click()")
+    page.evaluate("RC.settings.fuelAvg = 4; RC.settings.tankL = 13; RC.fuel.refuel(); RC.reach.show('fuel')"); page.wait_for_timeout(1200)
+    check("🧭 até onde chego com o depósito (autonomia − 10%)", state.get("iso") == [{"distance": 200}], state.get("iso"))
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'OK')?.click()")
+    nt = len([u for u in state.get("tiles", []) if "stadiamaps" in u])
+    page.evaluate("RC.setMapStyle('outdoors')"); page.wait_for_timeout(1500)
+    check("mapa 'Terra' (Stadia Outdoors) carrega e os mapas guardados continuam a ser os do Esri",
+          len([u for u in state.get("tiles", []) if "stadiamaps" in u]) > nt and "arcgis" in page.evaluate("RC.tileUrl(10, 1, 1)"))
+    page.evaluate("RC.setMapStyle('esri')")
+    state["stadia_off"] = True
+    page.evaluate("(c) => RC.grade.setRoute(c)", route); page.wait_for_timeout(1500)
+    check("relevo: se o Stadia falhar, vem do Open-Meteo", page.evaluate("RC.grade.profile() && RC.grade.profile().src") == "open-meteo")
+    state["stadia_off"] = False
 
     # (contexto à parte)
     ctx2 = browser.new_context(viewport={"width": 412, "height": 860}, service_workers="block")

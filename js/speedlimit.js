@@ -2,11 +2,13 @@
    Os limites vêm do OpenStreetMap (data/speed/, gerado por tools/build_data.py). A app procura a estrada
    mais próxima que vai no mesmo sentido que tu e mostra o limite num sinal pequeno ao lado da velocidade.
    Passar o limite só pinta os km/h a vermelho: sem avisos de voz.
-   Num controlo de velocidade média mostra também a tua média (Ø), a vermelho se estiver acima. */
+   Num controlo de velocidade média mostra também a tua média (Ø), a vermelho se estiver acima.
+   Onde o OpenStreetMap não tem limite, usa o da TomTom (Snap to Roads): ao começar uma rota pede os limites
+   ao longo dela (um pedido por cada 90 km; num recálculo só a parte que ainda não tinha). */
 "use strict";
 (function (RC) {
   var S = RC.settings, cache = {}, CELL = 40 / 111320;
-  var limit = null, limitAt = 0, curKey = null, curGrid = null;
+  var limit = null, limitAt = 0, curKey = null, curGrid = null, ttGrid = {}, ttN = 0;
 
   // cada zona: lista de troços [a, b, limite frente, limite trás] numa grelha de ~40 m
   function loadTile(key) {
@@ -61,6 +63,42 @@
     return best;
   }
 
+  /* ---------- TomTom: limites ao longo da rota ---------- */
+  function addTT(a, b, v) {
+    var seg = [a, b, v, v], n = Math.max(1, Math.ceil(RC.fastDist(a, b) / 30)), seen = {};
+    for (var k = 0; k <= n; k++) {
+      var t = k / n, key = Math.floor((a[0] + (b[0] - a[0]) * t) / CELL) + ":" + Math.floor((a[1] + (b[1] - a[1]) * t) / CELL);
+      if (!seen[key]) { seen[key] = 1; (ttGrid[key] || (ttGrid[key] = [])).push(seg); }
+    }
+    ttN++;
+  }
+  function ttCovered(p) { return lookup(ttGrid, p, null) != null; }
+  function setRoute(coords) {
+    if (!RC.tomtom || !RC.tomtom.on() || !coords || coords.length < 2 || ttN > 60000) return;
+    var pts = RC.resample(coords, 60), chunks = [], cur = [];
+    // só os pedaços que ainda não têm limite da TomTom; cada pedido até ~90 km (o máximo são 100 km)
+    pts.forEach(function (p, i) {
+      var need = i % 5 ? null : !ttCovered(p);
+      if (need === false && cur.length) { if (cur.length > 4) chunks.push(cur); cur = []; return; }
+      if (need === false) return;
+      cur.push(p);
+      if (cur.length >= 1500) { chunks.push(cur); cur = [p]; }
+    });
+    if (cur.length > 4) chunks.push(cur);
+    var fields = "{route{geometry{coordinates},properties{speedLimits{value,unit}}}}";
+    chunks.slice(0, 6).forEach(function (ch) {
+      var body = { points: ch.map(function (p) { return { type: "Feature", geometry: { type: "Point", coordinates: [+p[1].toFixed(6), +p[0].toFixed(6)] } }; }) };
+      RC.tomtom.get("https://api.tomtom.com/snapToRoads/1?fields=" + encodeURIComponent(fields) + "&vehicleType=PassengerCar&measurementSystem=metric",
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, 20000).then(function (d) {
+        (d && d.route || []).forEach(function (f) {
+          var v = f.properties && f.properties.speedLimits && f.properties.speedLimits.value, c = f.geometry && f.geometry.coordinates;
+          if (!v || !c || c.length < 2 || (f.properties.speedLimits.unit && f.properties.speedLimits.unit !== "kmph")) return;
+          for (var i = 1; i < c.length; i++) addTT([c[i - 1][1], c[i - 1][0]], [c[i][1], c[i][0]], Math.round(v));
+        });
+      });
+    });
+  }
+
   function paint(kmh) {
     var st = RC.state, sign = RC.$("limit-sign"), val = RC.$("speed-val"), avg = RC.$("avg-badge");
     var show = S.limitOn !== false;
@@ -77,13 +115,16 @@
 
   function onPosition(latlng, kmh, heading) {
     var st = RC.state;
+    var hd = kmh >= 8 ? heading : null;
+    // OpenStreetMap primeiro; onde não tem, a TomTom
+    function tt() { return ttN ? lookup(ttGrid, latlng, hd) : null; }
     RC.poi.index().then(function (idx) {
-      if (!idx || !idx.speed) return;
+      if (!idx || !idx.speed) { setLimit(tt()); return; }
       var key = Math.floor(latlng[0] / idx.tile) + "_" + Math.floor(latlng[1] / idx.tile);
-      if (!idx.speed[key]) { setLimit(null); return; }
+      if (!idx.speed[key]) { setLimit(tt()); return; }
       if (key !== curKey) { curKey = key; curGrid = null; loadTile(key).then(function (g) { if (curKey === key) curGrid = g; }); }
-      if (!curGrid) return;
-      setLimit(lookup(curGrid, latlng, kmh >= 8 ? heading : null));
+      if (!curGrid) { var v0 = tt(); if (v0) setLimit(v0); return; }
+      setLimit(lookup(curGrid, latlng, hd) || tt());
     });
     function setLimit(v) {
       // sem estrada conhecida por um momento (cruzamento, GPS): mantém o último limite 6 s
@@ -95,5 +136,5 @@
     paint(kmh);
   }
 
-  RC.speedLimit = { onPosition: onPosition, paint: paint, lookup: lookup, loadTile: loadTile };
+  RC.speedLimit = { onPosition: onPosition, paint: paint, lookup: lookup, loadTile: loadTile, setRoute: setRoute, _tt: function () { return ttN; } };
 })(window.RC);

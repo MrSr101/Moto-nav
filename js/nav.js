@@ -109,6 +109,8 @@
     if (RC.grade && !silent) RC.grade.setRoute(c.coords);
     if (RC.plancheck && !silent) RC.plancheck.begin(c);
     if (RC.traffic) RC.traffic.begin(silent);
+    if (RC.incidents) RC.incidents.begin(silent);
+    if (RC.speedLimit && RC.speedLimit.setRoute) setTimeout(function () { if (R && R.c === c) RC.speedLimit.setRoute(c.coords); }, silent ? 8000 : 2500);
     if (RC.diag) { if (!silent) RC.diag.begin(c, target); else RC.diag.ev(target.resume ? "desvio" : "recalculo", { label: target.label, km: Math.round(c.distance / 100) / 10 }); }
     if (RC.manut && !silent) RC.manut.begin(c, target);
     if (RC.sights && !silent) RC.sights.begin(c);
@@ -196,6 +198,7 @@
     if (RC.diag) RC.diag.end();
     RC.eta.end();
     if (RC.traffic) RC.traffic.end();
+    if (RC.incidents) RC.incidents.end();
     clearTimeout(R0.autoSave);
     if (!keepVoice) RC.stopSpeech(); // cancelaste: cala logo o que estava a dizer
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = []; passedLayer = null;
