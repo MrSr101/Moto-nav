@@ -78,10 +78,16 @@ jobs:
       - name: OpenStreetMap - bombas perto do Intermarché da Terrugem
         run: |
           set +e
-          Q='[out:json][timeout:25];(nwr(around:1500,38.85308,-9.38154)[amenity=fuel];nwr(around:300,38.85308,-9.38154)[shop=supermarket];);out tags center;'
-          for s in https://overpass-api.de/api/interpreter https://overpass.private.coffee/api/interpreter; do
-            curl -s --max-time 40 --data-urlencode "data=$Q" "$s" | jq -c '.elements[] | {type, id, tags: (.tags | {amenity, shop, name, brand, operator}), lat: (.lat // .center.lat), lon: (.lon // .center.lon)}' && break
-          done
+          curl -s --max-time 60 "https://api.openstreetmap.org/api/0.6/map?bbox=-9.3915,38.8475,-9.3715,38.8585" -o m.xml
+          echo "tamanho: $(wc -c < m.xml)"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          r = ET.parse("m.xml").getroot()
+          for el in r:
+              t = {x.get("k"): x.get("v") for x in el.findall("tag")}
+              if t.get("amenity") == "fuel" or "ntermarch" in (t.get("name", "") + t.get("brand", "")):
+                  print(el.tag, el.get("id"), el.get("lat"), el.get("lon"), {k: t[k] for k in t if k in ("amenity", "shop", "name", "brand", "operator", "building")})
+          PY
       - name: Valhalla
         run: |
           set +e
