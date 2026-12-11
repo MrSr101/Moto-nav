@@ -25,6 +25,7 @@ import android.speech.tts.TextToSpeech;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
+import android.view.Display;
 import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
@@ -138,6 +139,27 @@ public class MainActivity extends Activity {
     long stillSince = 0, lastMoving = 0;
     boolean gpsSlow = false;
     float lastSpeed = 0;
+    /* Bateria: só nesta app o ecrã trabalha a 60 Hz (o mapa está sempre a mexer-se e a 120 Hz gasta mais);
+       o resto do telemóvel continua como estiver nas Definições. Escolhe o modo de 60 Hz com a mesma resolução. */
+    void sixtyHz() {
+        try {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            if (Build.VERSION.SDK_INT >= 23) {
+                Display d = Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay();
+                if (d != null) {
+                    Display.Mode cur = d.getMode(), best = null;
+                    for (Display.Mode m : d.getSupportedModes()) {
+                        if (m.getPhysicalWidth() == cur.getPhysicalWidth() && m.getPhysicalHeight() == cur.getPhysicalHeight()
+                            && Math.abs(m.getRefreshRate() - 60f) < 1.5f) best = m;
+                    }
+                    if (best != null) lp.preferredDisplayModeId = best.getModeId();
+                }
+            }
+            lp.preferredRefreshRate = 60f;
+            getWindow().setAttributes(lp);
+        } catch (Exception e) { /* telemóvel sem modos: fica como está */ }
+    }
+
     final LocationListener gps = new LocationListener() {
         @Override public void onLocationChanged(Location l) {
             sendPosition(l);
@@ -160,6 +182,7 @@ public class MainActivity extends Activity {
         ui.postDelayed(netWatch, 15000);
         web = new WebView(this);
         setContentView(web);
+        sixtyHz();
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
