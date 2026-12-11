@@ -62,7 +62,7 @@ def main():
                 page.evaluate("document.querySelector('#route-choices-list .sheet-opt').click()")
                 page.wait_for_timeout(1500)
             p0 = page.evaluate("(p => { window.__coords0 = p.coords; return {total: p.total, coords: p.coords, label: p.target.label}; })(RC.nav.progress())")
-            server = page.evaluate("RC.routingServer ? RC.routingServer() : '?'")
+            server = page.evaluate("RC.routingServer ? RC.routingServer() + (RC.stadiaError ? ' (' + RC.stadiaError + ')' : '') : '?'")
             coords, total = p0["coords"], p0["total"]
             # condução: um ponto a cada ~25 m com erro de GPS; aos 40% sai 350 m da rota e volta a juntar-se
             alongs, backs, reroutes0 = [], 0, 0
