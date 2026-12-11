@@ -1,0 +1,42 @@
+name: Serviços (TomTom e Stadia)
+
+# Testa, a partir do domínio do site, os serviços extra: acidentes e estradas cortadas, rota com trânsito,
+# limites de velocidade (TomTom), altitude, "até onde chego" e mapa Outdoors (Stadia). Não altera nada.
+on:
+  workflow_dispatch:
+
+jobs:
+  servicos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Testar
+        run: |
+          set +e
+          O="Origin: https://mrsr101.github.io"; R="Referer: https://mrsr101.github.io/Moto-nav/"
+          K=$(curl -s https://mrsr101.github.io/Moto-nav/js/keys.js | grep -o 'tomtom: "[^"]*"' | cut -d'"' -f2)
+          F=$(python3 -c "import urllib.parse;print(urllib.parse.quote('{incidents{type,geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,events{description,code},from,to,length,delay,roadNumbers}}}'))")
+          echo "== TomTom acidentes (Lisboa e arredores)"
+          curl -s -H "$O" -H "$R" "https://api.tomtom.com/traffic/services/5/incidentDetails?key=$K&bbox=-9.50,38.60,-8.90,39.00&fields=$F&language=pt-PT&timeValidityFilter=present" > inc.json
+          jq -c '{erro: (.detailedError.message // .error), n: (.incidents|length), tipos: ([.incidents[]?.properties.iconCategory] | group_by(.) | map({(.[0]|tostring): length}) | add), ex: [.incidents[0:3][]? | {c: .properties.iconCategory, d: .properties.events[0].description, de: .properties.from, ate: .properties.to, km: (.properties.length/1000), estrada: .properties.roadNumbers, geom: .geometry.type, np: (.geometry.coordinates|length)}]}' inc.json
+          echo "== TomTom rota com trânsito, alternativas, sem portagens e sem terra"
+          curl -s -H "$O" -H "$R" "https://api.tomtom.com/routing/1/calculateRoute/38.7600,-9.2500:38.7300,-9.1400/json?key=$K&traffic=true&travelMode=motorcycle&routeType=fastest&maxAlternatives=2&avoid=tollRoads&avoid=unpavedRoads&computeTravelTimeFor=all" \
+            | jq -c '{erro: (.detailedError.message // .error), rotas: [.routes[]? | {km: (.summary.lengthInMeters/1000), min: (.summary.travelTimeInSeconds/60|floor), atraso: .summary.trafficDelayInSeconds, pts: ([.legs[].points[]]|length)}]}'
+          echo "== TomTom limites de velocidade (Snap to Roads)"
+          curl -s "https://router.project-osrm.org/route/v1/driving/-9.25,38.76;-9.14,38.73?overview=full&geometries=geojson" | jq -r '[.routes[0].geometry.coordinates | to_entries[] | select(.key % 4 == 0) | .value | "\(.[0]),\(.[1])"] | join(";")' > pts.txt
+          wc -c pts.txt
+          SF=$(python3 -c "import urllib.parse;print(urllib.parse.quote('{route{type,geometry{type,coordinates},properties{id,speedLimits{value,unit,type}}}}'))")
+          curl -s -H "$O" -H "$R" "https://api.tomtom.com/snapToRoads/1?key=$K&points=$(cat pts.txt)&fields=$SF&vehicleType=PassengerCar&measurementSystem=metric" > snap.json
+          jq -c '{erro: (.detailedError.message // .error // .message), troços: (.route|length), com_limite: ([.route[]? | select(.properties.speedLimits.value != null)] | length), limites: ([.route[]?.properties.speedLimits.value] | unique), ex: .route[0].properties}' snap.json
+          head -c 300 snap.json; echo
+          echo "== Stadia altitude"
+          curl -s -H "$O" -H "Content-Type: application/json" -X POST "https://api.stadiamaps.com/elevation/v1" \
+            -d '{"range":true,"shape":[{"lat":38.76,"lon":-9.25},{"lat":38.79,"lon":-9.39},{"lat":38.80,"lon":-9.43}]}' | jq -c '{erro: .error, n: (.range_height|length), ex: .range_height}'
+          echo "== Stadia até onde chego (30 min e 60 km de mota)"
+          curl -s -H "$O" -H "Content-Type: application/json" -X POST "https://api.stadiamaps.com/isochrone/v1" \
+            -d '{"locations":[{"lat":38.76,"lon":-9.25}],"costing":"motorcycle","contours":[{"time":30}],"polygons":true,"denoise":0.5,"generalize":150}' | jq -c '{erro: .error, n: (.features|length), tipo: .features[0].geometry.type, pts: (.features[0].geometry.coordinates[0]|length)}'
+          curl -s -H "$O" -H "Content-Type: application/json" -X POST "https://api.stadiamaps.com/isochrone/v1" \
+            -d '{"locations":[{"lat":38.76,"lon":-9.25}],"costing":"motorcycle","contours":[{"distance":60}],"polygons":true,"denoise":0.5,"generalize":300}' | jq -c '{erro: .error, n: (.features|length), pts: (.features[0].geometry.coordinates[0]|length)}'
+          echo "== Stadia mapa Outdoors (mosaico)"
+          curl -s -o t.png -w "%{http_code} %{content_type} %{size_download}\n" -H "$O" -H "$R" "https://tiles.stadiamaps.com/tiles/outdoors/14/7786/6185@2x.png"
+          curl -s -o /dev/null -w "sem domínio: %{http_code}\n" "https://tiles.stadiamaps.com/tiles/outdoors/14/7786/6185@2x.png"
