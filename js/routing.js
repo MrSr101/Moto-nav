@@ -60,8 +60,8 @@
      domínio mrsr101.github.io registado na conta do David). Mais rápido e fiável, sem limite de 1 pedido/s.
      Se falhar (domínio por registar → 401/403 durante 1 h; servidor em baixo ou limite → 5 min) usa o
      servidor gratuito da FOSSGIS (valhalla1.openstreetmap.de), um pedido de cada vez e 1,1 s entre eles. */
-  var vq = Promise.resolve(), vLast = 0, stadiaOff = 0;
-  RC.routingServer = function () { return Date.now() > stadiaOff ? "stadia" : "fossgis"; };
+  var vq = Promise.resolve(), vLast = 0, stadiaOff = 0, s5xx = 0, s5xxAt = 0;
+  RC.routingServer = function () { return Date.now() > stadiaOff ? (RC.stadiaError ? "stadia+fossgis" : "stadia") : "fossgis"; };
   function fossgis(path, body) {
     var p = vq.then(function () {
       return new Promise(function (r) { setTimeout(r, Math.max(0, vLast + (RC.valhallaGap || 1100) - Date.now())); });
@@ -81,8 +81,11 @@
         var code = +((/HTTP (\d+)/.exec(String(e && e.message)) || [])[1] || 0);
         if (code === 400) throw e; // pedido sem caminho possível: o outro servidor diria o mesmo
         RC.stadiaError = (code || String(e && e.message).slice(0, 40)) + " em " + path; // para o diagnóstico (tools/estrada.py)
-        // sem autorização: 1 h; muitos pedidos seguidos (429): só 30 s; outro erro: 5 min
-        stadiaOff = Date.now() + (code === 401 || code === 403 ? 3600e3 : code === 429 ? 30e3 : 300e3);
+        // sem autorização: 1 h; muitos pedidos seguidos (429): só 30 s. Um erro do servidor (500) num pedido
+        // esquisito (acontece em voltas de terra) só manda ESSE pedido para o outro servidor; 3 seguidos: 5 min.
+        // Sem resposta (rede, tempo): 1 min.
+        if (code >= 500) { s5xx = Date.now() - s5xxAt < 120e3 ? s5xx + 1 : 1; s5xxAt = Date.now(); if (s5xx >= 3) stadiaOff = Date.now() + 300e3; }
+        else stadiaOff = Date.now() + (code === 401 || code === 403 ? 3600e3 : code === 429 ? 30e3 : 60e3);
         return fossgis(path, body);
       });
   }
