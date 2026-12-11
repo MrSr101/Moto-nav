@@ -59,12 +59,15 @@
   function loadData(key) {
     if (dataCache[key]) return dataCache[key];
     var p = RC.fetchJson("data/unpaved/" + key + ".json", null, 20000).then(function (d) {
-      // descodifica uma vez: [minLat, minLon, maxLat, maxLon, q, lat0, lon0, lat1, lon1, …]
+      // descodifica uma vez e já em Mercator ao zoom 0 (0–256): desenhar é só multiplicar por 2^zoom
       return (d.w || []).map(function (enc, wi) {
-        var la = enc[0], lo = enc[1], pts = [la / 1e5, lo / 1e5], a0 = la, o0 = lo, a1 = la, o1 = lo;
-        for (var i = 2; i + 1 < enc.length; i += 2) {
-          la += enc[i]; lo += enc[i + 1]; pts.push(la / 1e5, lo / 1e5);
+        var la = enc[0], lo = enc[1], n = enc.length / 2, pts = new Float64Array(n * 2), a0 = la, o0 = lo, a1 = la, o1 = lo;
+        for (var i = 0, j = 0; i + 1 < enc.length; i += 2, j += 2) {
+          if (i) { la += enc[i]; lo += enc[i + 1]; }
           if (la < a0) a0 = la; if (la > a1) a1 = la; if (lo < o0) o0 = lo; if (lo > o1) o1 = lo;
+          var lat = la / 1e5 * Math.PI / 180;
+          pts[j] = (lo / 1e5 + 180) / 360 * 256;
+          pts[j + 1] = (0.5 - Math.log(Math.tan(Math.PI / 4 + lat / 2)) / (2 * Math.PI)) * 256;
         }
         return { b: [a0 / 1e5, o0 / 1e5, a1 / 1e5, o1 / 1e5], q: d.q ? d.q[wi] : 1, p: pts };
       });
@@ -86,7 +89,7 @@
           for (var x = Math.floor(w0 / t); x <= Math.floor(e0 / t); x++) if (idx.unpaved[y + "_" + x]) keys.push(y + "_" + x);
         return Promise.all(keys.map(loadData));
       }).then(function (parts) {
-        var ctx = tile.getContext("2d"), origin = c.scaleBy(size), wid = c.z >= 14 ? 3 : c.z >= 12 ? 2.2 : 1.6;
+        var ctx = tile.getContext("2d"), origin = c.scaleBy(size), wid = c.z >= 14 ? 3 : c.z >= 12 ? 2.2 : 1.6, k = Math.pow(2, c.z) * size.x / 256;
         ctx.scale(r, r); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = wid;
         [0, 1, 2].forEach(function (q) {
           ctx.strokeStyle = DIRT[q].color; ctx.setLineDash(q === 2 ? [4, 4] : []);
@@ -95,8 +98,8 @@
             ways.forEach(function (w) {
               if ((w.q == null ? 1 : w.q) !== q || w.b[2] < s0 || w.b[0] > n0 || w.b[3] < w0 || w.b[1] > e0) return;
               for (var i = 0; i < w.p.length; i += 2) {
-                var pt = map.project([w.p[i], w.p[i + 1]], c.z);
-                if (i) ctx.lineTo(pt.x - origin.x, pt.y - origin.y); else ctx.moveTo(pt.x - origin.x, pt.y - origin.y);
+                var x = w.p[i] * k - origin.x, y = w.p[i + 1] * k - origin.y;
+                if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
               }
             });
           });

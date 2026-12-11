@@ -30,13 +30,17 @@
 
   /* notificação fixa: liga ao começar a andar (navegar, gravar volta ou > 8 km/h), atualiza de 10 em 10 s e
      sai 2 min depois de deixares de andar (paragens curtas não a fazem desaparecer) */
-  var on = false, idleSince = 0, overlayAskedNow = false, phoneAskedNow = false;
+  var on = false, idleSince = 0, overlayAskedNow = false, phoneAskedNow = false, lastSent = "", lastSentT = 0;
   function tick() {
     var nb = RC.navBackground;
     if (!nb || !nb.riding) return;
     if (nb.riding()) {
       idleSince = 0; on = true;
-      // uma vez: autorizar o atalho por cima das outras apps (como o Waze; aparece numa chamada, por exemplo)
+      var title = RC.nav.active() ? "🏍️ Rota Curva — a navegar" : "🏍️ Rota Curva", text = nb.text();
+      if (title + text !== lastSent || Date.now() - lastSentT > 30000) {
+        lastSent = title + text; lastSentT = Date.now();
+        try { A.ride(title, text); } catch (e) {}
+      }
       // voltar ao mapa sozinho depois de atender/desligar uma chamada (precisa de "Telefone")
       if (!S.phoneAsked && !phoneAskedNow && A.canPhone && !A.canPhone() && (!A.canOverlay || A.canOverlay())) {
         phoneAskedNow = true;
@@ -44,6 +48,7 @@
           ["Sim", function () { S.phoneAsked = true; RC.saveSettings(); A.askPhone(); }],
           ["Não", function () { S.phoneAsked = true; RC.saveSettings(); }]], 30000);
       }
+      // uma vez: autorizar o atalho por cima das outras apps (como o Waze; aparece numa chamada, por exemplo)
       // (fica marcado só quando respondes: se o aviso for tapado por outro, volta a perguntar na viagem seguinte)
       if (!S.overlayAsked && !overlayAskedNow && A.canOverlay && !A.canOverlay()) {
         overlayAskedNow = true;
@@ -51,10 +56,9 @@
           ["Sim", function () { S.overlayAsked = true; RC.saveSettings(); A.askOverlay(); }],
           ["Não", function () { S.overlayAsked = true; RC.saveSettings(); }]], 30000);
       }
-      try { A.ride(RC.nav.active() ? "🏍️ Rota Curva — a navegar" : "🏍️ Rota Curva", nb.text()); } catch (e) {}
     } else if (on) {
       if (!idleSince) idleSince = Date.now();
-      if (Date.now() - idleSince > 120000) { on = false; try { A.rideStop(); } catch (e) {} }
+      if (Date.now() - idleSince > 120000) { on = false; lastSent = ""; try { A.rideStop(); } catch (e) {} }
     }
   }
 
@@ -87,18 +91,18 @@
       setInterval(tick, 5000);
       // Definições (só na app): atalho por cima das outras apps (aparece durante uma viagem) e atualizações
       var g = RC.$("overlay-group"), b = RC.$("btn-overlay"), bt = RC.$("btn-overlay-test"), bu = RC.$("btn-app-update");
+      // só aparece o que falta autorizar (o que já está feito sai, para não ocupar espaço); "Testar" só até o usares
       function paint() {
-        var ok = !A.canOverlay || A.canOverlay();
-        b.textContent = ok ? "✓ Atalho por cima das outras apps" : "Autorizar atalho por cima das outras apps"; b.disabled = ok;
-        bt.style.display = ok && A.overlayTest ? "" : "none";
-        var bp = RC.$("btn-phone");
-        if (bp) { var okp = !A.canPhone || A.canPhone(); bp.style.display = A.canPhone ? "" : "none"; bp.textContent = okp ? "✓ Volta ao mapa depois das chamadas" : "Voltar ao mapa depois das chamadas"; bp.disabled = okp; }
+        var ok = !A.canOverlay || A.canOverlay(), okp = !A.canPhone || A.canPhone(), bp = RC.$("btn-phone");
+        b.style.display = ok ? "none" : "";
+        bt.style.display = ok && A.overlayTest && !S.overlayTested ? "" : "none";
+        if (bp) bp.style.display = okp ? "none" : "";
         bu.textContent = "📲 App " + (A.versionName ? A.versionName() : "") + " · procurar atualização";
       }
       if (g) {
         g.style.display = ""; paint();
         b.addEventListener("click", function () { if (A.askOverlay) A.askOverlay(); });
-        bt.addEventListener("click", function () { A.overlayTest(); RC.toast("Sai da app (botão de início): o atalho aparece em cima durante 25 s.", 5000); });
+        bt.addEventListener("click", function () { if (!A.overlayTest) return; A.overlayTest(); S.overlayTested = true; RC.saveSettings(); paint(); RC.toast("Sai da app (botão de início): o atalho aparece em cima durante 25 s.", 5000); });
         bu.addEventListener("click", function () { checkUpdate(true); });
         RC.$("btn-phone").addEventListener("click", function () { if (A.askPhone) A.askPhone(); });
         document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") { paint(); if (Date.now() - lastCheck > 6 * 3600e3) checkUpdate(false); } });
