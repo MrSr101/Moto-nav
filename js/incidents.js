@@ -44,16 +44,26 @@
     return "";
   }
 
-  // incidentes em cima da rota → [{ along, cat, icon, name, road, id, p, box }] por ordem
-  function onRoute(coords, incs) {
+  /* Incidentes em cima da rota → [{ along, cat, icon, name, road, id, p, box }] por ordem.
+     Uma rua ao lado (as laterais do IC19, por exemplo, a 15 m) não pode contar como a estrada da rota:
+     - pelo menos 60% dos pontos do incidente (e 2 no mínimo) a ≤ 15 m da rota, a avançar com ela;
+     - se a rota vai numa estrada com número (A, IC, IP, N, R…) e o incidente diz em que estrada é, têm de ser
+       a mesma; se o incidente não diz estrada nenhuma (é uma rua), numa estrada com número não conta.
+     roads/base (opcionais): estradas da rota [{along, ref}] e os metros da rota onde "coords" começa. */
+  function normRef(r) { return String(r || "").toUpperCase().replace(/[\s-]/g, "").replace(/^EN(\d)/, "N$1").replace(/^ER(\d)/, "R$1"); }
+  function refAt(roads, a) { var ref = ""; (roads || []).forEach(function (r) { if (r.along <= a) ref = r.ref || ""; }); return /^(A|IC|IP|N|R|VR|VRI)\d/.test(normRef(ref)) ? normRef(ref) : ""; }
+  function onRoute(coords, incs, roads, base) {
     var step = 20, res = RC.resample(coords, step), grid = RC.SpatialGrid(res, 40), out = [], seen = {};
+    base = base || 0;
     incs.forEach(function (inc) {
       var pr = inc.properties || {}, k = KIND[pr.iconCategory], g = inc.geometry || {};
       if (!k || seen[pr.id]) return;
       var pts = g.type === "Point" ? [g.coordinates] : g.type === "LineString" ? g.coordinates : [];
-      var hits = pts.map(function (c) { return grid.near([c[1], c[0]], 20); }).filter(Boolean);
-      var ok = g.type === "Point" ? hits.length === 1 : hits.length >= 2 && hits[hits.length - 1].i > hits[0].i;
+      var hits = pts.map(function (c) { return grid.near([c[1], c[0]], 15); }).filter(Boolean);
+      var ok = g.type === "Point" ? hits.length === 1 : hits.length >= Math.max(2, Math.ceil(pts.length * 0.6)) && hits[hits.length - 1].i > hits[0].i;
       if (!ok) return;
+      var rr = refAt(roads, base + hits[0].i * step), ir = (pr.roadNumbers || []).map(normRef);
+      if (rr && (ir.length ? ir.indexOf(rr) === -1 : true)) return;
       seen[pr.id] = 1;
       var lats = pts.map(function (c) { return c[1]; }), lons = pts.map(function (c) { return c[0]; });
       out.push({
@@ -64,14 +74,14 @@
     });
     return out.sort(function (a, b) { return a.along - b.along; });
   }
-  function forRoute(coords) {
+  function forRoute(coords, roads, base) {
     if (!RC.tomtom || !RC.tomtom.on() || !coords || coords.length < 2) return Promise.resolve([]);
-    return Promise.all(boxes(coords).map(fetchBox)).then(function (all) { return onRoute(coords, [].concat.apply([], all)); });
+    return Promise.all(boxes(coords).map(fetchBox)).then(function (all) { return onRoute(coords, [].concat.apply([], all), roads, base); });
   }
 
   /* linha da opção de rota (ou null) */
   function line(c) {
-    return forRoute(c.coords).then(function (l) {
+    return forRoute(c.coords, c.roads).then(function (l) {
       if (!l.length) return null;
       c.incidents = l;
       var by = {}; l.forEach(function (x) { (by[x.cat] || (by[x.cat] = [])).push(x); });
@@ -95,7 +105,7 @@
     var k = 0; while (k < p.cum.length - 1 && p.cum[k] < p.along) k++;
     var rest = p.coords.slice(k), base = p.cum[k], my = ++gen;
     if (rest.length < 2) return;
-    forRoute(rest).then(function (l) {
+    forRoute(rest, p.c && p.c.roads, base).then(function (l) {
       if (my !== gen || !RC.nav.progress() || RC.nav.progress().coords !== p.coords) return;
       clearDraw();
       list = l.map(function (x) { x.along += base; return x; });

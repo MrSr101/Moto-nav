@@ -1715,6 +1715,11 @@ with sync_playwright() as pw:
             feat(8, [ll(30000, y) for y in (2200, 2170, 2140)], "c"), feat(1, [ll(30003, 800)], "d")]
     r = page.evaluate("([c, l]) => RC.incidents.onRoute(c, l).map(x => x.id)", [route, incs])
     check("incidentes: só os que estão em cima da rota e no teu sentido (rua que cruza ou sentido contrário não contam)", r == ["d", "a"], r)
+    roads = [{"along": 0, "ref": "IC19", "name": ""}]
+    side = feat(8, [ll(30012, y) for y in (1500, 1540, 1580, 1620)], "s", "Rua ao lado")
+    onic = feat(8, [ll(30000, y) for y in (1500, 1540, 1580, 1620)], "i", "IC19"); onic["properties"]["roadNumbers"] = ["IC 19"]
+    r2 = page.evaluate("([c, l, rd]) => RC.incidents.onRoute(c, l, rd).map(x => x.id)", [route, [side, onic], roads])
+    check("incidentes: rua ao lado do IC19 não conta; no próprio IC19 conta", r2 == ["i"], r2)
     incs[0]["properties"]["events"] = [{"description": "Estrada fechada devido a acidente"}]
     nm = page.evaluate("([c, l]) => RC.incidents.onRoute(c, l).find(x => x.id === 'a').name", [route, incs])
     check("estrada cortada por causa de um acidente: a app diz porquê", nm == "Estrada cortada por acidente", nm)
