@@ -1538,10 +1538,10 @@ with sync_playwright() as pw:
     page.evaluate("RC.nav.stop()"); page.wait_for_timeout(1500)
     r = page.evaluate("(p => p && [p.target.label, !!p.target.resume])(RC.nav.progress())")
     check("desvio: ✕ cancela só o desvio e volta à volta", r == ["Volta teste", False], r)
-    page.evaluate("RC.sights._reset(); RC.sights.begin({ sights: [{ named: true, score: 5, off: 150, lat: %f, lon: %f, name: 'Castelo da Serra', type: 'historic=castle', along: 300 }] })" % tuple(ll(40, 1500)))
+    page.evaluate("([la, lo, a0, a1]) => { RC.sights._reset(); RC.sights.begin({ sights: [{ named: true, score: 5, off: 150, detour: 400, anchor: [a0, a1], lat: la, lon: lo, name: 'Castelo da Serra', type: 'historic=castle', along: 300 }] }); }", ll(40, 1500) + ll(0, 1500))
     page.wait_for_timeout(8500)
     t = page.evaluate("document.getElementById('ask-bar').innerText")
-    check("no início pergunta se queres passar pelos locais perto da rota", "Castelo da Serra fica perto" in t, t)
+    check("no início pergunta se queres passar pelos locais perto da rota (com o desvio)", "Castelo da Serra (+400 m) fica perto" in t, t)
     page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'Sim').click()")
     page.evaluate("RC.sights.onPosition(%s, 30, 0)" % json.dumps(ll(0, 900))); page.wait_for_timeout(1500)
     r = page.evaluate("(p => p && [p.target.label, !!p.target.resume])(RC.nav.progress())")
@@ -1597,6 +1597,17 @@ with sync_playwright() as pw:
     check("Stadia em baixo ou por registar: as rotas vêm do servidor gratuito", len(state.get("valhalla", [])) > n0 and page.evaluate("RC.routingServer()") == "fossgis", page.evaluate("RC.routingServer()"))
     state["stadia_off"] = False
     page.evaluate("RC.ui.closeAll(); RC.clearPreview(); RC.nav.active() && RC.nav.clear()")
+
+    # disseste que não: ao passar perto pergunta outra vez, com "Ir"
+    page.evaluate("RC.nav.active() && RC.nav.clear()")
+    page.evaluate("(c) => RC.candidateFromCoords(RC.resample(c, 20)).then(cand => RC.nav.start(cand, { dest: c[1], label: 'Reta2', mode: 'gpx' }))", [ll(0, 0), ll(0, 3000)]); page.wait_for_timeout(600)
+    page.evaluate("([la, lo, a0, a1]) => { RC.sights._reset(); RC.sights.begin({ sights: [{ named: true, score: 4, off: 900, detour: 2300, anchor: [a0, a1], lat: la, lon: lo, name: 'Miradouro Alto', type: 'tourism=viewpoint', along: 2000 }] }); }", ll(900, 2000) + ll(0, 2000))
+    page.wait_for_timeout(8500)
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'Não').click()")
+    page.evaluate("RC.sights.onPosition(%s, 40, 0)" % json.dumps(ll(0, 1100))); page.wait_for_timeout(300)
+    t = page.evaluate("document.getElementById('ask-bar').innerText")
+    check("disseste que não: ao passar perto pergunta outra vez (com o desvio e 'Ir')", "Miradouro Alto" in t and "2,3 km de desvio" in t and "Ir" in t, t)
+    page.evaluate("RC.nav.active() && RC.nav.clear()")
 
     # ---------- bomba que falta no OpenStreetMap ----------
     page.evaluate("RC.ui.closeAll()")

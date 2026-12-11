@@ -10,22 +10,40 @@
   var S = RC.settings, seen = {}, lastPop = 0, lastCheck = 0, movingSince = 0, stoppedSince = 0, ride = false, planned = [];
   function key(s) { return s.type + s.lat + s.lon; }
 
-  /* Ao começar uma rota: os locais bonitos que ficam PERTO (não mesmo na rota) são perguntados uma vez:
-     "Passar lá?". Sim → a ~900 m de cada um a app faz o desvio sozinha e depois volta à rota. Não → não
-     volta a perguntar por eles nesta viagem. Os que a rota já atravessa não precisam de desvio. */
+  /* Numa viagem com rota:
+     - ao arrancar pergunta pelos locais que ficam FORA da rota (com desvio): "Passar lá? (+2 km)". Sim → a ~900 m
+       a app faz o desvio sozinha e depois volta à rota.
+     - Não (ou sem resposta) → quando lá passares (~1 km antes do ponto da rota mais perto) pergunta outra vez,
+       com "Ir". Os que a rota atravessa não precisam de desvio (são só mostrados no mapa). */
+  var routeSights = [];
   function begin(c) {
-    planned = [];
+    planned = []; routeSights = [];
     if (S.sights === false) return;
-    var list = (c.sights || []).filter(function (s) { return s.named && s.score >= 2 && s.off > 60; })
-      .sort(function (a, b) { return b.score - a.score || a.along - b.along; }).slice(0, 2);
+    var off = (c.sights || []).filter(function (s) { return s.named && s.detour && (s.score >= 4 || s.detour <= 1000); });
+    off.forEach(function (s) { seen[key(s)] = true; }); // estes são tratados pela rota (não pelo aviso "à frente")
+    routeSights = off.slice();
+    var list = off.slice().sort(function (a, b) { return b.score - a.score || a.detour - b.detour; }).slice(0, 2);
     if (!list.length) return;
-    var names = list.map(function (s) { return s.name; }).join(" e ");
+    var names = list.map(function (s) { return s.name + " (+" + RC.fmtDist(Math.max(200, s.detour)) + ")"; }).join(" e ");
     setTimeout(function () {
       if (!RC.nav.active()) return;
       RC.ask("📍 " + names + (list.length > 1 ? " ficam" : " fica") + " perto. Passar lá?", [
-        ["Sim", function () { planned = list.slice(); RC.toast("📍 Vamos passar lá. Depois a rota continua.", 3000); }],
-        ["Não", function () { list.forEach(function (s) { seen[key(s)] = true; }); }]], 30000);
+        ["Sim", function () {
+          planned = list.slice();
+          routeSights = routeSights.filter(function (s) { return planned.indexOf(s) === -1; });
+          RC.toast("📍 Vamos passar lá. Depois a rota continua.", 3000);
+        }],
+        ["Não"]], 30000);
     }, 8000);
+  }
+  // ~1 km antes do ponto da rota mais perto de um local fora da rota: pergunta outra vez (com "Ir")
+  function askPassing(latlng) {
+    if (!routeSights.length || !RC.nav.active() || RC.nav.onDetour() || Date.now() - lastPop < 30000) return;
+    var s = routeSights.filter(function (x) { return RC.fastDist(latlng, x.anchor) < 1100; })[0];
+    if (!s) return;
+    routeSights.splice(routeSights.indexOf(s), 1);
+    lastPop = Date.now();
+    RC.ask(s.emoji + " " + s.name + " · +" + RC.fmtDist(Math.max(200, s.detour)) + " de desvio", [["Ir", function () { RC.nav.detour([s.lat, s.lon], s.name); }], ["✕"]], 20000);
   }
   function goPlanned(latlng) {
     if (!planned.length || !RC.nav.active() || RC.nav.onDetour()) return;
@@ -64,6 +82,7 @@
   function onPosition(latlng, kmh, heading) {
     var now = Date.now();
     goPlanned(latlng);
+    askPassing(latlng);
     if (kmh >= 8) {
       stoppedSince = 0;
       if (!movingSince) movingSince = now;
@@ -124,7 +143,7 @@
   RC.sights = {
     onPosition: onPosition, openNearby: openNearby, begin: begin,
     init: function () { RC.$("btn-near").addEventListener("click", function () { openNearby(); }); },
-    _reset: function () { seen = {}; lastPop = 0; lastCheck = 0; movingSince = 0; stoppedSince = 0; ride = false; planned = []; },
+    _reset: function () { seen = {}; lastPop = 0; lastCheck = 0; movingSince = 0; stoppedSince = 0; ride = false; planned = []; routeSights = []; },
     _planned: function () { return planned; }
   };
 })(window.RC);

@@ -58,19 +58,28 @@
   }
 
   /* ---------- 📍 locais bonitos no caminho ---------- */
-  function sightsLine(c, rows, grid) {
-    var list = [];
+  /* Locais bonitos: "na rota" (a ≤ 80 m: passas mesmo lá) ou "perto, com desvio". Os que valem a pena
+     (castelos, cascatas, miradouros e fortes com nome; interesse ≥ 4) procuram-se até 3 km da rota, porque
+     os miradouros ficam quase sempre fora da estrada principal; os outros até 800 m (interesse 3) ou 250 m.
+     Desvio estimado = ida e volta pela estrada ≈ 2 × distância × 1,3. s.anchor = ponto da rota mais perto. */
+  function sightsLine(c, rows, res) {
+    var list = [], g3 = RC.SpatialGrid(res, 3000);
     rows.forEach(function (r) {
       var s = sightOf(r);
       if (!s) return;
-      var h = grid.near([s.lat, s.lon], s.score >= 4 ? 400 : 250);
-      if (h) { s.along = h.i * 50; s.off = h.d; list.push(s); }
+      var h = g3.near([s.lat, s.lon], s.score >= 4 && s.named ? 3000 : s.score >= 3 ? 800 : 250);
+      if (!h) return;
+      s.along = h.i * 50; s.off = h.d; s.anchor = res[h.i]; s.detour = h.d > 80 ? Math.round(2 * h.d * 1.3 / 100) * 100 : 0;
+      list.push(s);
     });
     list.sort(function (a, b) { return a.along - b.along; });
     c.sights = list;
-    var top = list.filter(function (s) { return s.named && s.score >= 2; }).sort(function (a, b) { return b.score - a.score || a.along - b.along; }).slice(0, 2);
-    if (!top.length) return null;
-    return "📍 Passa por " + top.map(function (s) { return s.name; }).join(" e ") + (list.length > top.length ? " (+" + (list.length - top.length) + ")" : "");
+    var on = list.filter(function (s) { return s.named && s.score >= 2 && !s.detour; }).sort(function (a, b) { return b.score - a.score || a.along - b.along; }).slice(0, 2);
+    var near = list.filter(function (s) { return s.named && s.detour && (s.score >= 4 || s.detour <= 1000); }).sort(function (a, b) { return b.score - a.score || a.detour - b.detour; }).slice(0, 2);
+    var out = [];
+    if (on.length) out.push("📍 Passa mesmo por " + on.map(function (s) { return s.name; }).join(" e "));
+    if (near.length) out.push("🔭 Perto, com desvio: " + near.map(function (s) { return s.name + " (+" + RC.fmtDist(Math.max(200, s.detour)) + ")"; }).join(", "));
+    return out.length ? out.join(" · ") : null;
   }
 
   /* ---------- 🌧 chuva e 💧 lama (um só pedido ao Open-Meteo para todas as opções) ---------- */
@@ -208,7 +217,7 @@
       list.forEach(function (c, i) {
         var res = RC.resample(c.coords, 50), grid = RC.SpatialGrid(res, 400);
         paint(i, fuelLine(c, rows, grid));
-        paint(i, sightsLine(c, rows, grid));
+        paint(i, sightsLine(c, rows, res));
       });
     }).catch(function () {});
     weatherLines(list, now, paint, my);
