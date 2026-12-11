@@ -44,7 +44,7 @@
   /* ---------- 🏠 Casa ---------- */
   function goHome() {
     var h = RC.favorites && RC.favorites.home ? RC.favorites.home() : null;
-    if (!h) { RC.toast("Põe o símbolo 🏠 num favorito (a tua casa) e depois toca outra vez.", 5000); return; }
+    if (!h) { RC.favorites.chooseHome(); return; } // ainda não sabe qual é: escolhes nos favoritos (muda-se lá depois)
     if (!RC.state.lastLatLng) { RC.toast("Espera pela localização GPS."); return; }
     RC.ui.closeAll();
     RC.requestRoute(RC.state.lastLatLng, [h.lat, h.lon], h.name || "Casa", S.lastMode || "fast", { auto: true });

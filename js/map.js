@@ -43,25 +43,27 @@
   })();
 
   /* Estilos sem chave de API. NUNCA usar tile.openstreetmap.org (bloqueou a app antes). */
-  /* Rapidez medida no diagnóstico (dez. 2026, por quadrado): Esri ~0,05–0,3 s (CDN), OSM France ~0,5–2 s.
-     O CARTO NÃO serve: sem chave devolve um quadrado com "API KEY REQUIRED". Por isso o de origem é o Esri. */
+  /* Rapidez medida (servicos.yml, 11 dez. 2026, mediana por quadrado): Esri em services.arcgisonline.com 0,06 s,
+     Stadia 0,15 s, OSM Alemanha 0,7 s, OpenTopoMap 0,7 s; OSM France deixou de responder (15 s, 19 em 20 falharam)
+     → "Detalhado" passou para o OSM Alemanha (mesmo desenho do OpenStreetMap). O CARTO NÃO serve: sem chave
+     devolve "API KEY REQUIRED". Por isso o de origem é o Esri. */
   var MAP_STYLES = {
-    osmfr: { url: "https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png", sub: "abc", max: 20, invert: true,
-             attrib: 'Mapa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · OSM France' },
-    esri:  { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: true,
+    osmfr: { url: "https://tile.openstreetmap.de/{z}/{x}/{y}.png", sub: "", max: 19, invert: true,
+             attrib: 'Mapa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · openstreetmap.de' },
+    esri:  { url: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: true,
              attrib: "Mapa © Esri, HERE, Garmin, OpenStreetMap" },
     // relevo: acima do 17 o Esri quase não tem quadrados próprios em Portugal (ficava à espera de erros); amplia o 17
-    topo:  { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 17, invert: true,
+    topo:  { url: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", sub: "", max: 17, invert: true,
              attrib: "Mapa © Esri, HERE, Garmin, OpenStreetMap" },
     // Stadia Outdoors: caminhos de terra, trilhos e relevo bem marcados (autorizado pelo domínio do site)
     outdoors: { url: "https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}{r}.png", sub: "", max: 20, invert: true,
              attrib: '© <a href="https://stadiamaps.com/" target="_blank" rel="noopener">Stadia Maps</a> © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' },
-    sat:   { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: false,
+    sat:   { url: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", sub: "", max: 19, invert: false,
              attrib: "Imagem © Esri, Maxar, Earthstar Geographics" },
     // mapa de Portugal guardado no telemóvel (offmap.js); não usa a internet
     pt:    { url: "", sub: "", max: 14, invert: true, attrib: "Mapa © OpenStreetMap · Protomaps (guardado no telemóvel)" }
   };
-  var FALLBACK_ORDER = ["esri", "osmfr", "topo"];
+  var FALLBACK_ORDER = ["esri", "topo", "osmfr"];
   var currentStyle = MAP_STYLES[S.mapStyle] ? S.mapStyle : "esri";
   var st0 = MAP_STYLES[currentStyle];
   var tileLayer = L.tileLayer(st0.url, { subdomains: st0.sub || "abc", maxZoom: 20, maxNativeZoom: st0.max, updateWhenZooming: false, updateWhenIdle: false, keepBuffer: 4, noWrap: true }).addTo(map);

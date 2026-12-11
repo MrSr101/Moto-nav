@@ -299,7 +299,7 @@ def handle(rt):
     if "tiles.stadiamaps.com" in url:
         state.setdefault("tiles", []).append(url)
         return rt.fulfill(status=200, content_type="image/png", body=TILE_PNG)
-    if "arcgisonline" in url or "openstreetmap.fr" in url or "basemaps.cartocdn.com" in url:
+    if "arcgisonline" in url or "openstreetmap.fr" in url or "openstreetmap.de" in url or "basemaps.cartocdn.com" in url:
         state.setdefault("tiles", []).append(url)
         return rt.fulfill(status=200, content_type="image/png", body=TILE_PNG)
     if "app.test/" in url:
@@ -1701,7 +1701,7 @@ with sync_playwright() as pw:
     ab = page.inner_text("#ask-bar")
     check("🏍️ onde está a mota: mostra a distância e 'Ir a pé'", "A mota está a" in ab and "Ir a pé" in ab, ab)
     page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'OK').click()")
-    page.evaluate("document.getElementById('btn-home').click()"); page.wait_for_timeout(3000)
+    page.evaluate("RC.settings.homeFavId = (RC.favorites.list().find(f => f.name === 'Casa') || {}).id; document.getElementById('btn-home').click()"); page.wait_for_timeout(3000)
     check("🏠 Casa (menu): rota para o favorito 🏠 arranca sozinha", page.evaluate("RC.nav.active()"), page.evaluate("document.getElementById('search-label').textContent"))
     page.evaluate("RC.nav.stop(true)"); page.wait_for_timeout(300)
 
@@ -1840,6 +1840,26 @@ with sync_playwright() as pw:
     page.evaluate("RC.power._set(Date.now() - 6 * 60000)")
     check("bateria (navegador): parado há 6 min sem rota, o ecrã pode apagar-se", page.evaluate("RC.power.wanted()") is False)
     page.evaluate("RC.power._set(Date.now())")
+
+    # ---------- favoritos: Casa à escolha e ordem ----------
+    page.evaluate("RC.ui.closeAll(); RC.settings.homeFavId = null; RC.favorites.add('Casa de Barcarena', %s); RC.favorites.add('Casa dos pais', %s)" % (json.dumps(ll(500, 500)), json.dumps(ll(900, 900))))
+    page.evaluate("RC.favorites.list().forEach(f => { if (/Casa/.test(f.name)) f.icon = '🏠'; })")
+    check("Casa: com duas casas nos favoritos, não adivinha", page.evaluate("RC.favorites.home()") is None)
+    page.evaluate("document.getElementById('btn-home').click()"); page.wait_for_timeout(400)
+    check("Casa: sem casa escolhida, abre os favoritos para escolher", page.evaluate("document.getElementById('fav-sheet').classList.contains('open')"))
+    page.evaluate("[...document.querySelectorAll('#fav-list .nm')].find(e => e.textContent.includes('Barcarena')).click()"); page.wait_for_timeout(2500)
+    check("Casa: tocar num favorito escolhe-o como Casa e vai para lá", page.evaluate("RC.favorites.home() && RC.favorites.home().name") == "Casa de Barcarena" and page.evaluate("RC.nav.active() || document.getElementById('route-choices-sheet') !== null"))
+    page.evaluate("RC.nav.active() && RC.nav.stop(true); RC.ui.closeAll(); RC.ui.open('fav-sheet')"); page.wait_for_timeout(300)
+    names0 = page.evaluate("RC.favorites.list().map(f => f.name)")
+    page.evaluate("[...document.querySelectorAll('#fav-list .fav-list-item')].find(r => r.textContent.includes('pais')).querySelector('.fav-sym').click()"); page.wait_for_timeout(200)
+    page.evaluate("[...document.querySelectorAll('.fav-more button')].find(b => b.textContent.includes('Subir')).click()"); page.wait_for_timeout(200)
+    names1 = page.evaluate("RC.favorites.list().map(f => f.name)")
+    i0, i1 = names0.index("Casa dos pais"), names1.index("Casa dos pais")
+    check("favoritos: ↑ Subir muda a ordem", i1 == i0 - 1, [names0, names1])
+    page.evaluate("[...document.querySelectorAll('#fav-list .fav-list-item')].find(r => r.textContent.includes('pais')).querySelector('.fav-sym').click()"); page.wait_for_timeout(200)
+    page.evaluate("[...document.querySelectorAll('.fav-more button')].find(b => b.textContent.includes('Usar como Casa')).click()"); page.wait_for_timeout(200)
+    check("favoritos: 'Usar como Casa' muda a Casa", page.evaluate("RC.favorites.home().name") == "Casa dos pais")
+    page.evaluate("RC.ui.closeAll()")
 
     # (contexto à parte)
     ctx2 = browser.new_context(viewport={"width": 412, "height": 860}, service_workers="block")

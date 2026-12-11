@@ -3,7 +3,7 @@
 // - as bibliotecas (Leaflet, letra) ficam guardadas para sempre (têm versão fixa);
 // - os quadrados do mapa que vês (ou que guardas no menu Viagem) ficam guardados e servem sem rede;
 // - a base de dados (data/) vem do cache primeiro e atualiza em fundo.
-const CACHE = "motonav-shell-v57";
+const CACHE = "motonav-shell-v58";
 const DATA = "motonav-data-v1";
 const LIBS = "motonav-libs-v1";
 const TILES = "motonav-tiles-v1";
@@ -26,7 +26,7 @@ const LIB_URLS = [
 ];
 const LIB_HOSTS = ["cdnjs.cloudflare.com", "unpkg.com", "fonts.googleapis.com", "fonts.gstatic.com"];
 const TILE_HOSTS = ["a.tile.openstreetmap.fr", "b.tile.openstreetmap.fr", "c.tile.openstreetmap.fr", "tile.openstreetmap.fr", "server.arcgisonline.com",
-  "services.arcgisonline.com", "tiles.stadiamaps.com"];
+  "services.arcgisonline.com", "tiles.stadiamaps.com", "tile.openstreetmap.de"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(Promise.all([
@@ -41,12 +41,19 @@ self.addEventListener("activate", (e) => {
   self.clients.claim();
 });
 
-let puts = 0;
+let puts = 0, trimming = false;
+// arrumar a cache é pesado (lista dezenas de milhares de quadrados): só de 3000 em 3000 quadrados novos, um de cada
+// vez, e tira de uma vez 10% a mais (assim não volta a ser preciso logo a seguir). Antes era de 300 em 300 e o mapa
+// ficava à espera enquanto arrumava.
 function trimTiles() {
+  if (trimming) return;
+  trimming = true;
   caches.open(TILES).then((c) => c.keys().then((keys) => {
-    const extra = keys.length - MAX_TILES;
-    for (let i = 0; i < extra; i++) c.delete(keys[i]);
-  }));
+    const extra = keys.length - MAX_TILES * 0.9;
+    const jobs = [];
+    for (let i = 0; i < extra; i++) jobs.push(c.delete(keys[i]));
+    return Promise.all(jobs);
+  })).catch(() => {}).then(() => { trimming = false; });
 }
 const corsOk = {}; // por servidor: aceita pedidos CORS? (sem CORS não se pode guardar sem gastar espaço enorme)
 
@@ -59,7 +66,7 @@ function tile(req, host) {
       corsOk[host] = true;
       if (resp.ok) {
         c.put(req.url, resp.clone());
-        if (++puts % 300 === 0) trimTiles();
+        if (++puts % 3000 === 0) setTimeout(trimTiles, 5000);
       }
       return resp;
     }, () => {

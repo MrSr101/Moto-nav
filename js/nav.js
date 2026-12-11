@@ -65,8 +65,10 @@
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = [];
     var light = document.documentElement.getAttribute("data-theme") === "light";
     var coords = R.coords, nSeg = Math.max(0, coords.length - 1);
-    // troços sem curva: escuros no tema claro, claros no escuro (como uma estrada realçada)
-    var color = new Array(nSeg).fill(light ? "#334155" : "#F2F5F4"), extreme = new Array(nSeg).fill(false);
+    // troços sem curva: azul forte no tema claro (o cinzento-escuro parecia preto em cima das estradas do mapa),
+    // claros no escuro; por baixo de tudo um contorno (branco no claro, escuro no escuro) para a rota se destacar
+    var color = new Array(nSeg).fill(light ? "#1A73E8" : "#F2F5F4"), extreme = new Array(nSeg).fill(false);
+    layers.push(line(coords, { color: light ? "#FFFFFF" : "#0B1215", weight: 10, opacity: light ? 0.95 : 0.7, lineCap: "round" }));
     var last = RC.CURVE_BANDS[RC.CURVE_BANDS.length - 1];
     R.meta.events.forEach(function (ev) {
       var band = RC.curveBand(ev.angle);
@@ -99,7 +101,7 @@
     passedLayer = null; passedFrom = 0;
     drawPassed(R.passedIdx || 0);
     // volta: setas pequenas com o sentido
-    if (R.target.mode === "loop" && RC.directionArrows) RC.directionArrows(coords, light ? "#334155" : "#F2F5F4", 14).forEach(function (m) { m.addTo(RC.map); layers.push(m); });
+    if (R.target.mode === "loop" && RC.directionArrows) RC.directionArrows(coords, light ? "#FFFFFF" : "#F2F5F4", 14).forEach(function (m) { m.addTo(RC.map); layers.push(m); });
     // nomes das estradas da rota (A1, IC8…) por cima da linha
     if (RC.roadLabels) RC.roadLabels({ roads: R.roads, meta: R.meta, coords: R.coords }, null, 4).forEach(function (m) { m.addTo(RC.map); layers.push(m); });
     if (silent) return; // recálculo em viagem: não afasta o mapa

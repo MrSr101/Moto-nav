@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Rota Curva">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://services.arcgisonline.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
@@ -164,19 +165,19 @@
   <div class="menu-grid">
     <button class="menu-tile" id="btn-open-loop"><span>🔁</span>Percurso circular</button>
     <button class="menu-tile" id="btn-navs"><span>🏁</span>Viagens</button>
-    <button class="menu-tile" id="btn-trips"><span>⏺</span>Voltas gravadas</button>
+    <button class="menu-tile" id="btn-favs"><span>⭐</span>Favoritos<small id="fav-count"></small></button>
+    <button class="menu-tile" id="btn-group"><span>👥</span>Grupo</button>
+    <button class="menu-tile" id="btn-near"><span>📍</span>Perto de mim</button>
     <button class="menu-tile" id="btn-home"><span>🏠</span>Casa</button>
     <button class="menu-tile" id="btn-bike-where"><span>🏍️</span>Onde está a mota</button>
-    <button class="menu-tile" id="btn-reach"><span>🧭</span>Até onde chego</button>
-    <button class="menu-tile" id="btn-police"><span>👮</span>Polícia aqui</button>
-    <button class="menu-tile" id="btn-layers"><span>🗺️</span>Camadas</button>
-    <button class="menu-tile" id="btn-near"><span>📍</span>Perto de mim</button>
-    <button class="menu-tile" id="btn-stats"><span>📊</span>Resumo</button>
-    <button class="menu-tile" id="btn-group"><span>👥</span>Grupo</button>
-    <button class="menu-tile" id="btn-live"><span>📡</span>Partilhar posição</button>
-    <button class="menu-tile" id="btn-bike"><span>🔧</span>Diário da mota</button>
     <button class="menu-tile" id="btn-refuel"><span>⛽</span>Atestei<small id="fuel-status"></small></button>
-    <button class="menu-tile" id="btn-favs"><span>⭐</span>Favoritos<small id="fav-count"></small></button>
+    <button class="menu-tile" id="btn-trips"><span>⏺</span>Voltas gravadas</button>
+    <button class="menu-tile" id="btn-layers"><span>🗺️</span>Camadas</button>
+    <button class="menu-tile" id="btn-police"><span>👮</span>Polícia aqui</button>
+    <button class="menu-tile" id="btn-reach"><span>🧭</span>Até onde chego</button>
+    <button class="menu-tile" id="btn-live"><span>📡</span>Partilhar posição</button>
+    <button class="menu-tile" id="btn-stats"><span>📊</span>Resumo</button>
+    <button class="menu-tile" id="btn-bike"><span>🔧</span>Diário da mota</button>
     <button class="menu-tile" id="btn-gpx-export"><span>⤓</span>Rota em GPX</button>
   </div>
 </div>
