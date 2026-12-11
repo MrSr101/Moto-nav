@@ -31,4 +31,10 @@ Tudo em pt-PT: textos, voz e comentários. Sem compilação: ficheiros `js/*.js`
 ## Servidores reais (o contentor não chega lá; correm no GitHub Actions)
 - `verificar.yml` (rotas reais: `gh api repos/MrSr101/Moto-nav/actions/workflows/verificar.yml/dispatches -f ref=main`),
   `terra.yml` (terra confirmada pelo Valhalla), `relevo.yml` (inclinação), `diagnostico.yml` (OSRM/Valhalla),
-  `dados.yml` (gera `data/`, corre quando o gerador muda). Ler o registo: `gh run view <id> --log`.
+  `dados.yml` (gera `data/`, corre quando o gerador muda), `servicos.yml` (TomTom e Stadia a partir do domínio do
+  site), `estrada.yml` (simulador de viagens no site publicado; input `so` = parte do nome da rota). Ler o registo:
+  `gh run view <id> --log`.
+- Contas do David: Stadia Maps (rotas, altitude, isócronas, mapa Outdoors; autoriza pelo domínio mrsr101.github.io,
+  sem chave; grátis 200 000 créditos/mês) e TomTom (chave "Rota Curva" em `js/keys.js`, só aceita o domínio;
+  Routing, Traffic, Snap to Roads; grátis 2 500 pedidos/dia partilhados com o amigo → `RC.tomtom.get`, 1 000 por
+  telemóvel). Sem créditos/pedidos, tudo continua a funcionar sem essas funções.
