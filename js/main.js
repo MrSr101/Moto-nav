@@ -1,7 +1,7 @@
 /* main.js — arranque da app e GPS. Carregado por último (ver ordem em index.html). */
 "use strict";
 (function (RC) {
-  var S = RC.settings, st = RC.state, prevFix = null, deniedWarned = false;
+  var S = RC.settings, st = RC.state, prevFix = null, deniedWarned = false, lastView = null;
 
   function onPosition(pos) {
     if (RC.diag) RC.diag.fix(pos);
@@ -10,7 +10,7 @@
     RC.placeMarker(latlng, c.accuracy);
 
     var kmh = typeof c.speed === "number" && !isNaN(c.speed) && c.speed >= 0 ? Math.round(c.speed * 3.6) : null;
-    RC.$("speed-val").textContent = kmh === null ? "--" : kmh;
+    RC.setText(RC.$("speed-val"), kmh === null ? "--" : String(kmh));
     st.lastSpeedKmh = kmh || 0;
 
     // o rumo do GPS só é fiável em andamento: parado salta ao acaso, por isso guarda-se o último bom
@@ -42,13 +42,20 @@
     RC.crash.onSpeed(st.lastSpeedKmh);
     if (RC.grade) RC.grade.onPosition(latlng, st.lastSpeedKmh, st.lastGoodHeading);
 
-    if (RC.follow.on) {
+    if (RC.power) RC.power.onPosition(st.lastSpeedKmh || 0);
+    // bateria: sem ecrã (ou outra app à frente) o mapa não se mexe; parado (o GPS treme uns metros) também não
+    // se redesenha se nada mudou a sério (< 3 m, < 4° de rumo, mesmo zoom)
+    if (RC.follow.on && !(RC.power && RC.power.hidden())) {
       var zoom = S.autoZoom === false ? Math.max(RC.map.getZoom(), RC.nav.active() ? 17 : 16) : speedZoom(st.lastSpeedKmh || 0);
-      if (rotate) {
-        RC.setMapBearing(st.lastGoodHeading);
-        RC.followLatLng(RC.nav.active() ? RC.lookAheadCenter(latlng, st.lastGoodHeading, zoom) : latlng, zoom);
-      } else RC.followLatLng(latlng, zoom);
-    }
+      var hd = rotate ? st.lastGoodHeading : null;
+      if (!lastView || lastView.z !== zoom || RC.fastDist(lastView.p, latlng) >= 3 || (hd != null && (lastView.h == null || Math.abs(RC.angleDiff(lastView.h, hd)) >= 4)) || (hd == null) !== (lastView.h == null)) {
+        lastView = { p: latlng, z: zoom, h: hd };
+        if (rotate) {
+          RC.setMapBearing(st.lastGoodHeading);
+          RC.followLatLng(RC.nav.active() ? RC.lookAheadCenter(latlng, st.lastGoodHeading, zoom) : latlng, zoom);
+        } else RC.followLatLng(latlng, zoom);
+      }
+    } else lastView = null;
     RC.updateMarkerHeading();
   }
 
@@ -87,23 +94,19 @@
     }
   }
 
-  function wakeLock() {
-    if (!("wakeLock" in navigator)) return;
-    navigator.wakeLock.request("screen").catch(function () {});
-  }
 
   try {
     RC.initVoice();
     // o mapa de origem passou a ser o Esri (o mais rápido sem chave); o CARTO pede chave e saiu
     if (RC.settings.mapStyle === "carto" || (RC.settings.mapStyle === "osmfr" && !RC.settings.mapStyleV3)) { RC.settings.mapStyle = "esri"; RC.settings.mapStyleV3 = 1; RC.saveSettings(); }
-    RC.setMapStyle(RC.settings.mapStyle in { osmfr: 1, esri: 1, topo: 1, sat: 1 } ? RC.settings.mapStyle : "esri");
+    RC.setMapStyle(RC.settings.mapStyle in { osmfr: 1, esri: 1, topo: 1, sat: 1, outdoors: 1, pt: 1 } ? RC.settings.mapStyle : "esri");
     RC.ui.init();
     RC.favorites.init();
     RC.radars.init();
     RC.lean.init();
     RC.weather.init();
     RC.gmaps.init();
-    [RC.fuel, RC.trips, RC.curvyMap, RC.layers, RC.sights, RC.stats, RC.manut, RC.photos, RC.group, RC.androidApp, RC.traffic, RC.incidents, RC.diag, RC.myRoutes, RC.reach, RC.police, RC.segments, RC.offline, RC.offmap, RC.backup, RC.live, RC.crash].forEach(function (m) {
+    [RC.fuel, RC.trips, RC.curvyMap, RC.layers, RC.sights, RC.stats, RC.manut, RC.photos, RC.group, RC.androidApp, RC.traffic, RC.incidents, RC.diag, RC.myRoutes, RC.reach, RC.police, RC.power, RC.segments, RC.offline, RC.offmap, RC.backup, RC.live, RC.crash].forEach(function (m) {
       try { m.init(); } catch (e) { RC.showErr(e.message); } // uma função nova com problemas não deita a app abaixo
     });
 
@@ -138,8 +141,6 @@
       if (t && secs > 8) t.innerHTML = "<b>Sem atualização</b> há " + secs + " s — última posição conhecida";
     }, 2000);
 
-    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") wakeLock(); });
-    wakeLock();
     RC.onPosition = onPosition; // usado pelos testes
   } catch (e) { RC.showErr(e && e.message ? e.message : String(e)); }
 

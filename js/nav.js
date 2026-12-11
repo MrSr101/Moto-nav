@@ -7,7 +7,20 @@
   var R0 = { autoSave: null };
   // como está a correr a viagem (não se perde quando a rota é recalculada): para o resumo da chegada
   var ride = null;
-  var layers = [], passedLayer = null;
+  var layers = [], passedLayer = null, passedFrom = 0;
+  /* parte da rota já feita (cinzenta), em pedaços de ~150 pontos: cada posição do GPS só redesenha o último
+     pedaço (redesenhar a linha toda a cada segundo pesava cada vez mais ao longo de uma viagem comprida) */
+  var PASSED_CHUNK = 150;
+  function drawPassed(idx) {
+    if (!R || !idx) return;
+    if (!passedLayer) { passedFrom = 0; passedLayer = line([], { color: "#6B7378", weight: 8, opacity: 0.85, lineCap: "round" }); layers.push(passedLayer); }
+    while (idx - passedFrom > PASSED_CHUNK) {
+      passedLayer.setLatLngs(R.coords.slice(passedFrom, passedFrom + PASSED_CHUNK + 1));
+      passedFrom += PASSED_CHUNK;
+      passedLayer = line([], { color: "#6B7378", weight: 8, opacity: 0.85, lineCap: "round" }); layers.push(passedLayer);
+    }
+    passedLayer.setLatLngs(R.coords.slice(passedFrom, idx + 1));
+  }
 
   function setChip(label, sub) {
     RC.$("search-chip").classList.toggle("has-route", !!R);
@@ -16,7 +29,7 @@
     RC.$("search-sub").textContent = sub || "";
   }
   function resetStatus() {
-    RC.$("status-pod").classList.remove("three");
+    RC.$("status-pod").classList.remove("three"); RC.$("status-pod")._html = null;
     RC.$("status-pod").innerHTML = '<div class="gps-dot' + (RC.state.lastLatLng ? " ok" : "") + '" id="gps-dot"></div><div class="status-text" id="status-text">' + (RC.state.lastLatLng ? "GPS ativo" : "A localizar…") + "</div>";
   }
 
@@ -83,8 +96,8 @@
     (R.c.sights || []).filter(function (s) { return s.named && s.score >= 3 && !s.detour; }).slice(0, 12).forEach(function (s) {
       layers.push(L.marker([s.lat, s.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji sight-pin", iconSize: [22, 22], html: s.emoji }) }).addTo(RC.map));
     });
-    passedLayer = line([], { color: "#6B7378", weight: 8, opacity: 0.85, lineCap: "round" });
-    layers.push(passedLayer);
+    passedLayer = null; passedFrom = 0;
+    drawPassed(R.passedIdx || 0);
     // volta: setas pequenas com o sentido
     if (R.target.mode === "loop" && RC.directionArrows) RC.directionArrows(coords, light ? "#334155" : "#F2F5F4", 14).forEach(function (m) { m.addTo(RC.map); layers.push(m); });
     // nomes das estradas da rota (A1, IC8…) por cima da linha
@@ -329,6 +342,7 @@
     if (!n) return;
     var fs = parseFloat(getComputedStyle(n).fontSize);
     while (pod.scrollWidth > pod.clientWidth + 1 && fs > 22) { fs -= 2; pod.style.setProperty("--pod-fs", fs + "px"); }
+    pod._fs = pod.style.getPropertyValue("--pod-fs") || null;
   }
   function hud(alongNow) {
     roadSign(alongNow);
@@ -341,13 +355,19 @@
     var at = new Date(Date.now() + remainDur * 1000), hhmm = ("0" + at.getHours()).slice(-2) + ":" + ("0" + at.getMinutes()).slice(-2);
     var pod = RC.$("status-pod");
     pod.classList.add("three");
-    pod.innerHTML =
+    var html =
       '<div class="route-metric"><div class="n hud-num">' + units(RC.fmtDist(remain)) + '</div><div class="u">RESTAM</div></div>' +
       '<div class="route-divider"></div>' +
       '<div class="route-metric"><div class="n hud-num">' + units(shortDur(remainDur)) + '</div><div class="u">FALTAM</div></div>' +
       '<div class="route-divider"></div>' +
       '<div class="route-metric eta"><div class="n hud-num">' + hhmm + '</div><div class="u">CHEGADA</div></div>';
-    fitPod(pod);
+    // bateria: só mexe no ecrã quando os números mudam, e só volta a medir se o tamanho do texto mudou
+    // (medir obriga o navegador a recalcular a página: era 60% do trabalho de cada posição do GPS)
+    if (html === pod._html) return;
+    var shape = html.replace(/\d/g, "0");
+    pod._html = html; pod.innerHTML = html;
+    if (shape !== pod._shape || pod._w !== window.innerWidth) { pod._shape = shape; pod._w = window.innerWidth; fitPod(pod); }
+    else if (pod._fs) pod.style.setProperty("--pod-fs", pod._fs);
   }
 
   /* ---------- Fora da rota ----------
@@ -607,9 +627,9 @@
     }
     // próxima indicação no ecrã, na linha por baixo do destino
     R.next = next;
-    RC.$("search-sub").textContent = next && next.ahead < 5000
+    RC.setText(RC.$("search-sub"), next && next.ahead < 5000
       ? next.tn.icon + " " + RC.fmtDist(Math.max(0, next.ahead)) + (next.tn.name ? " · " + next.tn.name : "")
-      : R.subDefault;
+      : R.subDefault);
     var ev = R.meta.events;
     for (var i = 0; i < ev.length && !spoken; i++) {
       if (R.announced[i]) continue;
@@ -625,14 +645,16 @@
       RC.speak(phrase + ".", { urgent: true });
       break; // um aviso de cada vez
     }
-    if (passedLayer && p.idx > R.passedIdx) { R.passedIdx = p.idx; passedLayer.setLatLngs(R.coords.slice(0, p.idx + 1)); }
+    if (p.idx > R.passedIdx) { R.passedIdx = p.idx; if (!(RC.power && RC.power.hidden())) drawPassed(p.idx); }
     hud(along);
   }
 
   RC.map.on("zoomend", rescale);
 
   RC.nav = {
-    redraw: function () { if (R) { draw(true); if (passedLayer) passedLayer.setLatLngs(R.coords.slice(0, R.passedIdx + 1)); } },
+    redraw: function () { if (R) draw(true); },
+    // ao voltar a ter ecrã: desenha o que se andou entretanto
+    catchUp: function () { if (R) drawPassed(R.passedIdx); },
     start: start, clear: clear, stop: stop, onPosition: onPosition, idleRoad: idleRoad, fitPod: fitPod, shortDur: shortDur, detour: detour, resume: resume,
     active: function () { return !!R; },
     onDetour: function () { return !!(R && R.target.resume); },

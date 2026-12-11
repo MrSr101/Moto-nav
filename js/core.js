@@ -18,6 +18,8 @@ window.RC = window.RC || {};
   });
 
   RC.$ = function (id) { return document.getElementById(id); };
+  // muda o texto só se for diferente (escrever o mesmo obriga o navegador a refazer a página: gasta bateria)
+  RC.setText = function (el, t) { if (el && el.textContent !== t) el.textContent = t; };
 
   /* ---------- Definições guardadas no telemóvel ---------- */
   var STORE_KEY = "motonav_settings_v1";

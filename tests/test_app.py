@@ -1818,13 +1818,36 @@ with sync_playwright() as pw:
     st2 = page.evaluate("[...document.querySelectorAll('.leaflet-tile-pane img')].some(i => i.src.includes('arcgis'))")
     check("viagem de terra: mapa 'Terra' sozinho e volta ao teu mapa no fim", st1 and st2, [st1, st2])
 
+    # ---------- bateria ----------
+    page.evaluate("RC.ui.closeAll(); RC.nav.active() && RC.nav.stop(true)"); page.wait_for_timeout(300)
+    page.evaluate("""() => { const c = []; for (let i = 0; i <= 900; i++) c.push([%f + i * 20 / 111320, %f]);
+      return RC.candidateFromCoords(c).then(cand => RC.nav.start(cand, { dest: c[c.length - 1], label: 'Bateria', mode: 'gpx' })); }""" % (LAT0, LON0 + 0.3))
+    page.wait_for_timeout(800)
+    r = page.evaluate("""() => { const c = RC.nav.progress().coords; let n = 0; const f = RC.followLatLng; RC.followLatLng = function () { n++; return f.apply(this, arguments); };
+      RC.follow.on = true;
+      for (let i = 0; i < 400; i += 2) RC.onPosition({ coords: { latitude: c[i][0], longitude: c[i][1], accuracy: 5, speed: 16, heading: 0 }, timestamp: Date.now() });
+      const moving = n; n = 0;
+      for (let i = 0; i < 30; i++) RC.onPosition({ coords: { latitude: c[400][0] + (i % 2) * 0.000005, longitude: c[400][1], accuracy: 5, speed: 0, heading: null }, timestamp: Date.now() });
+      const still = n; n = 0; RC.appHidden = true;
+      for (let i = 402; i < 600; i += 2) RC.onPosition({ coords: { latitude: c[i][0], longitude: c[i][1], accuracy: 5, speed: 16, heading: 0 }, timestamp: Date.now() });
+      const hid = n; RC.appHidden = false; RC.onPosition({ coords: { latitude: c[602][0], longitude: c[602][1], accuracy: 5, speed: 16, heading: 0 }, timestamp: Date.now() });
+      RC.followLatLng = f;
+      let pts = 0, lines = 0; RC.map.eachLayer(l => { if (l.options && l.options.color === '#6B7378' && l.getLatLngs) { lines++; pts += l.getLatLngs().length; } });
+      return { moving, still, hid, lines, pts, idx: RC.nav.progress().along }; }""")
+    check("bateria: o mapa segue a andar, não se redesenha parado (GPS a tremer) nem sem ecrã", r["moving"] >= 150 and r["still"] <= 2 and r["hid"] == 0, r)
+    check("bateria: a parte feita da rota é desenhada aos pedaços e apanha o que se andou sem ecrã", r["lines"] >= 4 and r["pts"] >= 600, r)
+    page.evaluate("RC.nav.stop(true)"); page.wait_for_timeout(300)
+    page.evaluate("RC.power._set(Date.now() - 6 * 60000)")
+    check("bateria (navegador): parado há 6 min sem rota, o ecrã pode apagar-se", page.evaluate("RC.power.wanted()") is False)
+    page.evaluate("RC.power._set(Date.now())")
+
     # (contexto à parte)
     ctx2 = browser.new_context(viewport={"width": 412, "height": 860}, service_workers="block")
     ctx2.add_init_script(INIT.replace("%LAT0%", str(LAT0)).replace("%LON0%", str(LON0)))
     ctx2.add_init_script("""window.__calls = []; window.RCAndroid = { versionCode: () => 1, speak: (t, u, r) => __calls.push(['speak', t, u]), stopSpeech: () => __calls.push(['stop']),
       ride: (t, x) => __calls.push(['ride', t, x]), rideStop: () => __calls.push(['rideStop']), share: (a, b, c) => __calls.push(['share', a, b, c]),
       openUrl: (u) => __calls.push(['open', u]), saveFile: (n, t, m) => { __calls.push(['save', n, m]); return true; },
-      motion: (on) => __calls.push(['motion', on]), versionName: () => '1.3', canOverlay: () => true, askOverlay: () => 0, overlayTest: () => 0 };
+      motion: (on) => __calls.push(['motion', on]), keepScreen: (on) => __calls.push(['screen', on]), versionName: () => '1.3', canOverlay: () => true, askOverlay: () => 0, overlayTest: () => 0 };
       navigator.geolocation.watchPosition = () => { window.__webgps = true; return 1; };""")
     ctx2.route("**/*", handle)
     p2 = ctx2.new_page(); errs2 = []
@@ -1842,6 +1865,13 @@ with sync_playwright() as pw:
     kinds = [c[0] for c in calls]
     check("app Android: voz do Android, ficheiros em Transferências, partilha e notificação fixa ao andar",
           ["speak", "Olá", True] in calls and "save" in kinds and "share" in kinds and "ride" in kinds and not errs2, [calls, errs2])
+    # bateria: ecrã ligado a andar; parado há 6 min (sem rota) deixa o telemóvel apagá-lo; ao andar volta
+    p2.evaluate("RC.power._set(Date.now() - 6 * 60000)")
+    p2.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 0, heading: null}})" % (LAT0, LON0))
+    sc = [c[1] for c in p2.evaluate("__calls") if c[0] == "screen"]
+    p2.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 12, heading: 0}})" % (LAT0 + 0.0003, LON0))
+    sc2 = [c[1] for c in p2.evaluate("__calls") if c[0] == "screen"]
+    check("bateria (app): ecrã ligado a andar, o telemóvel pode apagá-lo parado há muito tempo, e volta ao andar", sc and sc[-1] is False and sc2[-1] is True, sc2)
     ctx2.close()
 
     check("nenhum erro no fim", not errors, errors)

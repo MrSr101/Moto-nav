@@ -10,8 +10,8 @@ android {
         minSdk 26
         targetSdk 34
         // a mesma versão está em android/versao.json (a app avisa quando há uma nova)
-        versionCode 5
-        versionName "1.4"
+        versionCode 6
+        versionName "1.5"
     }
     signingConfigs {
         release {

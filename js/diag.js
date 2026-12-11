@@ -54,7 +54,7 @@
     begin: begin, fix: fix, ev: ev, end: end, report: report, _trips: function () { return trips; },
     init: function () {
       load();
-      setInterval(save, 30000);
+      setInterval(save, 120000); // de 2 em 2 min (e ao sair da app / no fim): menos escrita, menos bateria
       document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") save(); });
       window.addEventListener("error", function (e) { ev("erro", String(e.message || "").slice(0, 200)); });
       var b = RC.$("btn-diag-report"); if (b) b.addEventListener("click", report);

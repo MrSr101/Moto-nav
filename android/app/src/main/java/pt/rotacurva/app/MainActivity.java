@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
                 web.evaluateJavascript(String.format(Locale.US, "window.RC&&RC.lean&&RC.lean.native(%.3f,%.3f,%.3f,%.2f,%.2f,%.2f)",
                     acc[0], acc[1], acc[2], gyr[2] * k, gyr[0] * k, gyr[1] * k), null);
             }
-            ui.postDelayed(this, 50);
+            ui.postDelayed(this, System.currentTimeMillis() - lastMoving < 15000 ? 50 : 500);
         }
     };
     void motion(boolean on) {
@@ -132,8 +132,21 @@ public class MainActivity extends Activity {
         } catch (Exception e) { phoneCb = null; }
     }
 
+    /* Bateria: GPS de segundo a segundo a andar; parado há 3 min (café, almoço, semáforo comprido não chega lá)
+       passa a 1 ponto a cada 5 s (ou 10 m), e volta ao normal mal andes. Sensores do inclinómetro: 20 vezes por
+       segundo a andar, 2 parado. */
+    long stillSince = 0, lastMoving = 0;
+    boolean gpsSlow = false;
+    float lastSpeed = 0;
     final LocationListener gps = new LocationListener() {
-        @Override public void onLocationChanged(Location l) { sendPosition(l); }
+        @Override public void onLocationChanged(Location l) {
+            sendPosition(l);
+            if (!LocationManager.GPS_PROVIDER.equals(l.getProvider())) return;
+            long now = System.currentTimeMillis();
+            lastSpeed = l.hasSpeed() ? l.getSpeed() : 0;
+            if (lastSpeed > 1.5f) { lastMoving = now; stillSince = 0; if (gpsSlow) { gpsSlow = false; startGps(); } }
+            else { if (stillSince == 0) stillSince = now; if (!gpsSlow && now - stillSince > 180000) { gpsSlow = true; startGps(); } }
+        }
         @Override public void onProviderEnabled(String p) {}
         @Override public void onProviderDisabled(String p) {}
         @Override public void onStatusChanged(String p, int s, Bundle b) {}
@@ -144,6 +157,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // o telemóvel vai no guiador
+        ui.postDelayed(netWatch, 15000);
         web = new WebView(this);
         setContentView(web);
         WebSettings s = web.getSettings();
@@ -220,17 +234,40 @@ public class MainActivity extends Activity {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return;
         try {
             lm.removeUpdates(gps);
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, gps, Looper.getMainLooper());
-            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER))
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 0, gps, Looper.getMainLooper());
+            if (gpsSlow) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000, 10, gps, Looper.getMainLooper());
+            else lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, gps, Looper.getMainLooper());
+            netOn(System.currentTimeMillis() - lastGpsFix > 20000);
             Location last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
             if (last != null && System.currentTimeMillis() - last.getTime() < 60000) sendPosition(last);
         } catch (Exception e) { /* GPS desligado: tenta outra vez ao voltar à app */ }
     }
     long lastGpsFix = 0;
+    /* Localização pela rede (Wi-Fi/antenas) só enquanto o GPS não dá posição (ao arrancar, túneis, dentro de casa):
+       com GPS bom deixa de ser pedida (as procuras de Wi-Fi também gastam bateria). Vigia de 15 em 15 s. */
+    boolean netActive = false;
+    final LocationListener net = new LocationListener() {
+        @Override public void onLocationChanged(Location l) { sendPosition(l); }
+        @Override public void onProviderEnabled(String p) {}
+        @Override public void onProviderDisabled(String p) {}
+        @Override public void onStatusChanged(String p, int s, Bundle b) {}
+    };
+    @SuppressLint("MissingPermission")
+    void netOn(boolean on) {
+        try {
+            if (on && !netActive && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 0, net, Looper.getMainLooper()); netActive = true;
+            } else if (!on && netActive) { lm.removeUpdates(net); netActive = false; }
+        } catch (Exception e) { /* sem permissão ou sem rede: fica só o GPS */ }
+    }
+    final Runnable netWatch = new Runnable() {
+        @Override public void run() {
+            if (visible || riding) netOn(System.currentTimeMillis() - lastGpsFix > 20000);
+            ui.postDelayed(this, 15000);
+        }
+    };
     void sendPosition(Location l) {
         boolean isGps = LocationManager.GPS_PROVIDER.equals(l.getProvider());
-        if (isGps) lastGpsFix = System.currentTimeMillis();
+        if (isGps) { lastGpsFix = System.currentTimeMillis(); if (netActive) netOn(false); }
         else if (System.currentTimeMillis() - lastGpsFix < 10000) return; // há GPS: ignora a rede (menos precisa)
         String js = String.format(Locale.US,
             "window.RC&&RC.onPosition&&RC.onPosition({coords:{latitude:%.7f,longitude:%.7f,accuracy:%.1f,speed:%s,heading:%s,altitude:%s},timestamp:%d})",
@@ -241,15 +278,20 @@ public class MainActivity extends Activity {
         web.evaluateJavascript(js, null);
     }
 
-    @Override protected void onStart() { super.onStart(); visible = true; RideService.setAppVisible(true); startGps(); if (motionWanted) motion(true); }
+    @Override protected void onStart() {
+        super.onStart(); visible = true; RideService.setAppVisible(true); startGps(); if (motionWanted) motion(true);
+        if (web != null) web.evaluateJavascript("window.RC&&(RC.appHidden=false)", null);
+    }
     @Override protected void onStop() {
         super.onStop();
         visible = false; RideService.setAppVisible(false); // a viagem continua: aparece o atalho por cima
+        // ecrã apagado ou outra app à frente: a página continua a gravar, mas não mexe no mapa (poupa bateria)
+        if (web != null) web.evaluateJavascript("window.RC&&(RC.appHidden=true)", null);
         if (motionOn) motion(false); // sem ecrã não há inclinómetro para desenhar
-        if (!riding) lm.removeUpdates(gps); // parado e fora da app: não gasta bateria
+        if (!riding) { lm.removeUpdates(gps); netOn(false); } // parado e fora da app: não gasta bateria
     }
     @Override protected void onDestroy() {
-        lm.removeUpdates(gps);
+        lm.removeUpdates(gps); netOn(false); ui.removeCallbacks(netWatch);
         if (tts != null) tts.shutdown();
         stopService(new Intent(this, RideService.class));
         super.onDestroy();
@@ -276,6 +318,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean hasGyro() {
             SensorManager s = (SensorManager) getSystemService(SENSOR_SERVICE);
             return s != null && s.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null;
+        }
+        /* ecrã sempre ligado só quando faz falta (a andar ou em viagem): parado muito tempo, o Android apaga-o
+           como de costume (poupa a bateria); a página decide (js/power.js) */
+        @JavascriptInterface public void keepScreen(boolean on) {
+            ui.post(() -> {
+                if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
         }
         @JavascriptInterface public void motion(boolean on) { ui.post(() -> { motionWanted = on; MainActivity.this.motion(on); }); }
         /* testar o atalho por cima sem estar em viagem: liga 25 s; sai da app para o ver */
