@@ -158,6 +158,12 @@
     // fazer outra vez a mesma volta, no mesmo sentido ou ao contrário (as curvas parecem outra estrada)
     RC.$("btn-tripd-again").onclick = function () { again(t, false); };
     RC.$("btn-tripd-rev").onclick = function () { again(t, true); };
+    // ⭐ marcar um troço desta volta: mostra-a no mapa e tocas no início e no fim
+    RC.$("btn-tripd-seg").onclick = function () {
+      if (!t.pts || t.pts.length < 5) { RC.toast("Esta volta não tem trajeto gravado."); return; }
+      showTrip(t, "tripd-sheet");
+      if (RC.segments) RC.segments.pick(t.pts);
+    };
     RC.$("btn-tripd-del").onclick = function () {
       if (!window.confirm(t.kind === "nav" ? "Apagar esta viagem?" : "Apagar esta volta?")) return;
       RC.db.del("trips", t.id).then(function () { RC.ui.close("tripd-sheet"); RC.ui.open(from); if (t.kind === "nav") renderNavs(); else renderList(); });
@@ -229,6 +235,7 @@
   function renderList() {
     var el = RC.$("trips-list");
     el.innerHTML = '<div class="search-hint">A carregar…</div>';
+    if (RC.segments) RC.segments.render();
     RC.db.all("trips").then(function (list) {
       list = list.filter(function (t) { return t.kind !== "nav"; }); // as viagens têm a pasta delas
       list.sort(function (a, b) { return b.start - a.start; });

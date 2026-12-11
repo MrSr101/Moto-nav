@@ -149,6 +149,7 @@
 
   RC.favorites = {
     add: add,
+    home: function () { return favorites.filter(function (f) { return iconOf(f) === "🏠"; })[0] || null; },
     init: function () {
       layer = L.layerGroup().addTo(RC.map);
       RC.$("btn-fav-toggle").addEventListener("click", toggle);

@@ -165,6 +165,8 @@
     <button class="menu-tile" id="btn-open-loop"><span>🔁</span>Percurso circular</button>
     <button class="menu-tile" id="btn-navs"><span>🏁</span>Viagens</button>
     <button class="menu-tile" id="btn-trips"><span>⏺</span>Voltas gravadas</button>
+    <button class="menu-tile" id="btn-home"><span>🏠</span>Casa</button>
+    <button class="menu-tile" id="btn-bike-where"><span>🏍️</span>Onde está a mota</button>
     <button class="menu-tile" id="btn-layers"><span>🗺️</span>Camadas</button>
     <button class="menu-tile" id="btn-near"><span>📍</span>Perto de mim</button>
     <button class="menu-tile" id="btn-stats"><span>📊</span>Resumo</button>
@@ -262,6 +264,8 @@
   <div class="sheet-handle"></div>
   <h3 id="arrival-title">🏁 Chegaste</h3>
   <div class="arrival-grid" id="arrival-body"></div>
+  <button class="btn-secondary arrival-extra" id="btn-arrival-save" style="display:none">⭐ Guardar o caminho que fiz</button>
+  <button class="btn-secondary arrival-extra" id="btn-arrival-ok" style="display:none">💬 Cheguei bem</button>
   <div class="arrival-btns"><button class="btn-secondary" id="btn-arrival-map">🗺 Ver o percurso</button><button class="btn-primary" id="btn-arrival-close">Fechar</button></div>
 </div>
 
@@ -271,6 +275,7 @@
   <div class="sheet-handle"></div>
   <h3>Voltas gravadas</h3>
   <div id="trips-list" class="trips-list"></div>
+  <div id="segs-box"></div>
 </div>
 
 <!-- Viagens (navegações com destino, de pelo menos 1 km) -->
@@ -288,7 +293,7 @@
   <h3 id="tripd-title">Volta</h3>
   <div class="arrival-grid" id="tripd-body"></div>
   <div class="tripd-chart" id="tripd-chart"></div>
-  <div class="arrival-btns tripd-again"><button class="btn-secondary" id="btn-tripd-again">🔁 Repetir</button><button class="btn-secondary" id="btn-tripd-rev">↩️ Ao contrário</button></div>
+  <div class="arrival-btns tripd-again"><button class="btn-secondary" id="btn-tripd-again">🔁 Repetir</button><button class="btn-secondary" id="btn-tripd-rev">↩️ Ao contrário</button><button class="btn-secondary" id="btn-tripd-seg">⭐ Troço</button></div>
   <div class="arrival-btns"><button class="btn-secondary" id="btn-tripd-map">🗺 Ver no mapa</button><button class="btn-secondary" id="btn-tripd-gpx">⤓ GPX</button><button class="btn-secondary" id="btn-tripd-del" aria-label="Apagar">🗑</button><button class="btn-primary" id="btn-tripd-close">Fechar</button></div>
 </div>
 
@@ -502,6 +507,8 @@
 <script src="js/curvymap.js"></script>
 <script src="js/layers.js"></script>
 <script src="js/stats.js"></script>
+<script src="js/myroutes.js"></script>
+<script src="js/segments.js"></script>
 <script src="js/manut.js"></script>
 <script src="js/photos.js"></script>
 <script src="js/group.js"></script>

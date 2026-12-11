@@ -5,12 +5,14 @@
    🌧 chuva no caminho à hora a que lá passas, e 🕓 a que horas sair para a evitar
    💧 lama provável nos troços de terra (chuva dos últimos 3 dias, a mais recente pesa mais)
    📍 locais bonitos por onde a rota passa (castelos, miradouros, cascatas…)
+   🌫️ nevoeiro (visibilidade < 1 km ou código de nevoeiro) e 🧊 gelo/geada (≤ 3 °C) à hora em que passas; na
+      navegação a voz avisa ~1,5 km antes ("Zona de nevoeiro à frente")
    💨 rajadas de vento DE LADO (previsão do Open-Meteo para o sítio e a hora: rajada × seno do ângulo entre o
       vento e a estrada), na rota (≥ 45 km/h) e nas pontes (≥ 30 km/h: lá em cima sopra mais e não há abrigo)
    Na navegação: avisa por voz a ~2 km da bomba escolhida (onPosition) e a voz da terra junta "pode ter lama". */
 "use strict";
 (function (RC) {
-  var seq = 0, stop = null, stopWarned = false, bridges = [];
+  var seq = 0, stop = null, stopWarned = false, bridges = [], hazards = [];
   // tipo → [emoji, interesse, nome quando não tem nome]
   var SIGHT = {
     "historic=castle": ["🏰", 5, "Castelo"], "natural=waterfall": ["💦", 5, "Cascata"], "tourism=viewpoint": ["🔭", 4, "Miradouro"],
@@ -156,7 +158,7 @@
     if (!reqs.length || reqs.length > 90 || !navigator.onLine) return;
     var url = "https://api.open-meteo.com/v1/forecast?latitude=" + reqs.map(function (p) { return p[0].toFixed(3); }).join(",") +
       "&longitude=" + reqs.map(function (p) { return p[1].toFixed(3); }).join(",") +
-      "&hourly=precipitation,precipitation_probability,weather_code,wind_gusts_10m,wind_direction_10m&past_days=3&forecast_days=3&timeformat=unixtime&timezone=GMT";
+      "&hourly=precipitation,precipitation_probability,weather_code,wind_gusts_10m,wind_direction_10m,visibility,temperature_2m&past_days=3&forecast_days=3&timeformat=unixtime&timezone=GMT";
     RC.fetchJson(url, null, 12000).then(function (d) {
       if (my !== seq) return;
       var res = Array.isArray(d) ? d : [d];
@@ -171,6 +173,24 @@
             if (w2 && w2.prob <= 25) { paint(idx, "🕓 Se saíres às " + hhmm(now + off * 1000) + ", quase sem chuva (" + w2.prob + "%)"); break; }
           }
         }
+        // 🌫️ nevoeiro e 🧊 gelo à hora de passagem (zonas guardadas para a voz na navegação)
+        var fog = null, ice = null;
+        o.c.hazards = [];
+        o.rain.forEach(function (s) {
+          var h = res[s.k] && res[s.k].hourly;
+          if (!h) return;
+          var t = now / 1000 + dur * (s.along / Math.max(1, o.total)), i = nearestHour(h, t), vis = h.visibility ? h.visibility[i] : null, code = h.weather_code[i], tc = h.temperature_2m ? h.temperature_2m[i] : null;
+          if ((vis != null && vis < 1000) || code === 45 || code === 48) {
+            o.c.hazards.push({ lat: s.p[0], lon: s.p[1], kind: "fog" });
+            if (!fog) fog = { along: s.along, t: h.time[i] * 1000 };
+          }
+          if (tc != null && tc <= 3) {
+            o.c.hazards.push({ lat: s.p[0], lon: s.p[1], kind: "ice", temp: Math.round(tc) });
+            if (!ice || tc < ice.temp) ice = { along: s.along, t: h.time[i] * 1000, temp: Math.round(tc) };
+          }
+        });
+        if (fog) paint(idx, "🌫️ Nevoeiro" + (fog.along < 1000 ? " à saída" : " ao km " + km(fog.along)) + " (" + hhmm(fog.t) + ")");
+        if (ice) paint(idx, "🧊 Risco de gelo: " + ice.temp + " °C" + (ice.along < 1000 ? " à saída" : " ao km " + km(ice.along)) + " (" + hhmm(ice.t) + ")");
         // 💨 vento de lado
         var side = null;
         o.rain.forEach(function (s) {
@@ -225,9 +245,15 @@
   }
 
   /* Na navegação: aviso da bomba escolhida a ~2 km (uma vez) */
-  function begin(c) { stop = c.fuelStop || null; stopWarned = false; bridges = (c.windBridges || []).slice(); }
+  function begin(c) { stop = c.fuelStop || null; stopWarned = false; bridges = (c.windBridges || []).slice(); hazards = (c.hazards || []).slice(); }
   function onPosition(latlng) {
     if (!RC.nav.active()) return;
+    var z = hazards.filter(function (h) { return RC.fastDist(latlng, [h.lat, h.lon]) < 1500; })[0];
+    if (z) {
+      RC.speak(z.kind === "fog" ? "Zona de nevoeiro à frente." : "Atenção, risco de gelo na estrada à frente, " + z.temp + " graus.", { urgent: true });
+      // tira esta e as do mesmo tipo a menos de 5 km (não repete o aviso a cada amostra)
+      hazards = hazards.filter(function (o) { return o.kind !== z.kind || RC.fastDist(latlng, [o.lat, o.lon]) > 5000; });
+    }
     bridges = bridges.filter(function (b) {
       if (RC.fastDist(latlng, [b.lat, b.lon]) > 1500) return true;
       RC.speak("Atenção, na " + b.name + " há rajadas de vento de lado até " + b.gust + " à hora. Segura bem o guiador.");

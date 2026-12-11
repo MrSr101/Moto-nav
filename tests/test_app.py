@@ -171,7 +171,8 @@ def weather_body(url):
         hours = [now + h * 3600 for h in range(72)]
         out.append({"hourly": {"time": hours, "temperature_2m": [12 + i for _ in hours], "precipitation_probability": [80 if last else 10 for _ in hours],
                                "precipitation": [1.2 if last else 0 for _ in hours], "weather_code": [61 if last else 0 for _ in hours],
-                               "wind_speed_10m": [15 for _ in hours], "wind_gusts_10m": [30 for _ in hours], "is_day": [0 for _ in hours]},
+                               "wind_speed_10m": [15 for _ in hours], "wind_gusts_10m": [30 for _ in hours], "is_day": [0 for _ in hours],
+                               "visibility": [400 if last else 20000 for _ in hours]},
                     "daily": {"time": [now // 86400 * 86400 + d * 86400 for d in range(3)], "weather_code": [61, 3, 0], "temperature_2m_max": [17, 16, 18],
                               "temperature_2m_min": [9, 8, 10], "precipitation_probability_max": [80, 20, 0], "wind_gusts_10m_max": [45, 30, 20]}})
     return out if len(out) > 1 else out[0]
@@ -1617,6 +1618,57 @@ with sync_playwright() as pw:
     page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent.includes('Bomba')).click()"); page.wait_for_timeout(300)
     r = page.evaluate("([la, lo]) => RC.poi.rowsNear([la, lo], 0).then(rs => rs.filter(x => x.type === 'amenity=fuel' && x.name === 'Intermarché').length)", p)
     check("toque longo no mapa → ⛽ Bomba: fica nas bombas da app (autonomia e pesquisas)", r == 1, r)
+
+    # ---------- nevoeiro e gelo ----------
+    page.evaluate("RC.ui.closeAll(); RC.nav.stop && RC.nav.active() && RC.nav.stop(true)"); page.wait_for_timeout(200)
+    page.evaluate("RC.state.lastLatLng = %s; RC.requestRoute(%s, %s, 'Nevoeiro', 'fast')" % (json.dumps(ll(0, 0)), json.dumps(ll(0, 0)), json.dumps(ll(3000, 3000))))
+    page.wait_for_timeout(3500)
+    txt = page.evaluate("document.body.innerText")
+    check("opções de rota: 🌫️ nevoeiro no caminho (visibilidade < 1 km à hora em que passas)", "🌫️ Nevoeiro" in txt, txt[-600:])
+    page.evaluate("RC.ui.closeAll()")
+    n0 = len(page.evaluate("window.__spoken"))
+    page.evaluate("""([a, b]) => { const act = RC.nav.active; RC.nav.active = () => true;
+      RC.plancheck.begin({ hazards: [{ lat: a[0], lon: a[1], kind: 'fog' }, { lat: b[0], lon: b[1], kind: 'fog' }] });
+      RC.plancheck.onPosition([a[0] - 0.01, a[1]]); RC.plancheck.onPosition([a[0] - 0.01, a[1]]); RC.nav.active = act; }""", [ll(0, 9000), ll(0, 9500)])
+    sp = page.evaluate("window.__spoken")[n0:]
+    check("voz: 'Zona de nevoeiro à frente' uma só vez (zonas seguidas não repetem)", sp.count("Zona de nevoeiro à frente.") == 1, sp)
+
+    # ---------- ⭐ troços ----------
+    track = [ll(20000, y) for y in range(0, 2001, 20)]
+    page.evaluate("(pts) => RC.segments.pick(pts)", track); page.wait_for_timeout(500)
+    page.once("dialog", lambda d: d.accept("Serra"))
+    for y in (200, 1500):
+        page.evaluate("([la, lo]) => RC.map.fire('click', { latlng: L.latLng(la, lo) })", ll(20005, y)); page.wait_for_timeout(200)
+    segs = page.evaluate("RC.segments.list()")
+    check("⭐ marcar troço: toca no início e no fim da volta no mapa", len(segs) == 1 and segs[0]["name"] == "Serra" and 1200 < segs[0]["len"] < 1400, segs and [segs[0]["name"], segs[0]["len"]])
+    n0 = len(page.evaluate("window.__spoken"))
+    page.evaluate("(pts) => pts.forEach(p => RC.segments.onPosition(p, 50, 0))", [ll(20000, y) for y in range(150, 1601, 15)])
+    sp = page.evaluate("window.__spoken")[n0:]
+    s1 = page.evaluate("RC.segments.list()[0]")
+    check("⭐ troço cronometrado ao passar e dito por voz", s1["n"] == 1 and s1["best"] is not None and any(t.startswith("Troço Serra") for t in sp), [s1["n"], sp])
+    page.evaluate("(pts) => pts.forEach(p => RC.segments.onPosition(p, 50, 180))", [ll(20000, y) for y in range(1600, 149, -15)])
+    check("⭐ troço no sentido contrário não conta", page.evaluate("RC.segments.list()[0].n") == 1)
+    page.evaluate("RC.trips.renderList()"); page.wait_for_timeout(300)
+    check("⭐ lista de troços em Voltas gravadas", "Serra" in page.evaluate("document.querySelector('#trips-sheet #segs-box').textContent"))
+
+    # ---------- ⭐ o teu caminho ----------
+    mine = [ll(0, 0)] + [ll(x, 1500) for x in range(0, 3001, 100)] + [ll(3000, 3000)]
+    page.evaluate("(pts) => RC.myRoutes.save('Nevoeiro', pts[pts.length - 1], pts)", mine)
+    check("⭐ o teu caminho: guardado para o mesmo destino e partida", page.evaluate("(a) => !!RC.myRoutes.match(a[0], a[1])", [ll(200, 0), ll(3100, 3000)]) and
+          not page.evaluate("(a) => !!RC.myRoutes.match(a[0], a[1])", [ll(5000, 0), ll(3000, 3000)]))
+    page.evaluate("RC.requestRoute(%s, %s, 'Nevoeiro', 'fast')" % (json.dumps(ll(0, 0)), json.dumps(ll(3000, 3000)))); page.wait_for_timeout(3500)
+    titles = page.evaluate("(RC.lastChoices || []).map(c => c.title)")
+    check("⭐ o teu caminho aparece como opção extra para esse destino", "⭐ O teu caminho" in titles, titles)
+    page.evaluate("RC.ui.closeAll()")
+
+    # ---------- 🏍️ onde está a mota / 🏠 casa ----------
+    page.evaluate("RC.myRoutes.park(%s); RC.state.lastLatLng = %s; RC.myRoutes.showBike()" % (json.dumps(ll(50, 50)), json.dumps(ll(0, 0)))); page.wait_for_timeout(300)
+    ab = page.inner_text("#ask-bar")
+    check("🏍️ onde está a mota: mostra a distância e 'Ir a pé'", "A mota está a" in ab and "Ir a pé" in ab, ab)
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'OK').click()")
+    page.evaluate("document.getElementById('btn-home').click()"); page.wait_for_timeout(3000)
+    check("🏠 Casa (menu): rota para o favorito 🏠 arranca sozinha", page.evaluate("RC.nav.active()"), page.evaluate("document.getElementById('search-label').textContent"))
+    page.evaluate("RC.nav.stop(true)"); page.wait_for_timeout(300)
 
     # (contexto à parte)
     ctx2 = browser.new_context(viewport={"width": 412, "height": 860}, service_workers="block")

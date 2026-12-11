@@ -117,7 +117,7 @@
     // guarda o mapa ao longo da rota, para a navegação continuar se a rede falhar (Definições → Guardar a rota)
     // (só ao começar: num recálculo a rota nova é quase toda a mesma, e voltar a pedir milhares de quadrados gasta bateria)
     if (!silent) { clearTimeout(R0.autoSave); R0.autoSave = setTimeout(function () { if (R && RC.offline) RC.offline.auto(); }, 6000); }
-    if (silent) { if (silent !== "quiet") RC.speak("Pronto, rota recalculada."); return; }
+    if (silent) { if (ride && silent !== "quiet") ride.reroutes = (ride.reroutes || 0) + 1; if (silent !== "quiet") RC.speak("Pronto, rota recalculada."); return; }
     ride = { t0: Date.now(), km: 0, vmax: 0, leanL: 0, leanR: 0, last: null, pts: [], plan: c.duration, planKm: c.distance / 1000, label: target.label, loop: target.mode === "loop" };
     var msg = (intro ? intro + " " : "") + (target.mode === "loop" ? "Percurso circular de " : "Vamos lá. São ") +
       RC.sayDist(c.distance) + ", mais ou menos " + RC.sayDur(c.duration) + ".";
@@ -442,7 +442,22 @@
     if (partial) cells.push(["Faltavam", RC.fmtDist(left), "wide"]);
     else cells.push(["Previsto: " + RC.fmtDur(ride.plan), vs, "wide " + (diff <= 1 ? "good" : "late")]);
     RC.$("arrival-body").innerHTML = cells.map(function (c) { return '<div class="' + (c[2] || "") + '"><span>' + c[0] + "</span><b>" + c[1] + "</b></div>"; }).join("");
-    var pts = ride.pts.slice(), title = RC.$("arrival-title").textContent;
+    var pts = ride.pts.slice(), title = RC.$("arrival-title").textContent, label = ride.label, dest = R.target.dest;
+    if (RC.myRoutes) RC.myRoutes.park(RC.state.lastLatLng);
+    // 💬 Cheguei bem (só se quiseres: prepara a mensagem, tu escolhes a quem)
+    var ok = RC.$("btn-arrival-ok");
+    ok.style.display = partial || ride.loop ? "none" : "";
+    ok.onclick = function () {
+      var text = "Cheguei bem a " + label + " 🏍️ (" + RC.sun.hhmm(Date.now()) + ")";
+      if (navigator.share) navigator.share({ text: text }).catch(function () {});
+      else if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { RC.toast("Mensagem copiada.", 2500); }, function () { RC.toast(text, 6000); });
+    };
+    // ⭐ chegaste por outro caminho (recalculou): guardar como opção para a próxima vez
+    var sv = RC.$("btn-arrival-save");
+    sv.style.display = !partial && !ride.loop && dest && ride.reroutes && RC.myRoutes ? "" : "none";
+    sv.onclick = function () {
+      if (RC.myRoutes.save(label, dest, pts)) { RC.toast("⭐ Guardado: da próxima vez para " + label + " aparece como opção.", 4000); sv.style.display = "none"; }
+    };
     RC.$("btn-arrival-map").onclick = function () { if (pts.length > 1) RC.trips.showLine(pts, title, "arrival-sheet"); };
     RC.$("btn-arrival-close").onclick = function () { RC.ui.close("arrival-sheet"); };
     RC.ui.open("arrival-sheet");

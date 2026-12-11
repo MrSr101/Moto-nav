@@ -93,6 +93,7 @@
       if (now - stoppedSince > 60000) movingSince = 0;
       if (ride && now - stoppedSince > 120000) {
         ride = false;
+        if (RC.myRoutes) RC.myRoutes.park(latlng);
         if (S.sights !== false) RC.ask("☕ Pausa? Há sítios bons aqui perto", [["Ver", function () { openNearby(latlng); }], ["✕"]], 30000);
       }
     }

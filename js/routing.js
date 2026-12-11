@@ -768,20 +768,27 @@
   }
 
   /* ---------- Pedir rota (chamado pela interface) ---------- */
-  RC.requestRoute = function (origin, dest, label_, mode) {
+  RC.requestRoute = function (origin, dest, label_, mode, opts) {
+    opts = opts || {};
     RC.$("search-label").textContent = "A calcular rota…";
     var MSG = { curvy_tight: "A procurar caminhos com mais curvas, sem desvios…", curvy: "A explorar caminhos com curvas…",
       offroad: "À procura de estradas de terra até ao destino…", shortest: "A calcular o caminho com menos quilómetros…" };
     if (MSG[mode]) RC.toast(MSG[mode], 6000);
     var p = mode === "shortest" ? planShortest(origin, dest) : mode === "offroad" ? planOffroad(origin, dest)
       : mode === "fast" ? planFast(origin, dest) : planCurvy(origin, dest, mode === "curvy_tight");
-    p.then(function (list) {
+    // ⭐ o teu caminho para este destino (guardado no fim de uma viagem), como opção extra
+    var mine = RC.myRoutes ? RC.myRoutes.option(origin, dest) : Promise.resolve(null);
+    Promise.all([p, mine]).then(function (r) {
+      var list = r[0], my = r[1];
+      // o teu caminho também cumpre as regras: "Sem portagens" é sempre sem portagens, "Só alcatrão" sempre sem terra
+      if (my && !(S.tollPref === "without" && !isFree(my)) && !(RC.surface.avoid() && mode !== "offroad" && (my.unpavedM || 0) >= 50)) list = list.concat([my]);
       if (!list.length) return failed();
       var target = { dest: dest, label: label_, mode: mode, dirtWanted: mode === "offroad" };
       var intro = (mode === "curvy" || mode === "curvy_tight") && list.length === 1 ? "Não encontrei alternativas com mais curvas aqui, vou pelo caminho mais direto."
         : mode === "offroad" && !(list[0].unpavedM >= 50) ? "Não encontrei estradas de terra por aqui, vou pelo caminho normal." : "";
-      // uma só opção vai logo, a não ser que tenha um aviso (paga portagem com "Sem", ou tem terra com "Só alcatrão")
-      if (list.length === 1 && !list[0].noFree && !list[0].noPaved) RC.nav.start(list[0], target, intro);
+      // uma só opção vai logo, a não ser que tenha um aviso (paga portagem com "Sem", ou tem terra com "Só alcatrão");
+      // 🏠 Casa (opts.auto) vai logo pela primeira, com a mesma regra dos avisos
+      if ((list.length === 1 || opts.auto) && !list[0].noFree && !list[0].noPaved) RC.nav.start(list[0], target, intro);
       else showChoices(list, target);
     }).catch(function () { failed("Erro ao calcular a rota. Verifica a ligação à internet."); });
   };
