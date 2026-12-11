@@ -51,6 +51,7 @@ jobs:
           V=$(jq -r .name android/versao.json)
           NOTES="App Android da Rota Curva $V (assinatura $SIGN). Instalar: abrir RotaCurva.apk no telemóvel e permitir instalar desta origem. O mapa e as funções atualizam-se sozinhos; este ficheiro só muda quando a parte Android muda."
           gh release view app >/dev/null 2>&1 || gh release create app --title "App Android" --notes "$NOTES" --latest
-          gh release edit app --notes "$NOTES" || echo "::warning::não deu para mudar o texto da release (erro do GitHub)"
+          RID=$(gh api repos/$GITHUB_REPOSITORY/releases/tags/app -q .id)
+          gh api -X PATCH repos/$GITHUB_REPOSITORY/releases/$RID -f body="$NOTES" >/dev/null || echo "::warning::não deu para mudar o texto da release"
           gh release upload app RotaCurva.apk --clobber
           ls -la RotaCurva.apk
