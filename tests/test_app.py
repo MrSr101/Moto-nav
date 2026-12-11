@@ -1715,6 +1715,10 @@ with sync_playwright() as pw:
             feat(8, [ll(30000, y) for y in (2200, 2170, 2140)], "c"), feat(1, [ll(30003, 800)], "d")]
     r = page.evaluate("([c, l]) => RC.incidents.onRoute(c, l).map(x => x.id)", [route, incs])
     check("incidentes: só os que estão em cima da rota e no teu sentido (rua que cruza ou sentido contrário não contam)", r == ["d", "a"], r)
+    incs[0]["properties"]["events"] = [{"description": "Estrada fechada devido a acidente"}]
+    nm = page.evaluate("([c, l]) => RC.incidents.onRoute(c, l).find(x => x.id === 'a').name", [route, incs])
+    check("estrada cortada por causa de um acidente: a app diz porquê", nm == "Estrada cortada por acidente", nm)
+    del incs[0]["properties"]["events"]
     state["tt_inc"] = incs
     t = page.evaluate("(c) => RC.incidents.line({coords: c})", route)
     check("opções de rota: ⛔ estrada cortada e 💥 acidente no caminho", t and "⛔" in t and "Serra" in t and "💥" in t, t)

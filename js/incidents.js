@@ -32,6 +32,18 @@
       .then(function (d) { return (d && d.incidents) || []; });
   }
 
+  /* A TomTom classifica pelo efeito (estrada cortada, faixa cortada…); o porquê, quando o sabe, vem no texto
+     do acontecimento ("Estrada fechada devido a acidente"). Junta-o ao nome: "Estrada cortada por acidente". */
+  var CAUSES = [[/acident|colis|despiste/i, " por acidente"], [/obra|trabalhos|manuten/i, " por obras"],
+    [/evento|manifesta|corrida|prova|desfile|festa|feira/i, " por um evento"], [/inunda|cheia|água/i, " por inundação"],
+    [/incêndio|incendio|fogo/i, " por incêndio"], [/queda de|derrocada|árvore|arvore|deslizamento/i, " por obstáculo na estrada"]];
+  function causeOf(pr) {
+    if (pr.iconCategory === 1 || pr.iconCategory === 9) return ""; // já é "Acidente" / "Obras"
+    var txt = (pr.events || []).map(function (e) { return e.description || ""; }).join(" ");
+    for (var i = 0; i < CAUSES.length; i++) if (CAUSES[i][0].test(txt)) return CAUSES[i][1];
+    return "";
+  }
+
   // incidentes em cima da rota → [{ along, cat, icon, name, road, id, p, box }] por ordem
   function onRoute(coords, incs) {
     var step = 20, res = RC.resample(coords, step), grid = RC.SpatialGrid(res, 40), out = [], seen = {};
@@ -45,7 +57,7 @@
       seen[pr.id] = 1;
       var lats = pts.map(function (c) { return c[1]; }), lons = pts.map(function (c) { return c[0]; });
       out.push({
-        id: pr.id, cat: pr.iconCategory, icon: k[0], name: k[1], along: hits[0].i * step, p: res[hits[0].i],
+        id: pr.id, cat: pr.iconCategory, icon: k[0], name: k[1] + causeOf(pr), along: hits[0].i * step, p: res[hits[0].i],
         road: (pr.roadNumbers && pr.roadNumbers[0]) || pr.from || "",
         box: { s: Math.min.apply(null, lats), n: Math.max.apply(null, lats), w: Math.min.apply(null, lons), e: Math.max.apply(null, lons) }
       });
