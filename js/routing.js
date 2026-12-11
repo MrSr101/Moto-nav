@@ -80,7 +80,8 @@
       .catch(function (e) {
         var code = +((/HTTP (\d+)/.exec(String(e && e.message)) || [])[1] || 0);
         if (code === 400) throw e; // pedido sem caminho possível: o outro servidor diria o mesmo
-        stadiaOff = Date.now() + (code === 401 || code === 403 ? 3600e3 : 300e3);
+        // sem autorização: 1 h; muitos pedidos seguidos (429): só 30 s; outro erro: 5 min
+        stadiaOff = Date.now() + (code === 401 || code === 403 ? 3600e3 : code === 429 ? 30e3 : 300e3);
         return fossgis(path, body);
       });
   }
