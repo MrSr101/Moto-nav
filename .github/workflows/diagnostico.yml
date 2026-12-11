@@ -24,6 +24,16 @@ jobs:
           curl -s "https://router.project-osrm.org/route/v1/driving/-9.14,38.72;-8.61,41.15?overview=false&steps=true" | jq -c '[.routes[0].legs[].steps[].intersections[]?.classes[]?] | unique'
           echo "== CORS OSRM"
           curl -s -D - -o /dev/null -H "Origin: https://mrsr101.github.io" "https://router.project-osrm.org/route/v1/driving/-9.14,38.72;-9.2,38.8?overview=false" | grep -i "access-control"
+      - name: TomTom (trânsito, chave só para mrsr101.github.io)
+        run: |
+          set +e
+          K=$(grep -o 'tomtom: "[^"]*"' js/keys.js | cut -d'"' -f2)
+          U="https://api.tomtom.com/routing/1/calculateRoute/38.7600,-9.2500:38.7300,-9.1400/json?key=$K&traffic=true&travelMode=motorcycle&sectionType=traffic&computeTravelTimeFor=all"
+          echo "== do site (Origin/Referer mrsr101.github.io)"
+          curl -s -H "Origin: https://mrsr101.github.io" -H "Referer: https://mrsr101.github.io/Moto-nav/" "$U" | jq -c '{erro: .detailedError.message, km: (.routes[0].summary.lengthInMeters/1000), min: (.routes[0].summary.travelTimeInSeconds/60|floor), atraso_s: .routes[0].summary.trafficDelayInSeconds, filas: ([.routes[0].sections[]? | select(.sectionType=="TRAFFIC")] | length)}'
+          curl -s -D - -o /dev/null -H "Origin: https://mrsr101.github.io" "$U" | grep -i "access-control-allow-origin"
+          echo "== de outro sítio (deve ser recusado)"
+          curl -s -o /dev/null -w "%{http_code}\n" -H "Origin: https://exemplo.com" -H "Referer: https://exemplo.com/" "$U"
       - name: Open-Meteo (chuva e lama nas opções de rota)
         run: |
           set +e
