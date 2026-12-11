@@ -27,7 +27,7 @@ jobs:
           wc -c pts.txt
           SF=$(python3 -c "import urllib.parse;print(urllib.parse.quote('{route{type,geometry{type,coordinates},properties{id,speedLimits{value,unit,type}}}}'))")
           curl -s -H "$O" -H "$R" "https://api.tomtom.com/snapToRoads/1?key=$K&points=$(cat pts.txt)&fields=$SF&vehicleType=PassengerCar&measurementSystem=metric" > snap.json
-          jq -c '{erro: (.detailedError.message // .error // .message), troços: (.route|length), com_limite: ([.route[]? | select(.properties.speedLimits.value != null)] | length), limites: ([.route[]?.properties.speedLimits.value] | unique), ex: .route[0].properties}' snap.json
+          jq -c '{erro: (.detailedError.message // .error // .message), n: (.route|length), com_limite: ([.route[]? | select(.properties.speedLimits.value != null)] | length), limites: ([.route[]?.properties.speedLimits.value] | unique), ex: [.route[0:6][]?.properties]}' snap.json
           head -c 300 snap.json; echo
           echo "== Stadia altitude"
           curl -s -H "$O" -H "Content-Type: application/json" -X POST "https://api.stadiamaps.com/elevation/v1" \
