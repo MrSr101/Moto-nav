@@ -16,8 +16,8 @@
   // tipo → [emoji, interesse, nome quando não tem nome]
   var SIGHT = {
     "historic=castle": ["🏰", 5, "Castelo"], "natural=waterfall": ["💦", 5, "Cascata"], "tourism=viewpoint": ["🔭", 4, "Miradouro"],
-    "historic=fort": ["🏰", 4, "Forte"], "historic=aqueduct": ["🏛️", 3, "Aqueduto"], "tourism=attraction": ["⭐", 3, "Atração"],
-    "historic=ruins": ["🏚️", 2, "Ruínas"], "historic=monument": ["🗿", 2, "Monumento"], "historic=city_gate": ["🏛️", 2, "Porta antiga"],
+    "historic=fort": ["🏰", 4, "Forte"], "historic=aqueduct": ["🏛️", 3, "Aqueduto"], "tourism=attraction": ["📍", 3, "Atração"],
+    "historic=ruins": ["🏛️", 2, "Ruínas"], "historic=monument": ["🗿", 2, "Monumento"], "historic=city_gate": ["🏛️", 2, "Porta antiga"],
     "historic=citywalls": ["🧱", 2, "Muralhas"], "historic=tower": ["🗼", 2, "Torre"], "historic=bridge": ["🌉", 2, "Ponte antiga"],
     "natural=peak": ["⛰️", 1, "Pico"]
   };
@@ -71,7 +71,8 @@
       if (!s) return;
       var h = g3.near([s.lat, s.lon], s.score >= 4 && s.named ? 3000 : s.score >= 3 ? 800 : 250);
       if (!h) return;
-      s.along = h.i * 50; s.off = h.d; s.anchor = res[h.i]; s.detour = h.d > 80 ? Math.round(2 * h.d * 1.3 / 100) * 100 : 0;
+      // "passa mesmo por" só a ≤ 40 m da rota (a 80 m o marcador via-se ao lado da estrada)
+      s.along = h.i * 50; s.off = h.d; s.anchor = res[h.i]; s.detour = h.d > 40 ? Math.max(100, Math.round(2 * h.d * 1.3 / 100) * 100) : 0;
       list.push(s);
     });
     list.sort(function (a, b) { return a.along - b.along; });

@@ -169,8 +169,9 @@
     programmatic(function () { map.setBearing((360 - headingDeg) % 360); });
   };
   // centro um pouco à frente da mota, para ela ficar no terço de baixo e veres mais estrada
+  // (na horizontal o ecrã é baixo: a mota fica mais em baixo, a 3/4, para veres o mais possível à frente)
   RC.lookAheadCenter = function (latlng, headingDeg, zoom) {
-    var h = map.getSize().y;
+    var sz = map.getSize(), h = sz.y * (sz.x > sz.y ? 1.15 : 1);
     var metersPerPx = 156543.03392 * Math.cos(RC.toRad(latlng[0])) / Math.pow(2, zoom);
     return RC.destPoint(latlng, h * 0.22 * metersPerPx / 1000, headingDeg);
   };

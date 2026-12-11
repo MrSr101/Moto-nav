@@ -111,7 +111,10 @@
     var p = RC.nav.progress(), here = RC.state.lastLatLng;
     if (!p || !here) return;
     var mine = p.coords, t = p.target;
-    var qo = { free: RC.isFreeRoute(p.c), paved: RC.surface.avoid() && !t.dirtWanted && (p.c.unpavedM || 0) < 50, exclude: [x.box] };
+    // o Valhalla só aceita zonas pequenas (perímetro somado ≤ 10 km): se a estrada cortada for longa, fica o início
+    var b = x.box, big = RC.fastDist([b.s, b.w], [b.n, b.e]) > 2000, e = 0.0006;
+    var box = big ? { s: x.p[0] - e, n: x.p[0] + e, w: x.p[1] - e, e: x.p[1] + e } : b;
+    var qo = { free: RC.isFreeRoute(p.c), paved: RC.surface.avoid() && !t.dirtWanted && (p.c.unpavedM || 0) < 50, exclude: [box] };
     RC.toast("A procurar outro caminho…", 4000);
     RC.quickRoute([here, t.dest], qo).then(function (c) {
       var now = RC.nav.progress();

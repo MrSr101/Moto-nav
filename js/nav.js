@@ -3,6 +3,7 @@
 "use strict";
 (function (RC) {
   var R = null; // rota ativa: { c (candidato), target, coords, meta, announced, ... }
+  var terraAuto = false; // o mapa "Terra" foi posto pela viagem de terra (volta ao normal no fim)
   var R0 = { autoSave: null };
   // como está a correr a viagem (não se perde quando a rota é recalculada): para o resumo da chegada
   var ride = null;
@@ -77,8 +78,9 @@
     });
     // bomba onde abastecer (quando o depósito não chega ao fim)
     if (R.c.fuelStop) layers.push(L.marker([R.c.fuelStop.lat, R.c.fuelStop.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [26, 26], html: "⛽" }) }).addTo(RC.map));
-    // locais bonitos da rota (plancheck: castelos, miradouros, cascatas…): pequenos, para os veres a chegar
-    (R.c.sights || []).filter(function (s) { return s.named && s.score >= 2; }).slice(0, 25).forEach(function (s) {
+    // locais bonitos por onde a rota passa MESMO (≤ 40 m) e que valem a pena (castelos, miradouros, cascatas,
+    // atrações): pequenos, para os veres a chegar. Os que ficam fora da rota não aparecem (só se disseres "Sim")
+    (R.c.sights || []).filter(function (s) { return s.named && s.score >= 3 && !s.detour; }).slice(0, 12).forEach(function (s) {
       layers.push(L.marker([s.lat, s.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji sight-pin", iconSize: [22, 22], html: s.emoji }) }).addTo(RC.map));
     });
     passedLayer = line([], { color: "#6B7378", weight: 8, opacity: 0.85, lineCap: "round" });
@@ -114,6 +116,13 @@
     if (RC.diag) { if (!silent) RC.diag.begin(c, target); else RC.diag.ev(target.resume ? "desvio" : "recalculo", { label: target.label, km: Math.round(c.distance / 100) / 10 }); }
     if (RC.manut && !silent) RC.manut.begin(c, target);
     if (RC.sights && !silent) RC.sights.begin(c);
+    // viagem de terra (fora de estrada ou volta de terra): mapa "Terra" (Stadia Outdoors) sozinho, com os caminhos
+    // de terra e trilhos bem marcados; no fim volta ao teu mapa. Não mexe em Satélite nem no mapa sem rede.
+    if (!silent) {
+      var ms = RC.settings.mapStyle || "esri";
+      terraAuto = !!(target.dirtWanted && navigator.onLine && ms !== "sat" && ms !== "pt" && ms !== "outdoors");
+      if (terraAuto) RC.setMapStyle("outdoors");
+    }
     else if (RC.grade) setTimeout(function () { if (R && R.c === c) RC.grade.setRoute(c.coords); }, 3000);
     if (RC.state.lastLatLng) hud(project(RC.state.lastLatLng).along);
     // guarda o mapa ao longo da rota, para a navegação continuar se a rede falhar (Definições → Guardar a rota)
@@ -199,6 +208,8 @@
     RC.eta.end();
     if (RC.traffic) RC.traffic.end();
     if (RC.incidents) RC.incidents.end();
+    if (RC.sights && RC.sights.end) RC.sights.end();
+    if (terraAuto) { terraAuto = false; RC.setMapStyle(RC.settings.mapStyle || "esri"); }
     clearTimeout(R0.autoSave);
     if (!keepVoice) RC.stopSpeech(); // cancelaste: cala logo o que estava a dizer
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = []; passedLayer = null;
@@ -569,6 +580,9 @@
     });
     // indicações de direção: uma vez mais cedo ("daqui a 400 metros…") e outra mesmo antes
     var farDist = Math.max(350, (st.lastSpeedKmh || 0) / 3.6 * 20), nearDist = Math.max(70, (st.lastSpeedKmh || 0) / 3.6 * 5);
+    // saídas de autoestrada / bifurcações a andar depressa (≥ 70 km/h): mais um aviso, cedo, a ~2 km
+    var earlyDist = (st.lastSpeedKmh || 0) >= 70 ? 2000 : 0;
+    R.turnEarly = R.turnEarly || {};
     var next = null;
     for (var t = 0; t < R.turns.length; t++) {
       var tn = R.turns[t], ta = tn.along - along;
@@ -582,6 +596,9 @@
         RC.speak(txt + ".", { urgent: true });
         // as curvas no próprio cruzamento já não se anunciam
         R.meta.events.forEach(function (e, k2) { if (Math.abs(e.distAlong - tn.along) < 60) R.announced[k2] = true; });
+      } else if (tn.exit && earlyDist && !R.turnEarly[t] && !R.turnFar[t] && ta <= earlyDist + 150 && ta > farDist + 400) {
+        R.turnEarly[t] = true; spoken = true;
+        RC.speak("Daqui a " + RC.sayDist(Math.round(ta / 500) * 500) + ", " + tn.say.charAt(0).toLowerCase() + tn.say.slice(1) + ".");
       } else if (!R.turnFar[t] && ta <= farDist && ta > nearDist * 2) {
         R.turnFar[t] = true; spoken = true;
         RC.speak("Daqui a " + RC.sayDist(Math.round(ta / 50) * 50) + ", " + tn.say.charAt(0).toLowerCase() + tn.say.slice(1) + ".");

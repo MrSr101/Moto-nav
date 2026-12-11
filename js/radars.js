@@ -224,7 +224,7 @@
         if (nm === null) return;
         RC.poi.addMine("amenity=fuel", ll, nm.trim() || "Bomba");
         RC.toast("⛽ Bomba guardada: conta para a autonomia e as pesquisas.", 3500);
-      }], ["✕"]], 15000);
+      }], ["👮 Polícia", function () { if (RC.police) RC.police.report(ll, null); }], ["✕"]], 15000);
     });
   }
 

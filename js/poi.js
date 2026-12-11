@@ -212,19 +212,37 @@
         });
       }).catch(function () { return []; });
   }
+  // TomTom (moradas e lojas com dados comerciais: encontra o que o OpenStreetMap não tem). Dentro do orçamento
+  // diário (RC.tomtom.get); sem chave/pedidos fica só o resto.
+  function tomtom(q) {
+    if (!RC.tomtom || !RC.tomtom.on() || q.length < 3) return Promise.resolve([]);
+    var c = RC.refPoint();
+    return RC.tomtom.get("https://api.tomtom.com/search/2/search/" + encodeURIComponent(q.replace(/[\/?#]/g, " ")) + ".json?countrySet=PT&language=pt-PT&limit=10&typeahead=true&lat=" +
+      c[0].toFixed(4) + "&lon=" + c[1].toFixed(4), null, 8000).then(function (d) {
+      return ((d && d.results) || []).map(function (r) {
+        var a = r.address || {}, p = r.position || {}, poi = r.poi;
+        var street = a.streetName ? a.streetName + (a.streetNumber ? " " + a.streetNumber : "") : "";
+        var place = a.municipalitySubdivision || a.municipality || "";
+        var name = poi ? poi.name : street || a.freeformAddress || place;
+        var sub = poi ? [street, place].filter(Boolean).join(", ") : [place !== name ? place : "", a.countrySecondarySubdivision].filter(Boolean).join(", ");
+        return name && isFinite(p.lat) ? { lat: p.lat, lon: p.lon, name: name, sub: sub } : null;
+      }).filter(Boolean);
+    }).catch(function () { return []; });
+  }
   RC.geocodeOne = function (q) {
-    return Promise.all([photon(q), nominatim(q)]).then(function (r) {
-      var it = r[0][0] || r[1][0];
+    return Promise.all([tomtom(q), photon(q), nominatim(q)]).then(function (r) {
+      var it = r[0][0] || r[1][0] || r[2][0];
       return it ? { latlng: [it.lat, it.lon], label: it.name } : null;
     });
   };
   function remoteText(q) {
-    var ref = RC.refPoint(), jobs = [photon(q), nominatim(q)];
+    var ref = RC.refPoint(), jobs = [photon(q), nominatim(q), tomtom(q)];
     // morada copiada do Google ("R. Augusta 100, 1100-053 Lisboa"): procura também a versão por extenso e sem código postal
     var clean = RC.cleanAddress ? RC.cleanAddress(q).replace(/\b\d{4}-\d{3}\b/g, "").replace(/\s*,\s*,/g, ",").replace(/[\s,]+$/, "") : q;
     if (clean && clean !== q) jobs.push(photon(clean), nominatim(clean));
     if (RC.gmaps) jobs.push(RC.gmaps.special(q).then(function (it) { return it ? [it] : []; }).catch(function () { return []; }));
     return Promise.all(jobs).then(function (r) {
+      // TomTom e pesquisas especiais primeiro (mais certas), depois Photon e Nominatim
       return [].concat.apply([], r.slice(2).concat([r[0], r[1]])).filter(function (it) { return isFinite(it.lat) && isFinite(it.lon); })
         .map(function (it) { it.d = RC.fastDist(ref, [it.lat, it.lon]); return it; });
     });

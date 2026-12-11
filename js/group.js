@@ -3,7 +3,8 @@
    (#grupo=<canal>) entra. Cada um publica a posição de 20 em 20 s e vê os outros no mapa (🏍️ + nome).
    "Enviar a minha rota" manda a rota que estás a fazer (destino + 25 pontos), SEM parar a tua navegação.
    Quem a recebe vê "Seguir" — só muda de rota se tocar (passa pelos mesmos pontos: RC.routeThrough).
-   Mensagens: { k: "p", id, n, lat, lon, v, t } posição · { k: "r", id, n, label, w: [[lat, lon]…], loop } rota.
+   Mensagens: { k: "p", id, n, lat, lon, v, t } posição · { k: "r", id, n, label, w: [[lat, lon]…], loop } rota ·
+   { k: "a", w: "pol", lat, lon, hd, t } aviso de polícia (police.js).
    Fica ligado se a app recarregar (settings.groupTopic) até saíres do grupo. */
 "use strict";
 (function (RC) {
@@ -33,6 +34,8 @@
       m.n = d.n; m.lat = d.lat; m.lon = d.lon; m.v = d.v; m.t = d.t || Date.now() / 1000;
       pin(m);
       if (RC.$("group-sheet").classList.contains("open")) render();
+    } else if (d.k === "a" && d.w === "pol" && RC.police) {
+      RC.police.add({ id: d.id + d.t, lat: d.lat, lon: d.lon, hd: d.hd, t: (d.t || 0) * 1000, n: d.n }, true);
     } else if (d.k === "r" && d.w && d.w.length > 1) {
       var key = d.id + d.t;
       if (seenRoutes[key] || Date.now() / 1000 - (d.t || 0) > 1800) return;
@@ -131,6 +134,13 @@
 
   RC.group = {
     active: inGroup, _onMessage: onMessage, _members: function () { return members; },
+    // manda uma mensagem ao grupo (avisos); false se não estiveres num grupo
+    send: function (msg) {
+      if (!inGroup()) return false;
+      msg.id = me(); msg.n = name();
+      RC.ntfy(S.groupTopic, JSON.stringify(msg), { cache: "yes" }).catch(function () {});
+      return true;
+    },
     init: function () {
       RC.$("btn-group").addEventListener("click", function () { RC.ui.open("group-sheet"); render(); });
       function check() {

@@ -33,7 +33,11 @@
     }
     if ((type === "new name" || type === "continue" || type === "use lane") && /straight|slight/.test(mod)) return null;
     if (type === "fork") return { say: "No cruzamento em Y, mantém-te à " + (/left/.test(mod) ? "esquerda" : "direita") + (where ? ", " + where : ""), icon: /left/.test(mod) ? "↖" : "↗" };
-    if (type === "off ramp") return { say: "Apanha a saída à " + (/left/.test(mod) ? "esquerda" : "direita") + (where ? ", " + where : ""), icon: /left/.test(mod) ? "↖" : "↗" };
+    if (type === "off ramp") {
+      // número da saída (OSRM "exits": "7" ou "7;8"), como nas placas
+      var num = st.exits ? String(st.exits).split(";")[0].trim() : "";
+      return { say: "Apanha a saída " + (num ? num + " " : "") + "à " + (/left/.test(mod) ? "esquerda" : "direita") + (where ? ", " + where : ""), icon: /left/.test(mod) ? "↖" : "↗" };
+    }
     if (type === "on ramp" || type === "merge") return { say: "Entra na via" + (where ? " " + where.replace(/^para /, "").replace(/^(a|o) /, "") : ""), icon: "↑" };
     if (mod === "straight") return null;
     return { say: d[0].charAt(0).toUpperCase() + d[0].slice(1) + (where ? " " + where : ""), icon: d[1] };

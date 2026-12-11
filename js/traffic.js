@@ -2,7 +2,8 @@
    A chave fica em js/keys.js (RC.KEYS.tomtom) e na conta TomTom só aceita pedidos de mrsr101.github.io, por isso
    pode estar no código público. Sem chave, este módulo não faz nada.
    Orçamento (RC.tomtom.get): a chave é a mesma para ti e para o teu amigo, por isso cada telemóvel gasta no
-   máximo 1 000 pedidos por dia. Se a TomTom disser que chega (403/429), pára 2 h (429: 1 min). Quando não há
+   máximo 1 000 pedidos por dia. Se a TomTom disser que chega (403/429), pára esse serviço (rotas, trânsito,
+   pesquisa, limites) 2 h (429: 1 min) — os outros continuam (um serviço que a chave ainda não tem só falha esse). Quando não há
    pedidos, tudo o que é TomTom simplesmente não aparece: a navegação continua igual.
    Trânsito: manda à TomTom a NOSSA rota (até 150 pontos, "supportingPoints") e ela devolve o tempo com o
    trânsito de agora e os troços com filas (delayInSeconds). Não muda a rota: diz quanto atrasa e onde.
@@ -19,16 +20,17 @@
 
   function key() { return RC.KEYS && RC.KEYS.tomtom; }
   function today() { var d = new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
-  function budget() { var b = RC.load(BKEY, {}); if (b.day !== today()) b = { day: today(), n: 0, off: b.off || 0 }; return b; }
+  function budget() { var b = RC.load(BKEY, {}); if (b.day !== today()) b = { day: today(), n: 0, off: b.off }; if (!b.off || typeof b.off !== "object") b.off = {}; return b; }
+  function svcOf(url) { return (/api\.tomtom\.com\/([a-zA-Z]+)/.exec(url) || [])[1] || "?"; }
   // pedido à TomTom dentro do orçamento; null se não houver chave, rede, orçamento ou se falhar
   function get(url, opts, ms) {
     if (!key() || !navigator.onLine) return Promise.resolve(null);
-    var b = budget();
-    if (b.n >= DAY_CAP || Date.now() < (b.off || 0)) return Promise.resolve(null);
+    var b = budget(), svc = svcOf(url);
+    if (b.n >= DAY_CAP || Date.now() < (b.off[svc] || 0)) return Promise.resolve(null);
     b.n++; RC.save(BKEY, b);
     return RC.fetchJson(url + (url.indexOf("?") < 0 ? "?" : "&") + "key=" + encodeURIComponent(key()), opts, ms || 15000).catch(function (e) {
       var code = +((/HTTP (\d+)/.exec(String(e && e.message)) || [])[1] || 0);
-      if (code === 403 || code === 429) { var b2 = budget(); b2.off = Date.now() + (code === 429 ? 60e3 : 2 * 3600e3); RC.save(BKEY, b2); }
+      if (code === 403 || code === 429) { var b2 = budget(); b2.off[svc] = Date.now() + (code === 429 ? 60e3 : 2 * 3600e3); RC.save(BKEY, b2); }
       return null;
     });
   }

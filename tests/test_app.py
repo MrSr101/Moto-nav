@@ -6,7 +6,7 @@ Precisa de: pip install playwright pillow  e cópias locais do Leaflet 1.9.4 e l
 em $RC_LIBS (por omissão tests/libs/):  leaflet.js, leaflet.css, leaflet-rotate.js
 (ex.: npm pack leaflet@1.9.4 leaflet-rotate@0.6.2 e copiar os ficheiros de dist/).
 """
-import json, math, random, math, os, sys
+import json, urllib.parse, math, random, math, os, sys
 from urllib.parse import unquote_plus as unquote, parse_qs, urlparse
 from playwright.sync_api import sync_playwright
 
@@ -278,6 +278,10 @@ def handle(rt):
         state.setdefault("tt", []).append(url.split("?")[0].replace("https://api.tomtom.com/", ""))
         if state.get("tt_limit"): return rt.fulfill(status=403, content_type="application/json", body='{"detailedError":{"message":"Over the limit"}}')
         if "/incidentDetails" in url: return js({"incidents": state.get("tt_inc", [])})
+        if "/search/2/search/" in url:
+            if "Terrugem" not in urllib.parse.unquote(url): return js({"results": []})
+            return js({"results": [{"type": "POI", "poi": {"name": "Intermarché Terrugem"}, "position": {"lat": LAT0 + 0.02, "lon": LON0 + 0.01},
+                                    "address": {"streetName": "Rua da Bomba", "streetNumber": "1", "municipality": "Sintra"}}]})
         if "snapToRoads" in url:
             pts = [f["geometry"]["coordinates"] for f in json.loads(rt.request.post_data)["points"]]
             return js({"route": [{"type": "Feature", "geometry": {"type": "LineString", "coordinates": pts[i:i + 6]},
@@ -1781,6 +1785,38 @@ with sync_playwright() as pw:
     page.evaluate("(c) => RC.grade.setRoute(c)", route); page.wait_for_timeout(1500)
     check("relevo: se o Stadia falhar, vem do Open-Meteo", page.evaluate("RC.grade.profile() && RC.grade.profile().src") == "open-meteo")
     state["stadia_off"] = False
+
+    # ---------- pesquisa TomTom, polícia, saídas, mapa Terra, locais bonitos ----------
+    r = page.evaluate("RC.poi.searchText('Intermarché Terrugem').then(l => l.map(x => x.name))")
+    check("pesquisa: a TomTom encontra lojas que o OpenStreetMap não tem", r and r[0] == "Intermarché Terrugem", r)
+    page.evaluate("localStorage.setItem('motonav_tomtom_v1', JSON.stringify({day: 'x', n: 0, off: {search: Date.now() + 3600e3}}))")
+    nt = len(state.get("tt", []))
+    page.evaluate("RC.tomtom.get('https://api.tomtom.com/traffic/services/5/incidentDetails?bbox=0,0,1,1')")
+    check("TomTom: um serviço parado (pesquisa) não pára os outros (trânsito)", len(state.get("tt", [])) == nt + 1)
+    page.evaluate("localStorage.removeItem('motonav_tomtom_v1')")
+    # polícia
+    page.evaluate("RC.state.lastLatLng = %s; RC.state.lastSpeedKmh = 40; RC.state.lastGoodHeading = 0; document.getElementById('btn-police').click()" % json.dumps(ll(0, 0)))
+    check("👮 Polícia aqui (menu): marcada", len(page.evaluate("RC.police.list()")) == 1)
+    page.evaluate("RC.group._onMessage({k: 'a', w: 'pol', id: 'amigo', n: 'Rui', lat: %f, lon: %f, hd: 0, t: Math.round(Date.now() / 1000)})" % tuple(ll(0, 2000)))
+    check("👮 aviso do grupo aparece no mapa", len(page.evaluate("RC.police.list()")) == 2)
+    n0 = len(page.evaluate("window.__spoken"))
+    page.evaluate("RC.police.onPosition(%s, 50, 0)" % json.dumps(ll(0, 1300)))
+    sp = page.evaluate("window.__spoken")[n0:]
+    check("👮 voz 'Polícia reportada à frente' quando está à frente e no teu sentido", any("Polícia reportada à frente" in x for x in sp), sp)
+    page.evaluate("RC.police.onPosition(%s, 50, 180)" % json.dumps(ll(0, 2600)))
+    check("👮 não repete o mesmo aviso", sum("Polícia" in x for x in page.evaluate("window.__spoken")[n0:]) == 1)
+    page.evaluate("localStorage.removeItem('motonav_police_v1')")
+    # saída com número e destino (Valhalla e OSRM)
+    ph = page.evaluate("RC.turns.phrase({maneuver: {type: 'off ramp', modifier: 'slight right'}, exits: '7', destinations: 'Sintra'})")
+    check("saída: 'Apanha a saída 7 à direita, em direção a Sintra'", ph and ph["say"] == "Apanha a saída 7 à direita, em direção a Sintra", ph)
+    # viagem de terra: mapa Terra sozinho, e volta ao normal no fim
+    page.evaluate("RC.settings.mapStyle = 'esri'; RC.setMapStyle('esri')")
+    page.evaluate("(c) => RC.candidateFromCoords(RC.resample(c, 20)).then(cand => RC.nav.start(cand, { dest: c[1], label: 'Terra', mode: 'offroad', dirtWanted: true }))", [ll(0, 0), ll(0, 3000)])
+    page.wait_for_timeout(1500)
+    st1 = page.evaluate("document.querySelector('.leaflet-tile-pane img') ? [...document.querySelectorAll('.leaflet-tile-pane img')].some(i => i.src.includes('stadiamaps')) : null")
+    page.evaluate("RC.nav.stop(true)"); page.wait_for_timeout(800)
+    st2 = page.evaluate("[...document.querySelectorAll('.leaflet-tile-pane img')].some(i => i.src.includes('arcgis'))")
+    check("viagem de terra: mapa 'Terra' sozinho e volta ao teu mapa no fim", st1 and st2, [st1, st2])
 
     # (contexto à parte)
     ctx2 = browser.new_context(viewport={"width": 412, "height": 860}, service_workers="block")

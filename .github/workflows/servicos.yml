@@ -22,6 +22,11 @@ jobs:
           echo "== TomTom rota com trânsito, alternativas, sem portagens e sem terra"
           curl -s -H "$O" -H "$R" "https://api.tomtom.com/routing/1/calculateRoute/38.7600,-9.2500:38.7300,-9.1400/json?key=$K&traffic=true&travelMode=motorcycle&routeType=fastest&maxAlternatives=2&avoid=tollRoads&avoid=unpavedRoads&computeTravelTimeFor=all" \
             | jq -c '{erro: (.detailedError.message // .error), rotas: [.routes[]? | {km: (.summary.lengthInMeters/1000), min: (.summary.travelTimeInSeconds/60|floor), atraso: .summary.trafficDelayInSeconds, pts: ([.legs[].points[]]|length)}]}'
+          echo "== TomTom pesquisa (moradas e lojas)"
+          for q in "Intermarche Terrugem" "Rua Augusta 100 Lisboa" "Continente Sintra"; do
+            curl -s -H "$O" -H "$R" "https://api.tomtom.com/search/2/search/$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$q").json?key=$K&countrySet=PT&language=pt-PT&limit=3&typeahead=true&lat=38.80&lon=-9.30" \
+              | jq -c --arg q "$q" '{q: $q, erro: (.detailedError.message // .error), r: [.results[]? | {t: .type, n: (.poi.name // .address.freeformAddress), m: .address.municipality}]}'
+          done
           echo "== TomTom limites de velocidade (Snap to Roads)"
           curl -s "https://router.project-osrm.org/route/v1/driving/-9.25,38.76;-9.14,38.73?overview=full&geometries=geojson" | jq -r '[.routes[0].geometry.coordinates | to_entries[] | select(.key % 4 == 0) | .value | "\(.[0]),\(.[1])"] | join(";")' > pts.txt
           wc -c pts.txt

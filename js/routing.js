@@ -122,7 +122,10 @@
         if (!t || ((t[0] === "depart" || t[0] === "arrive") && li > 0 && li < trip.legs.length)) return;
         var names = m.street_names || [], loc = pts[Math.min(m.begin_shape_index || 0, pts.length - 1)];
         var ref = names.find(function (n) { return REF.test(n); }) || "", name = names.find(function (n) { return !REF.test(n); }) || "";
-        steps.push({ distance: (m.length || 0) * 1000, duration: m.time != null ? m.time : undefined, name: name, ref: ref, mode: m.type === 28 || m.travel_type === "ferry" ? "ferry" : "driving",
+        // placa da saída: número e "em direção a" (para a voz dizer "apanha a saída 7 …, em direção a Sintra")
+        var sg = m.sign || {}, txt = function (a) { return (a || []).map(function (e) { return e.text; }).filter(Boolean); };
+        var exits = txt(sg.exit_number_elements).join(";"), toward = txt(sg.exit_toward_elements).join(",");
+        steps.push({ exits: exits || undefined, destinations: toward || undefined, distance: (m.length || 0) * 1000, duration: m.time != null ? m.time : undefined, name: name, ref: ref, mode: m.type === 28 || m.travel_type === "ferry" ? "ferry" : "driving",
           maneuver: { type: t[0], modifier: t[1] || "straight", location: [loc[1], loc[0]], exit: m.roundabout_exit_count || undefined },
           intersections: [{ classes: m.toll ? ["toll"] : [] }] });
       });

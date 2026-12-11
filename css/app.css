@@ -241,7 +241,7 @@
 .num-input { width: 110px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); font-family: inherit; font-size: 15px; text-align: right; }
 /* indicadores pequenos por cima da velocidade (só aparecem quando ativos) */
 .speed-pod { position: relative; }
-.pod-flags { position: absolute; top: -18px; right: 0; display: flex; gap: 6px; font-size: 11px; font-weight: 700; }
+.pod-flags { position: absolute; bottom: calc(100% + 5px); right: 0; display: flex; gap: 6px; font-size: 11px; font-weight: 700; }
 .rec-dot, .live-dot { display: none; padding: 1px 6px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); }
 .rec-dot { color: #EF4444; }
 .rec-dot.show, .live-dot.show { display: inline-block; }
@@ -363,7 +363,14 @@ body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.8
   .plan-btn, body.routing .plan-btn { left: auto; right: max(13px, env(safe-area-inset-right)); bottom: 76px; width: 50px; height: 50px; }
   .compass { left: auto; right: max(15px, env(safe-area-inset-right)); bottom: 136px; width: 46px; height: 46px; }
   .compass svg { width: 24px; height: 24px; }
-  .ask-bar { bottom: 70px; left: 10px; right: 76px; }
+  /* perguntas em cima à direita (por baixo do tempo) e avisos curtos em baixo à esquerda, por cima dos números:
+     o caminho à frente, ao centro, e a velocidade ficam sempre à vista */
+  .ask-bar { top: calc(var(--top-h, 56px) + 44px); bottom: auto; left: auto; right: calc(max(10px, env(safe-area-inset-right)) + 66px); width: min(380px, calc(50vw - 104px)); font-size: 13px; }
+  .toast { left: max(10px, env(safe-area-inset-left)); transform: none; bottom: 74px; max-width: min(360px, 44vw); text-align: left; }
+  /* a velocidade (e o que está por cima dela) não fica tapada pelos botões da direita */
+  .hud-bottom { padding-right: 84px; }
+  .pod-flags { gap: 4px; }
+  .grade-badge { font-size: 15px; padding: 2px 7px; }
   /* painéis de baixo viram painel à esquerda: o mapa (e as linhas das rotas) continua à vista à direita */
   .sheet { right: auto; width: min(420px, 50vw); max-height: 100vh; border-radius: 0 22px 0 0; border-right: 1px solid var(--line);
     padding: 6px 16px max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }

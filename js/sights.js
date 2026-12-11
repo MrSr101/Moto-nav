@@ -15,9 +15,10 @@
        a app faz o desvio sozinha e depois volta à rota.
      - Não (ou sem resposta) → quando lá passares (~1 km antes do ponto da rota mais perto) pergunta outra vez,
        com "Ir". Os que a rota atravessa não precisam de desvio (são só mostrados no mapa). */
-  var routeSights = [];
+  var routeSights = [], pins = [];
+  function clearPins() { pins.forEach(function (m) { RC.map.removeLayer(m); }); pins = []; }
   function begin(c) {
-    planned = []; routeSights = [];
+    planned = []; routeSights = []; clearPins();
     if (S.sights === false) return;
     var off = (c.sights || []).filter(function (s) { return s.named && s.detour && (s.score >= 4 || s.detour <= 1000); });
     off.forEach(function (s) { seen[key(s)] = true; }); // estes são tratados pela rota (não pelo aviso "à frente")
@@ -31,6 +32,10 @@
         ["Sim", function () {
           planned = list.slice();
           routeSights = routeSights.filter(function (s) { return planned.indexOf(s) === -1; });
+          // só os que escolheste aparecem no mapa
+          planned.forEach(function (s) {
+            pins.push(L.marker([s.lat, s.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji sight-pin", iconSize: [22, 22], html: s.emoji }) }).addTo(RC.map));
+          });
           RC.toast("📍 Vamos passar lá. Depois a rota continua.", 3000);
         }],
         ["Não"]], 30000);
@@ -142,9 +147,9 @@
   }
 
   RC.sights = {
-    onPosition: onPosition, openNearby: openNearby, begin: begin,
+    onPosition: onPosition, openNearby: openNearby, begin: begin, end: function () { clearPins(); planned = []; routeSights = []; }, _pins: function () { return pins.length; },
     init: function () { RC.$("btn-near").addEventListener("click", function () { openNearby(); }); },
-    _reset: function () { seen = {}; lastPop = 0; lastCheck = 0; movingSince = 0; stoppedSince = 0; ride = false; planned = []; routeSights = []; },
+    _reset: function () { seen = {}; lastPop = 0; lastCheck = 0; movingSince = 0; stoppedSince = 0; ride = false; planned = []; routeSights = []; clearPins(); },
     _planned: function () { return planned; }
   };
 })(window.RC);
