@@ -77,16 +77,6 @@ def main():
                 prog = page.evaluate("(p => p && {coords: p.coords === undefined ? null : p.coords.length, along: p.along, total: p.total})(RC.nav.progress())")
                 if not prog:
                     break
-                # a app mudou de rota sem o simulador saber (outro recálculo): segue a rota nova a partir de onde
-                # a app diz que estás (senão o "condutor" seguia a rota antiga e a app via saltos que não existem)
-                if detoured and prog["coords"] != len(coords):
-                    np2 = page.evaluate("(p => p && {coords: p.coords, along: p.along})(RC.nav.progress())")
-                    if np2:
-                        coords = np2["coords"]; cum = [0]
-                        for kk in range(1, len(coords)):
-                            la1, lo1 = coords[kk - 1]; la2, lo2 = coords[kk]
-                            cum.append(cum[-1] + math.hypot((la2 - la1) * 111320, (lo2 - lo1) * 111320 * math.cos(math.radians(la1))))
-                        d, k, alongs = float(np2["along"]), 0, []
                 if not detoured and d > 0.4 * total and total > 6000:
                     detoured = True
                     here = coords[k]
