@@ -51,6 +51,37 @@ jobs:
             -d '{"locations":[{"lat":38.76,"lon":-9.25}],"costing":"motorcycle","contours":[{"time":30}],"polygons":true,"denoise":0.5,"generalize":150}' | jq -c '{erro: .error, n: (.features|length), tipo: .features[0].geometry.type, pts: (.features[0].geometry.coordinates[0]|length)}'
           curl -s -H "$O" -H "Content-Type: application/json" -X POST "https://api.stadiamaps.com/isochrone/v1" \
             -d '{"locations":[{"lat":38.76,"lon":-9.25}],"costing":"motorcycle","contours":[{"distance":60}],"polygons":true,"denoise":0.5,"generalize":300}' | jq -c '{erro: .error, n: (.features|length), pts: (.features[0].geometry.coordinates[0]|length)}'
+          echo "== Rapidez dos mapas (20 quadrados à volta de Sintra/Mafra, zoom 15-16, tempo total por quadrado)"
+          python3 - <<'PY' > tiles.txt
+          import math, random
+          random.seed(7)
+          out = []
+          for i in range(20):
+              lat, lon = 38.80 + random.random() * 0.2, -9.45 + random.random() * 0.25
+              z = random.choice([15, 16]); n = 2 ** z
+              x = int((lon + 180) / 360 * n); y = int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
+              out.append("%d %d %d" % (z, x, y))
+          print("\n".join(out))
+          PY
+          for name in "esri|https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}" \
+                      "esri-services|https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}" \
+                      "topo|https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}" \
+                      "topo-services|https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}" \
+                      "osmfr|https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png" \
+                      "osmde|https://tile.openstreetmap.de/{z}/{x}/{y}.png" \
+                      "opentopo|https://a.tile.opentopomap.org/{z}/{x}/{y}.png" \
+                      "cyclosm|https://a.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png" \
+                      "stadia-outdoors|https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}.png" \
+                      "stadia-smooth|https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}.png"; do
+            n=${name%%|*}; u=${name#*|}
+            ts=""; sz=0; bad=0
+            while read z x y; do
+              url=$(echo "$u" | sed "s/{z}/$z/;s/{x}/$x/;s/{y}/$y/")
+              r=$(curl -s -o /dev/null -H "$O" -H "$R" -A "Mozilla/5.0 RotaCurva" -w "%{http_code} %{time_total} %{size_download}" --max-time 15 "$url")
+              set -- $r; [ "$1" = "200" ] || bad=$((bad+1)); ts="$ts $2"; sz=$((sz+${3%.*}))
+            done < tiles.txt
+            echo "$n: $(echo $ts | tr ' ' '\n' | sort -n | awk '{a[NR]=$1} END {printf "mediana %.2fs  p90 %.2fs  máx %.2fs", a[int(NR/2)+1], a[int(NR*0.9)], a[NR]}')  erros $bad  média $((sz/20/1024)) KB"
+          done
           echo "== Stadia mapa Outdoors (mosaico)"
           curl -s -o t.png -w "%{http_code} %{content_type} %{size_download}\n" -H "$O" -H "$R" "https://tiles.stadiamaps.com/tiles/outdoors/14/7786/6185@2x.png"
           curl -s -o /dev/null -w "sem domínio: %{http_code}\n" "https://tiles.stadiamaps.com/tiles/outdoors/14/7786/6185@2x.png"
