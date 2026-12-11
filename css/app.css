@@ -466,3 +466,4 @@ body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.8
    ecrã, escurecia a parte de baixo do mapa) */
 .sheet:not(.open), .drawer:not(.open) { box-shadow: none; visibility: hidden; transition: transform .28s cubic-bezier(.2,.8,.2,1), visibility 0s linear .28s; }
 .sheet.open, .drawer.open { visibility: visible; transition: transform .28s cubic-bezier(.2,.8,.2,1), visibility 0s; }
+.sight-pin { font-size: 17px; opacity: .9; }

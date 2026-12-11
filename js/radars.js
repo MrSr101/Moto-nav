@@ -211,12 +211,20 @@
       setOsm(list);
     }).catch(loadFromOverpass);
 
-    // toque longo no mapa: marcar um radar teu
+    // toque longo no mapa: marcar um radar ou uma bomba que faltem nos dados
     RC.map.on("contextmenu", function (e) {
-      if (!window.confirm("Marcar um radar aqui?")) return;
-      var sp = window.prompt("Limite de velocidade aqui, em km/h (deixa em branco se não souberes):", "");
-      manual.push({ id: "u" + Date.now(), lat: e.latlng.lat, lon: e.latlng.lng, maxspeed: sp && /^\d+$/.test(sp.trim()) ? +sp.trim() : 0 });
-      RC.save(MANUAL_KEY, manual); renderManual(); rebuildBuckets();
+      var ll = [e.latlng.lat, e.latlng.lng];
+      RC.ask("Marcar aqui:", [["📷 Radar", function () {
+        var sp = window.prompt("Limite de velocidade aqui, em km/h (deixa em branco se não souberes):", "");
+        if (sp === null) return;
+        manual.push({ id: "u" + Date.now(), lat: ll[0], lon: ll[1], maxspeed: sp && /^\d+$/.test(sp.trim()) ? +sp.trim() : 0 });
+        RC.save(MANUAL_KEY, manual); renderManual(); rebuildBuckets();
+      }], ["⛽ Bomba", function () {
+        var nm = window.prompt("Nome da bomba (ex.: Intermarché):", "");
+        if (nm === null) return;
+        RC.poi.addMine("amenity=fuel", ll, nm.trim() || "Bomba");
+        RC.toast("⛽ Bomba guardada: conta para a autonomia e as pesquisas.", 3500);
+      }], ["✕"]], 15000);
     });
   }
 

@@ -1,5 +1,7 @@
 /* fuel.js — autonomia do depósito.
-   Dizes nas Definições quantos km a mota faz com um depósito. A app soma os km que andas (GPS) e,
+   Nas Definições dizes o consumo médio (L/100 km), quantos litros leva o depósito cheio e quantos tens agora
+   (menu ☰ Viagem → "Atestei" põe os litros no máximo). Autonomia = litros que restam ÷ consumo × 100.
+   A app soma os km que andas (GPS) e gasta os litros ao consumo médio; quando faltarem ~60, 30 e 15 km,
    quando faltarem ~60, 30 e 15 km, avisa por voz e diz onde fica a bomba mais próxima à frente
    (na rota, se houver; senão a mais perto na direção em que vais). Parado perto de uma bomba,
    pergunta se atestaste. */
@@ -9,13 +11,20 @@
   var st = RC.load(KEY, { km: 0, warned: [] });
   var prev = null, stopSince = 0, askedHere = null, lastSave = 0;
 
-  function on() { return (S.tankKm || 0) > 0; }
-  function left() { return Math.max(0, (S.tankKm || 0) - st.km); }
+  function num(v) { v = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(v) && v > 0 ? v : 0; }
+  function avg() { return num(S.fuelAvg); }      // L/100 km
+  function cap() { return num(S.tankL); }        // litros com o depósito cheio
+  function on() { return avg() > 0 && cap() > 0; }
+  function capKm() { return on() ? cap() / avg() * 100 : 0; }
+  // litros que restam: os que havia na última referência (atestei / escreveste) menos os km andados desde então
+  function liters() { return Math.max(0, (st.L0 != null ? st.L0 : cap()) - st.km * avg() / 100); }
+  function left() { return on() ? liters() / avg() * 100 : 0; }
   function save() { RC.save(KEY, st); }
+  function fmtL(l) { return (Math.round(l * 10) / 10).toString().replace(".", ","); }
 
   function refuel() {
-    st = { km: 0, warned: [], lastPos: st.lastPos, lastT: st.lastT }; save();
-    RC.toast("⛽ Depósito cheio — autonomia de " + S.tankKm + " km", 3500);
+    st = { km: 0, L0: cap(), warned: [], lastPos: st.lastPos, lastT: st.lastT }; save();
+    RC.toast(on() ? "⛽ Depósito cheio (" + fmtL(cap()) + " L) — autonomia de " + Math.round(capKm()) + " km" : "⛽ Escreve nas Definições o consumo e os litros do depósito.", 4000);
     RC.fuel.render();
   }
 
@@ -86,7 +95,7 @@
     if (now - lastSave > 10000) { save(); lastSave = now; }
 
     [60, 30, 15].forEach(function (lvl) {
-      if (left() <= lvl && left() > 0 && st.warned.indexOf(lvl) === -1 && S.tankKm > lvl * 1.5) {
+      if (on() && left() <= lvl && left() > 0 && st.warned.indexOf(lvl) === -1 && capKm() > lvl * 1.5) {
         st.warned.push(lvl); save(); warn(latlng, lvl);
       }
     });
@@ -105,34 +114,36 @@
   }
 
   RC.fuel = {
-    onPosition: onPosition, refuel: refuel, left: left, enabled: on,
-    setUsed: function (km) { st.km = km; st.warned = []; save(); RC.fuel.render(); },
+    onPosition: onPosition, refuel: refuel, left: left, enabled: on, liters: liters, capKm: capKm,
+    setUsed: function (km) { st.km = km; st.L0 = cap(); st.warned = []; save(); RC.fuel.render(); },
     render: function () {
       var el = RC.$("fuel-status");
       if (!el) return;
-      el.textContent = on() ? "~" + Math.round(left()) + " km de autonomia" : "";
-      var li = RC.$("tank-left"); if (li && document.activeElement !== li) li.value = on() ? Math.round(left()) : "";
+      el.textContent = on() ? "~" + Math.round(left()) + " km · " + fmtL(liters()) + " L" : "";
+      var li = RC.$("tank-now"); if (li && document.activeElement !== li) li.value = on() ? fmtL(liters()) : "";
     },
     init: function () {
       // guarda já ao sair da app (não espera pelos 10 s)
       document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") save(); });
       window.addEventListener("pagehide", save);
-      // corrigir à mão quantos km ainda tens
-      var leftInp = RC.$("tank-left");
-      leftInp.addEventListener("focus", function () { if (on()) leftInp.value = Math.round(left()); });
-      leftInp.addEventListener("change", function () {
-        var v = parseInt(leftInp.value, 10);
-        if (!on() || !(v >= 0)) return;
-        st.km = Math.max(0, S.tankKm - v); st.warned = []; save(); RC.fuel.render();
-        RC.toast("⛽ Autonomia acertada: " + v + " km", 3000);
+      var avgInp = RC.$("fuel-avg"), capInp = RC.$("tank-l"), nowInp = RC.$("tank-now");
+      avgInp.value = S.fuelAvg ? String(S.fuelAvg).replace(".", ",") : "";
+      capInp.value = S.tankL ? String(S.tankL).replace(".", ",") : "";
+      function changed() { RC.saveSettings(); RC.fuel.render(); }
+      avgInp.addEventListener("change", function () { S.fuelAvg = num(avgInp.value); changed(); });
+      capInp.addEventListener("change", function () {
+        var had = cap(); S.tankL = num(capInp.value);
+        if (!had && S.tankL && st.L0 == null) st.L0 = S.tankL; // primeira vez: assume cheio até dizeres outra coisa
+        save(); changed();
       });
-      var inp = RC.$("tank-km");
-      inp.value = S.tankKm || "";
-      inp.addEventListener("change", function () {
-        var v = parseInt(inp.value, 10);
-        S.tankKm = v > 20 ? v : 0; RC.saveSettings(); RC.fuel.render();
-        if (S.tankKm) RC.toast("Autonomia de " + S.tankKm + " km. Toca em \"Atestei\" no menu Viagem quando o depósito estiver cheio.", 6000);
+      // litros que tens agora (corrigir à mão)
+      nowInp.addEventListener("change", function () {
+        var v = parseFloat(String(nowInp.value).replace(",", "."));
+        if (!(v >= 0)) return;
+        st.L0 = Math.min(v, cap() || v); st.km = 0; st.warned = []; save(); RC.fuel.render();
+        if (on()) RC.toast("⛽ " + fmtL(st.L0) + " L — autonomia de ~" + Math.round(left()) + " km", 3000);
       });
+      RC.fuel.render();
     }
   };
 })(window.RC);

@@ -47,10 +47,11 @@ public class RideService extends Service {
         if (bubble == null) {
             bubble = new TextView(this);
             bubble.setTextColor(0xFFFFFFFF);
-            bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18); // grande: com luvas
             bubble.setMaxLines(2);
             int pad = (int) (14 * getResources().getDisplayMetrics().density);
-            bubble.setPadding(pad, pad * 2 / 3, pad, pad * 2 / 3);
+            bubble.setPadding(pad * 3 / 2, pad, pad * 3 / 2, pad);
+            bubble.setMinWidth((int) (220 * getResources().getDisplayMetrics().density));
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(0xF0151A1D); bg.setCornerRadius(pad * 2); bg.setStroke(3, 0xFF47D9C4);
             bubble.setBackground(bg);

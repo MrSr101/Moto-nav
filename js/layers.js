@@ -1,13 +1,12 @@
 /* layers.js — menu ☰ Viagem → "Camadas": o que se pinta por cima do mapa. Cada linha liga/desliga uma camada:
    〰️ Estradas com curvas (curvymap.js), 👣 Por onde já passei (todas as voltas e viagens gravadas, a roxo)
-   e 🟤 Estradas de terra (data/unpaved, todo o país, mas só se desenha a zona que estás a ver a partir do zoom 12 —
-   mais longe seriam centenas de milhares de caminhos; ao afastar esconde-se para não parecer que só há terra
-   num sítio; clara = boa, escura = normal, tracejada = má).
+   e 🟤 Estradas de terra (data/unpaved, todo o país, desenhada em quadrados de imagem a partir do zoom 10;
+   clara = boa, escura = normal, tracejada = má).
    Com "curvas" e "já passei" ligadas, as estradas com curvas que já fizeste ficam esbatidas: sobressaem as que faltam.
    Escolhas guardadas em settings.layerRidden / settings.layerDirt. */
 "use strict";
 (function (RC) {
-  var S = RC.settings, ridden = null, grid = null, dirt = null, dirtShown = {}, canvas = null;
+  var S = RC.settings, ridden = null, grid = null, dirt = null, canvas = null;
   var DIRT = [{ color: "#E0A867", dash: null }, { color: "#A0522D", dash: null }, { color: "#6B3E1F", dash: "5 5" }];
 
   function renderer() { return canvas || (canvas = L.canvas({ padding: 0.4 })); }
@@ -52,45 +51,74 @@
     return hit / res.length;
   }
 
-  /* ---------- 🟤 Estradas de terra ---------- */
+  /* ---------- 🟤 Estradas de terra ----------
+     Desenhada em quadrados de imagem (L.GridLayer): cada quadrado do mapa pinta só os caminhos que lhe tocam,
+     sem criar um objeto por caminho. Assim aguenta o país à vista desde o zoom 10 (~60 km de largura no
+     telemóvel); mais longe seriam dezenas de MB de caminhos e esconde-se. */
+  var dataCache = {}, dataOrder = [];
+  function loadData(key) {
+    if (dataCache[key]) return dataCache[key];
+    var p = RC.fetchJson("data/unpaved/" + key + ".json", null, 20000).then(function (d) {
+      // descodifica uma vez: [minLat, minLon, maxLat, maxLon, q, lat0, lon0, lat1, lon1, …]
+      return (d.w || []).map(function (enc, wi) {
+        var la = enc[0], lo = enc[1], pts = [la / 1e5, lo / 1e5], a0 = la, o0 = lo, a1 = la, o1 = lo;
+        for (var i = 2; i + 1 < enc.length; i += 2) {
+          la += enc[i]; lo += enc[i + 1]; pts.push(la / 1e5, lo / 1e5);
+          if (la < a0) a0 = la; if (la > a1) a1 = la; if (lo < o0) o0 = lo; if (lo > o1) o1 = lo;
+        }
+        return { b: [a0 / 1e5, o0 / 1e5, a1 / 1e5, o1 / 1e5], q: d.q ? d.q[wi] : 1, p: pts };
+      });
+    }).catch(function () { delete dataCache[key]; return []; });
+    dataCache[key] = p; dataOrder.push(key);
+    if (dataOrder.length > 40) delete dataCache[dataOrder.shift()]; // memória: no máximo 40 zonas
+    return p;
+  }
+  var DirtGrid = L.GridLayer.extend({
+    createTile: function (c, done) {
+      var tile = document.createElement("canvas"), size = this.getTileSize(), r = window.devicePixelRatio || 1, map = this._map;
+      tile.width = size.x * r; tile.height = size.y * r;
+      var nw = map.unproject(c.scaleBy(size), c.z), se = map.unproject(c.add([1, 1]).scaleBy(size), c.z);
+      var s0 = se.lat, n0 = nw.lat, w0 = nw.lng, e0 = se.lng;
+      RC.poi.index().then(function (idx) {
+        if (!idx || !idx.unpaved) return [];
+        var t = idx.tile, keys = [];
+        for (var y = Math.floor(s0 / t); y <= Math.floor(n0 / t); y++)
+          for (var x = Math.floor(w0 / t); x <= Math.floor(e0 / t); x++) if (idx.unpaved[y + "_" + x]) keys.push(y + "_" + x);
+        return Promise.all(keys.map(loadData));
+      }).then(function (parts) {
+        var ctx = tile.getContext("2d"), origin = c.scaleBy(size), wid = c.z >= 14 ? 3 : c.z >= 12 ? 2.2 : 1.6;
+        ctx.scale(r, r); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = wid;
+        [0, 1, 2].forEach(function (q) {
+          ctx.strokeStyle = DIRT[q].color; ctx.setLineDash(q === 2 ? [4, 4] : []);
+          ctx.beginPath();
+          parts.forEach(function (ways) {
+            ways.forEach(function (w) {
+              if ((w.q == null ? 1 : w.q) !== q || w.b[2] < s0 || w.b[0] > n0 || w.b[3] < w0 || w.b[1] > e0) return;
+              for (var i = 0; i < w.p.length; i += 2) {
+                var pt = map.project([w.p[i], w.p[i + 1]], c.z);
+                if (i) ctx.lineTo(pt.x - origin.x, pt.y - origin.y); else ctx.moveTo(pt.x - origin.x, pt.y - origin.y);
+              }
+            });
+          });
+          ctx.stroke();
+        });
+        done(null, tile);
+      }).catch(function (e) { done(e, tile); });
+      return tile;
+    }
+  });
   var hinted = false;
   function refreshDirt() {
     if (!dirt) return;
-    if (RC.map.getZoom() < 12) {
-      if (RC.map.hasLayer(dirt)) RC.map.removeLayer(dirt);
-      if (!hinted) { hinted = true; RC.toast("🟤 Aproxima o mapa para ver as estradas de terra dessa zona.", 3500); }
-      return;
-    }
-    hinted = false;
-    if (!RC.map.hasLayer(dirt)) dirt.addTo(RC.map);
-    RC.poi.index().then(function (idx) {
-      if (!idx || !idx.unpaved || !dirt) return;
-      var b = RC.map.getBounds(), size = idx.tile, want = {};
-      for (var y = Math.floor(b.getSouth() / size); y <= Math.floor(b.getNorth() / size); y++)
-        for (var x = Math.floor(b.getWest() / size); x <= Math.floor(b.getEast() / size); x++) want[y + "_" + x] = true;
-      // tira as zonas que já não se veem (poupa memória ao andar pelo país)
-      Object.keys(dirtShown).forEach(function (k) { if (!want[k] && dirtShown[k] !== true) { dirt.removeLayer(dirtShown[k]); delete dirtShown[k]; } });
-      Object.keys(want).forEach(function (key) {
-          if (!idx.unpaved[key] || dirtShown[key]) return;
-          dirtShown[key] = true;
-          RC.fetchJson("data/unpaved/" + key + ".json", null, 20000).then(function (d) {
-            if (!dirt || !dirtShown[key]) return;
-            var g = L.layerGroup().addTo(dirt);
-            dirtShown[key] = g;
-            (d.w || []).forEach(function (enc, wi) {
-              var pts = [[enc[0] / 1e5, enc[1] / 1e5]], la = enc[0], lo = enc[1], q = d.q ? d.q[wi] : 1, st = DIRT[q] || DIRT[1];
-              for (var i = 2; i + 1 < enc.length; i += 2) { la += enc[i]; lo += enc[i + 1]; pts.push([la / 1e5, lo / 1e5]); }
-              L.polyline(pts, { renderer: renderer(), color: st.color, weight: 3, opacity: 0.9, dashArray: st.dash, interactive: false }).addTo(g);
-            });
-          }).catch(function () { delete dirtShown[key]; });
-      });
-    });
+    if (RC.map.getZoom() < 10) {
+      if (!hinted) { hinted = true; RC.toast("🟤 Aproxima um pouco para ver as estradas de terra.", 3000); }
+    } else hinted = false;
   }
   function setDirt(on) {
     S.layerDirt = on; RC.saveSettings(); mark("btn-layer-dirt", on);
-    if (dirt) { RC.map.removeLayer(dirt); dirt = null; dirtShown = {}; }
+    if (dirt) { RC.map.removeLayer(dirt); dirt = null; }
     if (!on) return;
-    dirt = L.layerGroup().addTo(RC.map);
+    dirt = new DirtGrid({ minZoom: 10, maxZoom: 20, opacity: 0.9, updateWhenIdle: true, keepBuffer: 1, zIndex: 3 }).addTo(RC.map);
     hinted = false;
     refreshDirt();
   }

@@ -377,8 +377,9 @@
 
   <div class="field-group">
     <label class="field-label">Autonomia do depósito</label>
-    <div class="sheet-row"><span>Km com um depósito cheio</span><input type="number" id="tank-km" class="num-input" inputmode="numeric" min="0" max="1500" placeholder="ex.: 250"></div>
-    <div class="sheet-row"><span>Km que ainda tens agora</span><input type="number" id="tank-left" class="num-input" inputmode="numeric" min="0" max="1500" placeholder="—"></div>
+    <div class="sheet-row"><span>Consumo médio (L/100 km)</span><input type="text" id="fuel-avg" class="num-input" inputmode="decimal" placeholder="ex.: 4,2"></div>
+    <div class="sheet-row"><span>Depósito cheio (litros)</span><input type="text" id="tank-l" class="num-input" inputmode="decimal" placeholder="ex.: 17,5"></div>
+    <div class="sheet-row"><span>Litros que tens agora</span><input type="text" id="tank-now" class="num-input" inputmode="decimal" placeholder="—"></div>
   </div>
 
   <div class="field-group">
@@ -448,6 +449,7 @@
   <div class="field-group" id="overlay-group" style="display:none">
     <button class="btn-secondary" id="btn-overlay">Autorizar atalho por cima das outras apps</button>
     <button class="btn-secondary" id="btn-overlay-test" style="margin-top:8px;display:none">Testar o atalho</button>
+    <button class="btn-secondary" id="btn-phone" style="margin-top:8px;display:none">Voltar ao mapa depois das chamadas</button>
     <button class="btn-secondary" id="btn-app-update" style="margin-top:8px">📲 Procurar atualização</button>
   </div>
 

@@ -22,6 +22,9 @@ import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
+import android.telephony.PhoneStateListener;
+import android.telephony.TelephonyCallback;
+import android.telephony.TelephonyManager;
 import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
@@ -92,6 +95,43 @@ public class MainActivity extends Activity {
     }
     boolean motionWanted = false;
 
+    /* Chamadas durante a viagem: ao atender (2 s depois) e ao desligar, a app volta sozinha para a frente —
+       com luvas não é preciso tocar em nada. Precisa de "Telefone" (estado das chamadas) e de "Mostrar sobre
+       outras apps" (é o que deixa uma app voltar à frente sozinha). */
+    TelephonyManager tm;
+    Object phoneCb;
+    void bringBack(long delay) {
+        ui.postDelayed(() -> {
+            if (visible || !riding) return;
+            try { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); } catch (Exception e) { /* nada */ }
+        }, delay);
+    }
+    void onCallState(int state) {
+        if (state == TelephonyManager.CALL_STATE_OFFHOOK) bringBack(2000);
+        else if (state == TelephonyManager.CALL_STATE_IDLE) bringBack(800);
+    }
+    @SuppressWarnings("deprecation")
+    void watchCalls() {
+        if (phoneCb != null || checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return;
+        tm = (TelephonyManager) getSystemService(TELEPHONY_SERVICE);
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                class Cb extends TelephonyCallback implements TelephonyCallback.CallStateListener {
+                    @Override public void onCallStateChanged(int st) { onCallState(st); }
+                }
+                Cb cb = new Cb();
+                tm.registerTelephonyCallback(getMainExecutor(), cb);
+                phoneCb = cb;
+            } else {
+                PhoneStateListener l = new PhoneStateListener() {
+                    @Override public void onCallStateChanged(int st, String n) { onCallState(st); }
+                };
+                tm.listen(l, PhoneStateListener.LISTEN_CALL_STATE);
+                phoneCb = l;
+            }
+        } catch (Exception e) { phoneCb = null; }
+    }
+
     final LocationListener gps = new LocationListener() {
         @Override public void onLocationChanged(Location l) { sendPosition(l); }
         @Override public void onProviderEnabled(String p) {}
@@ -139,6 +179,7 @@ public class MainActivity extends Activity {
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         InstallReceiver.page = this;
         askPermissions();
+        watchCalls();
         web.loadUrl(urlFrom(getIntent()));
     }
 
@@ -170,6 +211,7 @@ public class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
         startGps();
+        watchCalls();
     }
 
     /* ---------- GPS ---------- */
@@ -252,6 +294,8 @@ public class MainActivity extends Activity {
             tts.speak(text, urgent ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, "rc" + System.nanoTime());
         }
         @JavascriptInterface public void stopSpeech() { if (ttsReady) tts.stop(); }
+        @JavascriptInterface public boolean canPhone() { return checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED; }
+        @JavascriptInterface public void askPhone() { ui.post(() -> requestPermissions(new String[]{Manifest.permission.READ_PHONE_STATE}, REQ_PERM)); }
         @JavascriptInterface public boolean canOverlay() { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this); }
         @JavascriptInterface public void askOverlay() {
             ui.post(() -> { try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { /* nada */ } });

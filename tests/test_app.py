@@ -708,7 +708,11 @@ with sync_playwright() as pw:
 
     # autonomia
     page.click("#btn-settings"); page.wait_for_timeout(200)
-    page.fill("#tank-km", "200"); page.dispatch_event("#tank-km", "change")
+    page.fill("#fuel-avg", "4"); page.dispatch_event("#fuel-avg", "change")
+    page.fill("#tank-l", "17,5"); page.dispatch_event("#tank-l", "change")
+    check("autonomia = litros ÷ consumo médio (17,5 L a 4 L/100 km = 437 km)", page.evaluate("Math.round(RC.fuel.capKm())") == 438, page.evaluate("RC.fuel.capKm()"))
+    page.fill("#fuel-avg", "5"); page.dispatch_event("#fuel-avg", "change")
+    page.fill("#tank-l", "10"); page.dispatch_event("#tank-l", "change")
     page.go_back(); page.wait_for_timeout(200)
     page.evaluate("window.__spoken = []; RC.fuel.setUsed(145)")
     page.evaluate("RC.state.lastGoodHeading = 45; RC.fuel.onPosition(%s, 50, 5); RC.fuel.onPosition(%s, 50, 5)" % (json.dumps(ll(0, 0)), json.dumps(ll(0, 100))))
@@ -919,7 +923,7 @@ with sync_playwright() as pw:
 
     # ---------- autonomia guardada entre viagens ----------
     page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
-    page.evaluate("RC.settings.tankKm = 200; RC.saveSettings(); RC.fuel.refuel()")
+    page.evaluate("RC.settings.fuelAvg = 5; RC.settings.tankL = 10; RC.saveSettings(); RC.fuel.refuel()")
     page.evaluate("""() => { for (let i = 0; i <= 120; i++) RC.fuel.onPosition([%f - (120 - i) * 0.0045, %f], 60, 5); }""" % (LAT0, LON0))
     page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
     left = page.evaluate("Math.round(RC.fuel.left())")
@@ -934,9 +938,10 @@ with sync_playwright() as pw:
     page.locator("text=Não contar").first.click(); page.wait_for_timeout(200)
     check("autonomia: Não contar tira os km outra vez", page.evaluate("Math.round(RC.fuel.left())") == left)
     page.click("#btn-settings"); page.wait_for_timeout(200)
-    check("Definições mostram os km que ainda tens", page.input_value("#tank-left") == str(left), page.input_value("#tank-left"))
-    page.fill("#tank-left", "50"); page.dispatch_event("#tank-left", "change")
-    check("acertar à mão os km que faltam", page.evaluate("Math.round(RC.fuel.left())") == 50)
+    lit = page.input_value("#tank-now")
+    check("Definições mostram os litros que ainda tens", abs(float(lit.replace(",", ".")) - left * 5 / 100) <= 0.1, lit)
+    page.fill("#tank-now", "2,5"); page.dispatch_event("#tank-now", "change")
+    check("acertar à mão os litros (2,5 L a 5 L/100 km = 50 km)", page.evaluate("Math.round(RC.fuel.left())") == 50)
     page.go_back(); page.wait_for_timeout(200)
     page.click("#btn-plan-trip"); page.wait_for_timeout(200); page.click("#btn-refuel"); page.go_back(); page.wait_for_timeout(200)
     check("só volta a encher com 'Atestei'", page.evaluate("Math.round(RC.fuel.left())") == 200)
@@ -1387,7 +1392,7 @@ with sync_playwright() as pw:
       return [RC.plancheck._mudLevel(h, now, false).level, RC.plancheck._mudLevel(h, now, true).level,
               RC.plancheck._mudLevel({ time: h.time, precipitation: h.time.map(() => 0) }, now, false).level]; }""")
     check("lama: chuva recente pesa mais; terra má fica com lama mais depressa; sem chuva não há aviso", r == [1, 2, 0], r)
-    page.evaluate("RC.settings.tankKm = 200; RC.fuel.setUsed(190)")
+    page.evaluate("RC.settings.fuelAvg = 5; RC.settings.tankL = 10; RC.fuel.setUsed(190)")
     page.evaluate("RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
     state["mode"] = "base"
     page.evaluate("RC.ui.chooseDest(%s, 'Destino')" % json.dumps(ll(0, 3000))); page.wait_for_timeout(300)
@@ -1397,7 +1402,7 @@ with sync_playwright() as pw:
     check("chuva no caminho aparece na opção", any("de chuva" in x for x in xs), xs)
     page.evaluate("document.querySelector('#route-choices-list .sheet-opt').click()"); page.wait_for_timeout(800)
     check("a bomba escolhida fica marcada no mapa", page.evaluate("Object.values(RC.map._layers).some(l => l.options && l.options.icon && /⛽/.test(l.options.icon.options.html || ''))"))
-    page.evaluate("RC.settings.tankKm = 0; RC.saveSettings()")
+    page.evaluate("RC.settings.tankL = 0; RC.saveSettings()")
     page.evaluate("RC.sights._reset(); RC.sights.onPosition(%s, 40, 0)" % json.dumps(ll(0, 1200))); page.wait_for_timeout(500)
     t = page.evaluate("document.getElementById('ask-bar').innerText")
     check("a andar: aviso pequeno do castelo à frente, com a distância", "Castelo da Serra" in t and "300 m" in t, t)
@@ -1416,9 +1421,12 @@ with sync_playwright() as pw:
     check("camada 'Por onde já passei' desenha as voltas gravadas", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && l.options.color === '#A78BFA').length") >= 1)
     page.evaluate("RC.map.setZoom(13)"); page.wait_for_timeout(300)
     page.click("#btn-layer-dirt"); page.wait_for_timeout(1200)
-    check("camada 'Estradas de terra' desenha a terra da zona", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && ['#E0A867','#A0522D','#6B3E1F'].includes(l.options.color)).length") >= 1)
+    painted = "[...document.querySelectorAll('canvas.leaflet-tile')].some(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; })"
+    check("camada 'Estradas de terra' desenha a terra da zona", page.evaluate(painted))
+    page.evaluate("RC.map.setZoom(10)"); page.wait_for_timeout(1500)
+    check("terra vê-se sem aproximar muito (zoom 10, ~60 km de largura)", page.evaluate(painted))
     page.click("#btn-layer-ridden"); page.click("#btn-layer-dirt"); page.wait_for_timeout(200)
-    check("camadas desligam-se", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && ['#A78BFA','#E0A867','#A0522D'].includes(l.options.color)).length") == 0)
+    check("camadas desligam-se", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && ['#A78BFA'].includes(l.options.color)).length") == 0 and not page.evaluate(painted))
     page.evaluate("RC.ui.closeAll()")
     page.click("#btn-plan-trip"); page.wait_for_timeout(300)
     page.click("#btn-stats"); page.wait_for_timeout(800)
@@ -1589,6 +1597,15 @@ with sync_playwright() as pw:
     check("Stadia em baixo ou por registar: as rotas vêm do servidor gratuito", len(state.get("valhalla", [])) > n0 and page.evaluate("RC.routingServer()") == "fossgis", page.evaluate("RC.routingServer()"))
     state["stadia_off"] = False
     page.evaluate("RC.ui.closeAll(); RC.clearPreview(); RC.nav.active() && RC.nav.clear()")
+
+    # ---------- bomba que falta no OpenStreetMap ----------
+    page.evaluate("RC.ui.closeAll()")
+    p = ll(700, 700)
+    page.evaluate("([la, lo]) => RC.map.fire('contextmenu', { latlng: L.latLng(la, lo) })", p); page.wait_for_timeout(200)
+    page.once("dialog", lambda d: d.accept("Intermarché"))
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent.includes('Bomba')).click()"); page.wait_for_timeout(300)
+    r = page.evaluate("([la, lo]) => RC.poi.rowsNear([la, lo], 0).then(rs => rs.filter(x => x.type === 'amenity=fuel' && x.name === 'Intermarché').length)", p)
+    check("toque longo no mapa → ⛽ Bomba: fica nas bombas da app (autonomia e pesquisas)", r == 1, r)
 
     # (contexto à parte)
     ctx2 = browser.new_context(viewport={"width": 412, "height": 860}, service_workers="block")

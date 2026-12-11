@@ -77,6 +77,10 @@
     });
     // bomba onde abastecer (quando o depósito não chega ao fim)
     if (R.c.fuelStop) layers.push(L.marker([R.c.fuelStop.lat, R.c.fuelStop.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [26, 26], html: "⛽" }) }).addTo(RC.map));
+    // locais bonitos da rota (plancheck: castelos, miradouros, cascatas…): pequenos, para os veres a chegar
+    (R.c.sights || []).filter(function (s) { return s.named && s.score >= 2; }).slice(0, 25).forEach(function (s) {
+      layers.push(L.marker([s.lat, s.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji sight-pin", iconSize: [22, 22], html: s.emoji }) }).addTo(RC.map));
+    });
     passedLayer = line([], { color: "#6B7378", weight: 8, opacity: 0.85, lineCap: "round" });
     layers.push(passedLayer);
     // volta: setas pequenas com o sentido

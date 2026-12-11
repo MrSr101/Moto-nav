@@ -89,6 +89,11 @@
     return p;
   }
   // zonas num quadrado de (2*ring+1)^2 à volta do ponto (ring 1 ≈ 75 km de lado)
+  /* Os teus locais (toque longo no mapa → "⛽ Bomba"): para o que falta no OpenStreetMap (ex.: a bomba do
+     Intermarché da Terrugem). Guardados no telemóvel e juntos a todas as procuras. */
+  var MINE_KEY = "motonav_mypoi_v1", mine = RC.load(MINE_KEY, []);
+  var MINE_LABEL = { "amenity=fuel": "Bomba de gasolina" };
+  function mineRows() { return mine.map(function (m) { return { lat: m.lat, lon: m.lon, type: m.type, name: m.name, brand: m.name, label: MINE_LABEL[m.type] || "Local", mine: true }; }); }
   function rowsAround(ref, ring) {
     var size = index.tile, ty = Math.floor(ref[0] / size), tx = Math.floor(ref[1] / size), keys = [];
     for (var dy = -ring; dy <= ring; dy++) for (var dx = -ring; dx <= ring; dx++) {
@@ -97,7 +102,7 @@
     }
     // a zona onde estás primeiro
     keys.sort(function (a, b) { return Math.abs(a.split("_")[0] - ty) + Math.abs(a.split("_")[1] - tx) - (Math.abs(b.split("_")[0] - ty) + Math.abs(b.split("_")[1] - tx)); });
-    return Promise.all(keys.map(loadTile)).then(function (parts) { return [].concat.apply([], parts); });
+    return Promise.all(keys.map(loadTile)).then(function (parts) { return [].concat.apply([], parts).concat(mineRows()); });
   }
 
   function toItem(row, ref) {
@@ -284,6 +289,9 @@
       });
     },
     // linhas da base local à volta de um ponto (para a autonomia procurar bombas)
+    addMine: function (type, latlng, name) { mine.push({ type: type, lat: latlng[0], lon: latlng[1], name: name || "" }); RC.save(MINE_KEY, mine); },
+    mine: function () { return mine.slice(); },
+    removeMine: function (i) { mine.splice(i, 1); RC.save(MINE_KEY, mine); },
     rowsNear: function (center, ring) { return loadIndex().then(function (idx) { return idx ? rowsAround(center, ring) : []; }); },
     /* linhas das zonas por onde passa uma linha (bombas e locais bonitos no caminho); no máximo `max` zonas */
     rowsAlong: function (coords, max) {
@@ -294,7 +302,7 @@
           var k = Math.floor(p[0] / size) + "_" + Math.floor(p[1] / size);
           if (!keys[k] && idx.tiles[k] && n < (max || 30)) { keys[k] = 1; n++; }
         });
-        return Promise.all(Object.keys(keys).map(loadTile)).then(function (parts) { return [].concat.apply([], parts); });
+        return Promise.all(Object.keys(keys).map(loadTile)).then(function (parts) { return [].concat.apply([], parts).concat(mineRows()); });
       });
     },
     typeLabel: typeLabel,

@@ -30,13 +30,20 @@
 
   /* notificação fixa: liga ao começar a andar (navegar, gravar volta ou > 8 km/h), atualiza de 10 em 10 s e
      sai 2 min depois de deixares de andar (paragens curtas não a fazem desaparecer) */
-  var on = false, idleSince = 0, overlayAskedNow = false;
+  var on = false, idleSince = 0, overlayAskedNow = false, phoneAskedNow = false;
   function tick() {
     var nb = RC.navBackground;
     if (!nb || !nb.riding) return;
     if (nb.riding()) {
       idleSince = 0; on = true;
       // uma vez: autorizar o atalho por cima das outras apps (como o Waze; aparece numa chamada, por exemplo)
+      // voltar ao mapa sozinho depois de atender/desligar uma chamada (precisa de "Telefone")
+      if (!S.phoneAsked && !phoneAskedNow && A.canPhone && !A.canPhone() && (!A.canOverlay || A.canOverlay())) {
+        phoneAskedNow = true;
+        RC.ask("📞 Voltar ao mapa sozinho quando atendes ou desligas uma chamada?", [
+          ["Sim", function () { S.phoneAsked = true; RC.saveSettings(); A.askPhone(); }],
+          ["Não", function () { S.phoneAsked = true; RC.saveSettings(); }]], 30000);
+      }
       // (fica marcado só quando respondes: se o aviso for tapado por outro, volta a perguntar na viagem seguinte)
       if (!S.overlayAsked && !overlayAskedNow && A.canOverlay && !A.canOverlay()) {
         overlayAskedNow = true;
@@ -84,6 +91,8 @@
         var ok = !A.canOverlay || A.canOverlay();
         b.textContent = ok ? "✓ Atalho por cima das outras apps" : "Autorizar atalho por cima das outras apps"; b.disabled = ok;
         bt.style.display = ok && A.overlayTest ? "" : "none";
+        var bp = RC.$("btn-phone");
+        if (bp) { var okp = !A.canPhone || A.canPhone(); bp.style.display = A.canPhone ? "" : "none"; bp.textContent = okp ? "✓ Volta ao mapa depois das chamadas" : "Voltar ao mapa depois das chamadas"; bp.disabled = okp; }
         bu.textContent = "📲 App " + (A.versionName ? A.versionName() : "") + " · procurar atualização";
       }
       if (g) {
@@ -91,6 +100,7 @@
         b.addEventListener("click", function () { if (A.askOverlay) A.askOverlay(); });
         bt.addEventListener("click", function () { A.overlayTest(); RC.toast("Sai da app (botão de início): o atalho aparece em cima durante 25 s.", 5000); });
         bu.addEventListener("click", function () { checkUpdate(true); });
+        RC.$("btn-phone").addEventListener("click", function () { if (A.askPhone) A.askPhone(); });
         document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") { paint(); if (Date.now() - lastCheck > 6 * 3600e3) checkUpdate(false); } });
       }
       // versão nova da app (a casca Android; o resto atualiza-se sozinho): ao abrir, ao voltar à app e de 6 em 6 h
