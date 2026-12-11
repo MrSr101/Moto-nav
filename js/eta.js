@@ -13,12 +13,36 @@
    3. os fatores começam com valores de partida (cidade mais lenta, nacionais mais rápidas) e depois
       aprendem com as TUAS viagens: em cada troço que fazes a navegar, a app compara o tempo que
       demoraste (sem contar paragens longas) com o previsto, e guarda as somas por servidor e tipo;
-   4. a meio da viagem, o tempo que falta acompanha também o teu ritmo de hoje (sem exagerar). */
+   4. a meio da viagem, o tempo que falta acompanha também o teu ritmo de hoje (sem exagerar);
+   5. e os percursos que repetes (mesma partida ≤ 800 m e mesmo destino ≤ 300 m): guarda quanto demoraste de
+      facto (sem as paragens de mais de 3 min) face ao previsto, e da próxima vez puxa o tempo para esse teu
+      costume — 40% com uma viagem, 60% com duas, 80% com três ou mais (as últimas 5 contam). */
 "use strict";
 (function (RC) {
   var KEY = "motonav_eta_v1", K = 600; // K: quantos segundos de "experiência" valem os valores de partida
   var PRIOR = { osrm: { U: 1.35, R: 0.92, H: 0.95 }, valhalla: { U: 1.25, R: 0.8, H: 0.95 } };
   var st = RC.load(KEY, {});
+  var RKEY = "motonav_eta_routes_v1", hist = RC.load(RKEY, []);
+  function same(h, from, to) { return RC.fastDist(h.f, from) < 800 && RC.fastDist(h.t, to) < 300; }
+  // fator do teu costume neste percurso (1 = sem histórico)
+  function routeFactor(from, to) {
+    if (!from || !to) return 1;
+    var l = hist.filter(function (h) { return same(h, from, to); }).slice(-5);
+    if (!l.length) return 1;
+    var r = l.map(function (h) { return h.a / h.p; }).sort(function (a, b) { return a - b; });
+    var med = r[Math.floor(r.length / 2)], w = l.length >= 3 ? 0.8 : l.length === 2 ? 0.6 : 0.4;
+    return 1 + (med - 1) * w;
+  }
+  // chegada: pred = tempo previsto SEM o fator do costume; act = o que demoraste sem as paragens longas
+  function recordRoute(from, to, pred, act) {
+    if (!from || !to || !(pred > 120) || !(act > 60) || act / pred < 0.4 || act / pred > 2.5) return;
+    hist.push({ f: [+from[0].toFixed(5), +from[1].toFixed(5)], t: [+to[0].toFixed(5), +to[1].toFixed(5)], p: Math.round(pred), a: Math.round(act), d: Date.now() });
+    // no máximo 5 por percurso e 80 no total
+    var mine = hist.filter(function (h) { return same(h, from, to); });
+    if (mine.length > 5) hist.splice(hist.indexOf(mine[0]), 1);
+    if (hist.length > 80) hist.shift();
+    RC.save(RKEY, hist);
+  }
 
   // um troço a 40 km/h não é "meio cidade meio nacional" de repente: os pesos passam de um tipo para o
   // outro aos poucos (25 km/h = só cidade, 60 = só nacional, 100 = só via rápida)
@@ -68,6 +92,10 @@
     var ratio = c.raw && c.raw.distance > 0 ? Math.min(1, c.distance / c.raw.distance) : 1; // parte que ficou (idas e voltas cortadas)
     var pr = profile(c.raw, D), sx = c.meta.total / Math.max(1, D);
     pr.segs.forEach(function (sg) { sg[0] *= sx; sg[1] *= sx; sg[2] *= ratio; sg[4] *= ratio; });
+    // percurso que já fizeste: o teu costume (c.routeF fica guardado para não aprender em círculo)
+    var co = c.coords, f = co && co.length > 1 ? routeFactor(co[0], co[co.length - 1]) : 1;
+    if (f !== 1) pr.segs.forEach(function (sg) { sg[2] *= f; });
+    c.routeF = f;
     c.eta = pr;
     c.rawDuration = c.duration;
     c.duration = pr.segs.reduce(function (t, sg) { return t + sg[2]; }, 0);
@@ -147,7 +175,7 @@
   function end() { trip = null; }
 
   RC.eta = {
-    adjust: adjust, dirt: dirt, remaining: remaining, begin: begin, tick: tick, end: end, factor: factor, speedFactor: speedFactor, profile: profile,
+    adjust: adjust, dirt: dirt, remaining: remaining, routeFactor: routeFactor, recordRoute: recordRoute, _hist: function () { return hist; }, begin: begin, tick: tick, end: end, factor: factor, speedFactor: speedFactor, profile: profile,
     // para ver nas Definições/testes: fatores atuais
     factors: function () { var o = {}; ["osrm", "valhalla"].forEach(function (e) { o[e] = {}; ["U", "R", "H"].forEach(function (b) { o[e][b] = +factor(e, b).toFixed(2); }); }); return o; },
     reset: function () { st = {}; RC.save(KEY, st); }

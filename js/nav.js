@@ -65,9 +65,9 @@
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = [];
     var light = document.documentElement.getAttribute("data-theme") === "light";
     var coords = R.coords, nSeg = Math.max(0, coords.length - 1);
-    // troços sem curva: azul forte no tema claro (o cinzento-escuro parecia preto em cima das estradas do mapa),
-    // claros no escuro; por baixo de tudo um contorno (branco no claro, escuro no escuro) para a rota se destacar
-    var color = new Array(nSeg).fill(light ? "#1A73E8" : "#F2F5F4"), extreme = new Array(nSeg).fill(false);
+    // troços sem curva: escuros no tema claro (nada de azul: confunde-se com as cores das curvas), claros no
+    // escuro; por baixo de tudo um contorno (branco no claro, escuro no escuro) para a rota se destacar do mapa
+    var color = new Array(nSeg).fill(light ? "#1F2933" : "#F2F5F4"), extreme = new Array(nSeg).fill(false);
     layers.push(line(coords, { color: light ? "#FFFFFF" : "#0B1215", weight: 10, opacity: light ? 0.95 : 0.7, lineCap: "round" }));
     var last = RC.CURVE_BANDS[RC.CURVE_BANDS.length - 1];
     R.meta.events.forEach(function (ev) {
@@ -101,7 +101,7 @@
     passedLayer = null; passedFrom = 0;
     drawPassed(R.passedIdx || 0);
     // volta: setas pequenas com o sentido
-    if (R.target.mode === "loop" && RC.directionArrows) RC.directionArrows(coords, light ? "#FFFFFF" : "#F2F5F4", 14).forEach(function (m) { m.addTo(RC.map); layers.push(m); });
+    if (R.target.mode === "loop" && RC.directionArrows) RC.directionArrows(coords, light ? "#334155" : "#F2F5F4", 14).forEach(function (m) { m.addTo(RC.map); layers.push(m); });
     // nomes das estradas da rota (A1, IC8…) por cima da linha
     if (RC.roadLabels) RC.roadLabels({ roads: R.roads, meta: R.meta, coords: R.coords }, null, 4).forEach(function (m) { m.addTo(RC.map); layers.push(m); });
     if (silent) return; // recálculo em viagem: não afasta o mapa
@@ -144,7 +144,8 @@
     // (só ao começar: num recálculo a rota nova é quase toda a mesma, e voltar a pedir milhares de quadrados gasta bateria)
     if (!silent) { clearTimeout(R0.autoSave); R0.autoSave = setTimeout(function () { if (R && RC.offline) RC.offline.auto(); }, 6000); }
     if (silent) { if (ride && silent !== "quiet") ride.reroutes = (ride.reroutes || 0) + 1; if (silent !== "quiet") RC.speak("Pronto, rota recalculada."); return; }
-    ride = { t0: Date.now(), km: 0, vmax: 0, leanL: 0, leanR: 0, last: null, pts: [], plan: c.duration, planKm: c.distance / 1000, label: target.label, loop: target.mode === "loop" };
+    ride = { t0: Date.now(), km: 0, vmax: 0, leanL: 0, leanR: 0, last: null, pts: [], plan: c.duration, planKm: c.distance / 1000, label: target.label, loop: target.mode === "loop",
+      from: RC.state.lastLatLng || c.coords[0], routeF: c.routeF || 1, stopped: 0, stopAt: 0 };
     var msg = (intro ? intro + " " : "") + (target.mode === "loop" ? "Percurso circular de " : "Vamos lá. São ") +
       RC.sayDist(c.distance) + ", mais ou menos " + RC.sayDur(c.duration) + ".";
     if (c.fixed) msg += c.fixed === 1 ? " Corrigi um troço de ida e volta." : " Corrigi " + c.fixed + " troços de ida e volta.";
@@ -464,6 +465,11 @@
     if (RC.trips) RC.trips.tag(R.target.label);
     if (!ride) { RC.speak("Chegaste ao destino."); RC.toast("🏁 Chegaste"); return; }
     var secs = (Date.now() - ride.t0) / 1000, avg = secs > 30 ? ride.km / (secs / 3600) : 0, diff = Math.round((secs - ride.plan) / 60);
+    // o tempo que fizeste neste percurso fica a contar para a próxima vez (sem paragens longas)
+    if (!partial && !ride.loop && R.target.dest) {
+      var stops = ride.stopped + (ride.stopAt && Date.now() - ride.stopAt > 180000 ? Date.now() - ride.stopAt : 0);
+      RC.eta.recordRoute(ride.from, R.target.dest, ride.plan / (ride.routeF || 1), secs - stops / 1000);
+    }
     var vs = Math.abs(diff) < 2 ? "mesmo à hora prevista" : diff < 0 ? (-diff) + " min antes do previsto" : diff + " min depois do previsto";
     var left = Math.max(0, R.meta.total - (R.lastAlong || 0));
     var said = (partial ? "Viagem terminada. " : ride.loop ? "Percurso concluído. " : "Chegaste ao destino. ") + "Foram " + RC.sayDist(ride.km * 1000) + " em " + RC.sayDur(secs) +
@@ -538,6 +544,9 @@
       // [lat, lon, segundos, km/h]: dá para o gráfico da velocidade na pasta Viagens
       if (!ride.pts.length || RC.fastDist(ride.pts[ride.pts.length - 1], latlng) > 25) ride.pts.push([+latlng[0].toFixed(6), +latlng[1].toFixed(6), Math.round(Date.now() / 1000), Math.round(st.lastSpeedKmh || 0)]);
       ride.vmax = Math.max(ride.vmax, st.lastSpeedKmh || 0);
+      // paragens de mais de 3 min (café, bomba): não contam para o "tempo que costumas fazer"
+      if ((st.lastSpeedKmh || 0) < 3) { if (!ride.stopAt) ride.stopAt = Date.now(); }
+      else if (ride.stopAt) { var sd = Date.now() - ride.stopAt; if (sd > 180000) ride.stopped += sd; ride.stopAt = 0; }
       var ln = RC.lean.value();
       if (ln !== null && (st.lastSpeedKmh || 0) > 15) { ride.leanR = Math.max(ride.leanR, ln); ride.leanL = Math.max(ride.leanL, -ln); }
     }

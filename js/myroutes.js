@@ -43,11 +43,8 @@
 
   /* ---------- 🏠 Casa ---------- */
   function goHome() {
-    var h = RC.favorites && RC.favorites.home ? RC.favorites.home() : null;
-    if (!h) { RC.favorites.chooseHome(); return; } // ainda não sabe qual é: escolhes nos favoritos (muda-se lá depois)
-    if (!RC.state.lastLatLng) { RC.toast("Espera pela localização GPS."); return; }
-    RC.ui.closeAll();
-    RC.requestRoute(RC.state.lastLatLng, [h.lat, h.lon], h.name || "Casa", S.lastMode || "fast", { auto: true });
+    // ainda sem casa escolhida: escolhes nos favoritos (muda-se lá depois, no símbolo de cada um)
+    RC.favorites.goSlot("home");
   }
 
   /* ---------- 🏍️ onde está a mota ---------- */
@@ -75,6 +72,7 @@
     list: function () { return list.slice(); },
     init: function () {
       RC.$("btn-home").addEventListener("click", goHome);
+      RC.$("btn-work").addEventListener("click", function () { RC.favorites.goSlot("work"); });
       RC.$("btn-bike-where").addEventListener("click", showBike);
     }
   };

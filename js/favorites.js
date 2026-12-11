@@ -76,7 +76,7 @@
       var row = document.createElement("div");
       row.className = "fav-list-item";
       row.innerHTML = '<button class="fav-sym" aria-label="Símbolo, ordem e Casa">' + RC.escHtml(iconOf(f)) + '</button><span class="nm">' + RC.escHtml(f.name) +
-        (isHome(f) ? ' <small class="fav-home">Casa</small>' : "") + "</span>";
+        (isHome(f) ? ' <small class="fav-home">Casa</small>' : "") + (isSlot("work", f) ? ' <small class="fav-home">Trabalho</small>' : "") + "</span>";
       // tocar no símbolo: escolher outro
       row.querySelector(".fav-sym").addEventListener("click", function () {
         var open = row.nextSibling && row.nextSibling.classList && row.nextSibling.classList.contains("fav-sym-pick");
@@ -96,10 +96,12 @@
         more.className = "fav-more";
         [["↑ Subir", idx > 0, function () { favorites.splice(idx, 1); favorites.splice(idx - 1, 0, f); }],
          ["↓ Descer", idx < favorites.length - 1, function () { favorites.splice(idx, 1); favorites.splice(idx + 1, 0, f); }],
-         [isHome(f) ? "🏠 É a Casa" : "🏠 Usar como Casa", !isHome(f), function () { setHome(f); }]].forEach(function (o) {
+         [isHome(f) ? "🏠 É a Casa" : "🏠 Casa", !isHome(f), function () { setHome(f); }],
+         [isSlot("work", f) ? "💼 É o Trabalho" : "💼 Trabalho", !isSlot("work", f), function () { setSlot("work", f); }]].forEach(function (o) {
           var b = document.createElement("button");
           b.textContent = o[0]; b.disabled = !o[1];
-          b.addEventListener("click", function () { o[2](); save(); });
+          // o painel fica aberto (podes subir ou descer várias vezes seguidas)
+          b.addEventListener("click", function () { o[2](); reopenId = f.id; save(); });
           more.appendChild(b);
         });
         pick.appendChild(more);
@@ -112,7 +114,10 @@
       }
       // a escolher a Casa (menu 🏠 Casa sem casa definida): tocar no nome escolhe-a e vai para lá
       row.querySelector(".nm").addEventListener("click", function () {
-        if (choosingHome) { choosingHome = false; setHome(f); save(); RC.toast("🏠 Casa: " + f.name, 2500); RC.ui.closeAll(); if (RC.myRoutes) RC.myRoutes.goHome(); return; }
+        if (choosing) {
+          var k = choosing; choosing = null; setSlot(k, f); save();
+          RC.toast(SLOT[k].emoji + " " + SLOT[k].name + ": " + f.name, 2500); RC.ui.closeAll(); goSlot(k); return;
+        }
         go(f);
       });
       var editBtn = document.createElement("button");
@@ -132,22 +137,37 @@
       row.appendChild(goBtn); row.appendChild(delBtn);
       el.appendChild(row);
     });
+    if (reopenId) { var again = reopenId; reopenId = null; var rows = el.querySelectorAll(".fav-list-item"); favorites.forEach(function (f, k) { if (f.id === again && rows[k]) rows[k].querySelector(".fav-sym").click(); }); }
   }
-  // Casa: a que escolheste (settings.homeFavId); sem escolha, a única com o símbolo 🏠 (se houver mais de uma, pergunta)
-  var choosingHome = false;
-  function home() {
-    var h = favorites.filter(function (f) { return f.id === RC.settings.homeFavId; })[0];
+  /* Casa e Trabalho/Escola (menu): o favorito que escolheste (settings.homeFavId / workFavId); sem escolha, o
+     único com o símbolo 🏠 (ou 💼/🎓/🏫). Com mais de um, ou nenhum, pergunta qual é. */
+  var SLOT = { home: { key: "homeFavId", icons: ["🏠"], name: "Casa", emoji: "🏠" },
+               work: { key: "workFavId", icons: ["💼", "🎓", "🏫", "🏢"], name: "Trabalho/Escola", emoji: "💼" } };
+  var choosing = null, reopenId = null;
+  function slotFav(k) {
+    var s = SLOT[k], h = favorites.filter(function (f) { return f.id === RC.settings[s.key]; })[0];
     if (h) return h;
-    var houses = favorites.filter(function (f) { return iconOf(f) === "🏠"; });
-    return houses.length === 1 ? houses[0] : null;
+    var c = favorites.filter(function (f) { return s.icons.indexOf(iconOf(f)) !== -1; });
+    return c.length === 1 ? c[0] : null;
   }
-  function isHome(f) { var h = home(); return !!h && h.id === f.id; }
-  function setHome(f) { RC.settings.homeFavId = f.id; RC.saveSettings(); }
-  function chooseHome() {
-    if (!favorites.length) { RC.toast("Guarda primeiro a tua casa nos favoritos (☆ Favorito).", 4000); return; }
-    choosingHome = true;
+  function home() { return slotFav("home"); }
+  function isSlot(k, f) { var h = slotFav(k); return !!h && h.id === f.id; }
+  function isHome(f) { return isSlot("home", f); }
+  function setSlot(k, f) { RC.settings[SLOT[k].key] = f.id; RC.saveSettings(); }
+  function setHome(f) { setSlot("home", f); }
+  function chooseSlot(k) {
+    if (!favorites.length) { RC.toast("Guarda primeiro esse sítio nos favoritos (☆ Favorito).", 4000); return; }
+    choosing = k;
     RC.ui.closeAll(); RC.ui.open("fav-sheet"); renderList();
-    RC.toast("🏠 Toca no favorito que é a tua casa.", 5000);
+    RC.toast(SLOT[k].emoji + " Toca no favorito que é " + (k === "home" ? "a tua casa." : "o teu trabalho/escola."), 5000);
+  }
+  function chooseHome() { chooseSlot("home"); }
+  function goSlot(k) {
+    var h = slotFav(k);
+    if (!h) { chooseSlot(k); return; }
+    if (!RC.state.lastLatLng) { RC.toast("Espera pela localização GPS."); return; }
+    RC.ui.closeAll();
+    RC.requestRoute(RC.state.lastLatLng, [h.lat, h.lon], h.name || SLOT[k].name, RC.settings.lastMode || "fast", { auto: true });
   }
   function renderAll() { renderChips(); renderMarkers(); renderList(); updateToggle(); }
 
@@ -182,7 +202,7 @@
 
   RC.favorites = {
     add: add,
-    home: home, chooseHome: chooseHome, list: function () { return favorites.slice(); },
+    home: home, chooseHome: chooseHome, slot: slotFav, goSlot: goSlot, chooseSlot: chooseSlot, list: function () { return favorites.slice(); },
     init: function () {
       layer = L.layerGroup().addTo(RC.map);
       RC.$("btn-fav-toggle").addEventListener("click", toggle);
