@@ -352,7 +352,7 @@
     var remain = Math.max(0, R.meta.total - alongNow);
     var remainDur = RC.eta.remaining(R.c, alongNow);
     if (remainDur == null) remainDur = R.info.duration * (remain / Math.max(1, R.meta.total));
-    if (RC.traffic) remainDur += RC.traffic.delayAhead(alongNow); // filas à frente (TomTom)
+    if (RC.traffic) remainDur += RC.traffic.delayAhead(alongNow, R.c.eta); // filas à frente (TomTom, de mota)
     R.remainDur = remainDur;
     // hora de chegada como terceiro número, do mesmo tamanho (a etiqueta pequena não se lia no guiador)
     var at = new Date(Date.now() + remainDur * 1000), hhmm = ("0" + at.getHours()).slice(-2) + ":" + ("0" + at.getMinutes()).slice(-2);
@@ -375,17 +375,40 @@
 
   /* ---------- Fora da rota ----------
      Rota para um destino: novo caminho até lá. Percurso circular ou sinuoso: volta a juntar-se à rota
-     original um pouco mais à frente, para não perderes o percurso que escolheste. */
+     original um pouco mais à frente, para não perderes o percurso que escolheste.
+     Se saíste de propósito, a app não insiste:
+     - o caminho novo sai no sentido em que vais (rumo do GPS) e parte de onde vais estar daqui a ~3 s;
+     - a estrada que recusaste (o troço da rota logo a seguir a onde a deixaste) fica proibida nesta viagem
+       (até 4 sítios), para não voltar a mandar-te lá;
+     - se o que recusaste era autoestrada/via rápida, os recálculos seguintes fogem delas;
+     - num percurso circular/sinuoso, se recusas a volta à rota, a junção seguinte é bem mais à frente. */
   function reroute(latlng, alongNow) {
     R.rerouting = true; R.offStrikes = 0;
     RC.toast("Fora da rota — a recalcular…", 4000);
-    var mine = R, t = R.target, job;
+    var mine = R, t = R.target, job, st = RC.state;
+    var kmh = st.lastSpeedKmh || 0, hd = kmh >= 12 ? st.lastGoodHeading : null;
+    var from = hd != null ? RC.destPoint(latlng, kmh / 3.6 * 3 / 1000, hd) : latlng; // km
+    // o troço que recusaste: ~120 m depois do último ponto onde ainda ias na rota
+    var left = R.onAlong != null ? R.onAlong : alongNow, cum = R.meta.cum, k = 0;
+    while (k < cum.length - 1 && cum[k] < left + 120) k++;
+    var no = R.coords[k], decl = (t.declined || []).slice(-3);
+    if (no && RC.fastDist(no, latlng) > 50) {
+      decl.push({ s: no[0], n: no[0], w: no[1], e: no[1] });
+      var ref = "";
+      (R.roads || []).forEach(function (r) { if (r.along <= cum[k]) ref = r.ref || ""; });
+      if (/^(A|IC|IP)\s?\d/i.test(ref)) t.noHighways = true;
+    }
+    t.declined = decl;
+    t.rejoinPush = (t.rejoinPush || 0) + 1;
     // o novo caminho respeita o que escolheste: se não pagava, continua sem pagar; se era só alcatrão, também
-    var qo = { free: RC.isFreeRoute(R.c), paved: RC.surface.avoid() && !t.dirtWanted && (R.c.unpavedM || 0) < 50 };
+    var qo = { free: RC.isFreeRoute(R.c), paved: RC.surface.avoid() && !t.dirtWanted && (R.c.unpavedM || 0) < 50,
+      heading: hd, exclude: decl, noHighways: !!t.noHighways };
     if ((t.mode === "fast" || t.mode === "shortest") && t.dest) {
-      job = RC.quickRoute([latlng, t.dest], qo);
+      job = RC.quickRoute([from, t.dest], qo);
     } else {
-      job = rejoin(latlng, mine, Math.min(R.meta.total, alongNow + Math.max(800, 0.08 * (R.meta.total - alongNow))), qo);
+      // a cada recusa seguida, junta-se à rota mais à frente (800 m, depois 2,5 km, depois 5 km…)
+      var push = [800, 2500, 5000, 9000][Math.min(3, t.rejoinPush - 1)];
+      job = rejoin(from, mine, Math.min(R.meta.total, alongNow + Math.max(push, 0.08 * (R.meta.total - alongNow))), qo);
     }
     job.then(function (c) {
       if (R !== mine) return; // entretanto cancelaste ou mudaste de rota
@@ -588,8 +611,12 @@
       if (RC.diag) RC.diag.ev("contrario", Math.round(along));
     }
     if (!R.arrived && !R.rerouting && p.d > 60 && st.lastAccuracy < 50) {
-      if (++R.offStrikes >= 3) { reroute(latlng, along); return; }
-    } else if (p.d <= 40) R.offStrikes = 0;
+      if (++R.offStrikes >= (p.d > 120 ? 2 : 3)) { reroute(latlng, along); return; }
+    } else if (p.d <= 40) {
+      R.offStrikes = 0; R.onAlong = along;
+      // 2 km seguidos na rota: aceitaste-a, as recusas deixam de empurrar a junção para a frente
+      if (R.target.rejoinPush && along - (R.firstOn == null ? (R.firstOn = along) : R.firstOn) > 2000) R.target.rejoinPush = 0;
+    }
 
     // ~8 segundos antes (mínimo 150 m). As curvas leves não se anunciam.
     var warnDist = Math.max(150, (st.lastSpeedKmh || 0) / 3.6 * 8);

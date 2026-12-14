@@ -71,9 +71,12 @@
   /* linha para a opção de rota */
   function line(c) {
     return check(c.coords).then(function (t) {
-      if (!t || t.delay < 120) return null;
+      if (!t) return null;
+      // de mota (passas entre as filas) e sem contar duas vezes a folga da cidade
+      var eff = t.jams.reduce(function (s, j) { return s + effDelay(j, j.from, j.to, c.eta); }, 0);
+      if (eff < 90) return null;
       var big = t.jams.slice().sort(function (x, y) { return y.delay - x.delay; })[0], road = big && roadAt(c, big.from);
-      return "🚦 Trânsito: +" + min(t.delay) + " min" + (big ? " (fila de " + RC.fmtDist(big.to - big.from) + (road ? " na " + road : "") + ")" : "");
+      return "🚦 Trânsito: +" + min(eff) + " min" + (big ? " (fila de " + RC.fmtDist(big.to - big.from) + (road ? " na " + road : "") + ")" : "");
     });
   }
 
@@ -96,12 +99,13 @@
         var seg = []; for (var i = 0; i < p.coords.length; i++) if (p.cum[i] >= j.from && p.cum[i] <= j.to) seg.push(p.coords[i]);
         if (seg.length > 1) layers.push(L.polyline(seg, { color: "#E5484D", weight: 9, opacity: 0.85, lineCap: "round", interactive: false }).addTo(RC.map));
         var id = Math.round(j.from / 500);
-        if (j.delay >= 180 && !said[id] && j.from > now.along) {
+        var ed = effDelay(j, j.from, j.to, now.c && now.c.eta); // de mota
+        if (ed >= 120 && !said[id] && j.from > now.along) {
           said[id] = true;
-          RC.speak("Trânsito daqui a " + RC.sayDist(Math.round((j.from - now.along) / 100) * 100) + ": cerca de " + min(j.delay) + " minutos de atraso.");
+          RC.speak("Trânsito daqui a " + RC.sayDist(Math.round((j.from - now.along) / 100) * 100) + ": cerca de " + min(ed) + " minutos de atraso.");
         }
       });
-      if (delayAhead(now.along) >= 300) faster(now);
+      if (delayAhead(now.along, now.c && now.c.eta) >= 300) faster(now);
     });
   }
 
@@ -142,9 +146,25 @@
       RC.speak("Pronto, vamos pelo caminho mais rápido. Poupas cerca de " + m + " minutos.");
     }).catch(function () { RC.toast("Não consegui preparar esse caminho.", 3000); });
   }
-  // atraso das filas que ainda estão à frente (segundos) — somado à hora de chegada em nav.js
-  function delayAhead(along) {
-    return jams.reduce(function (s, j) { return s + (j.to <= along ? 0 : j.from >= along ? j.delay : j.delay * (j.to - along) / Math.max(1, j.to - j.from)); }, 0);
+  /* Atraso das filas que ainda estão à frente (segundos), somado à hora de chegada em nav.js.
+     O atraso da TomTom é de CARRO: de mota passa-se entre as filas, por isso conta só 40%. E na cidade o
+     tempo da app já leva uma folga para semáforos e trânsito (eta.js): essa folga sai do atraso, para não
+     contar o mesmo trânsito duas vezes (era isto que dava tempos absurdos na cidade). */
+  var MOTO = 0.4;
+  function padIn(eta, a, b) {
+    if (!eta || !eta.segs) return 0;
+    return eta.segs.reduce(function (s, sg) {
+      var o = Math.min(b, sg[1]) - Math.max(a, sg[0]);
+      return o > 0 && sg[2] > sg[4] ? s + (sg[2] - sg[4]) * o / Math.max(1, sg[1] - sg[0]) : s;
+    }, 0);
+  }
+  function effDelay(j, a, b, eta) { return MOTO * Math.max(0, j.delay * (b - a) / Math.max(1, j.to - j.from) - padIn(eta, a, b)); }
+  function delayAhead(along, eta) {
+    return jams.reduce(function (s, j) {
+      if (j.to <= along) return s;
+      var a = Math.max(j.from, along);
+      return s + effDelay(j, a, j.to, eta);
+    }, 0);
   }
   // nova rota (ou recálculo): as filas antigas já não servem; num recálculo só pergunta outra vez passado 1 min
   function begin(silent) { jams = []; ourTime = null; if (!silent) { said = {}; fasterAsked = 0; } clearDraw(); if (!silent || Date.now() - last > 60000) setTimeout(refresh, 3000); }

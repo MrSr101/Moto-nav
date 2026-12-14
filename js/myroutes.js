@@ -1,7 +1,8 @@
 /* myroutes.js — o que a app aprende contigo:
    ⭐ O teu caminho: se chegaste por um caminho diferente do planeado (a app recalculou pelo menos uma vez), o
       resumo de chegada mostra "Guardar o caminho que fiz". Da próxima vez que pedires rota para esse destino
-      (a ≤ 300 m) a partir de perto do mesmo sítio (≤ 2 km), esse caminho aparece como opção extra.
+      (a ≤ 300 m), aparece como opção extra se partires de perto do mesmo sítio (≤ 2 km) OU de qualquer ponto
+      por onde esse caminho passa (≤ 300 m): aí usa o caminho a partir desse ponto.
    🏠 Casa (menu): rota para o favorito com o símbolo 🏠, no último tipo de rota que escolheste; arranca logo
       (se a primeira opção tiver um aviso, mostra as opções, como sempre).
    🏍️ Onde está a mota (menu): onde paraste da última vez (fim de uma viagem, ou parado 2 min depois de andar)
@@ -23,15 +24,29 @@
     RC.save(KEY, list);
     return true;
   }
+  // → { r, pts } (pts = o caminho a partir de onde estás) ou null
   function match(origin, dest) {
     if (!origin || !dest) return null;
-    return list.filter(function (r) { return RC.fastDist(r.dest, dest) < 300 && RC.fastDist(r.from, origin) < 2000; }).pop() || null;
+    for (var i = list.length - 1; i >= 0; i--) {
+      var r = list[i];
+      if (RC.fastDist(r.dest, dest) >= 300) continue;
+      if (RC.fastDist(r.from, origin) < 2000) return { r: r, pts: r.pts };
+      // partes de um sítio por onde o teu caminho passa: o resto dele (pelo menos 1 km até ao fim)
+      var best = -1, bd = 300;
+      r.pts.forEach(function (p, k) { var d = RC.fastDist(p, origin); if (d < bd) { bd = d; best = k; } });
+      if (best >= 0 && best < r.pts.length - 3) {
+        var rest = r.pts.slice(best);
+        if (RC.cumDist(rest).pop() > 1000) return { r: r, pts: [origin].concat(rest) };
+      }
+    }
+    return null;
   }
   // opção extra para requestRoute: segue o teu caminho (com indicações) ou null
   function option(origin, dest) {
-    var m = match(origin, dest);
-    if (!m || !RC.followTrack) return Promise.resolve(null);
-    return RC.followTrack(m.pts).then(function (c) {
+    var mm = match(origin, dest);
+    if (!mm || !RC.followTrack) return Promise.resolve(null);
+    var m = mm.r;
+    return RC.followTrack(mm.pts).then(function (c) {
       if (!c) return null;
       var d = new Date(m.t);
       c.title = "⭐ O teu caminho";

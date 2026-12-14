@@ -1420,9 +1420,10 @@ with sync_playwright() as pw:
     r = page.evaluate("""() => { const d = new Date(); d.setHours(15, 30, 0, 0);
       const c = { coords: [[38.72, -9.14]], duration: 3 * 3600, distance: 100000, meta: { total: 100000 }, unpaved: [{ from: 80000, to: 90000 }] };
       return { line: RC.plancheck._sunLine(c, d.getTime()), none: RC.plancheck._sunLine(Object.assign({}, c, { duration: 600 }), d.getTime()),
-               dec: RC.sun.hhmm(RC.sun.times([38.72, -9.14], new Date(2026, 11, 10, 9)).set), jun: RC.sun.hhmm(RC.sun.times([38.72, -9.14], new Date(2026, 5, 21, 9)).set) }; }""")
+               dec: RC.sun.hhmm(RC.sun.times([38.72, -9.14], new Date(2026, 11, 10, 9)).set), jun: RC.sun.hhmm(RC.sun.times([38.72, -9.14], new Date(2026, 5, 21, 9)).set),
+               hoje: RC.sun.hhmm(RC.sun.times([38.72, -9.14], d).set) }; }""")
     check("pôr do sol em Lisboa certo no inverno e no verão (17:16 e 21:05)", r["dec"] == "17:16" and r["jun"] == "21:05", r)
-    check("opção que chega de noite avisa (e diz quanta terra fica sem luz)", r["line"] and "17:16" in r["line"] and "sem luz" in r["line"] and r["none"] is None, r)
+    check("opção que chega de noite avisa (e diz quanta terra fica sem luz)", r["line"] and r["hoje"] in r["line"] and "sem luz" in r["line"] and r["none"] is None, r)
     r = page.evaluate("""() => { const now = 1e9, h = { time: [], precipitation: [] };
       for (let i = 0; i < 80; i++) { h.time.push(now - i * 3600); h.precipitation.push(i < 10 ? 0.5 : i > 50 ? 0.3 : 0); }
       return [RC.plancheck._mudLevel(h, now, false).level, RC.plancheck._mudLevel(h, now, true).level,
@@ -1754,11 +1755,11 @@ with sync_playwright() as pw:
         check("limite da TomTom onde o OpenStreetMap não tem (70)", page.evaluate("RC.state.limit") == 70, page.evaluate("RC.state.limit"))
 
         # ---------- caminho mais rápido com trânsito ----------
-        state["tt_jam"] = 600; state["tt_fast"] = 300
+        state["tt_jam"] = 2400; state["tt_fast"] = 300  # 40 min de carro → de mota conta ~40%
         n0 = len(page.evaluate("window.__spoken"))
         page.evaluate("RC.traffic.begin(false)"); page.wait_for_timeout(4500)
         ab = page.inner_text("#ask-bar")
-        check("trânsito: fila de 10 min → pergunta 'Caminho X min mais rápido'", "mais rápido" in ab and "Ir" in ab, ab)
+        check("trânsito: fila grande → pergunta 'Caminho X min mais rápido'", "mais rápido" in ab and "Ir" in ab, ab)
         if "Ir" in ab:
             page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'Ir').click()"); page.wait_for_timeout(2500)
             sp = page.evaluate("window.__spoken")[n0:]
@@ -1880,6 +1881,36 @@ with sync_playwright() as pw:
     f2 = page.evaluate("RC.eta.routeFactor(%s, %s)" % (json.dumps(ll(50, 0)), json.dumps(ll(3000, 3000))))
     check("tempo da rota: aprende quanto costumas demorar nesse percurso (2 viagens 25% mais lentas → +15%)", f1 == 1 and abs(f2 - 1.15) < 0.01, [f1, f2])
     page.evaluate("RC.ui.closeAll()")
+
+    # ---------- recálculo que não insiste; grupo "Ir"; o teu caminho a meio ----------
+    page.evaluate("RC.ui.closeAll(); RC.nav.active() && RC.nav.stop(true)"); page.wait_for_timeout(300)
+    page.evaluate("(c) => RC.candidateFromCoords(c).then(cand => RC.nav.start(cand, { dest: c[c.length - 1], label: 'Recalc', mode: 'fast' }))", [ll(40000, y) for y in range(0, 4001, 50)])
+    page.wait_for_timeout(800)
+    for y in range(0, 801, 40):
+        page.evaluate("([la, lo]) => RC.onPosition({coords: {latitude: la, longitude: lo, accuracy: 5, speed: 12, heading: 0}, timestamp: Date.now()})", ll(40000, y))
+    nv = len(state.get("valhalla", []))
+    for x in range(20, 401, 30):
+        page.evaluate("([la, lo]) => RC.onPosition({coords: {latitude: la, longitude: lo, accuracy: 5, speed: 12, heading: 90}, timestamp: Date.now()})", ll(40000 + x, 800))
+        page.wait_for_timeout(60)
+    page.wait_for_timeout(1500)
+    vq = state.get("valhalla", [])[nv:]
+    q = vq[0] if vq else {}
+    hd = (q.get("locations") or [{}])[0].get("heading")
+    check("recálculo: sai no sentido em que vais e não volta à estrada que recusaste", hd is not None and abs(hd - 90) <= 5 and bool(q.get("exclude_polygons")), [hd, bool(q.get("exclude_polygons")), len(vq)])
+    page.evaluate("RC.nav.active() && RC.nav.stop(true)"); page.wait_for_timeout(300)
+    # grupo: Ir ter com alguém
+    page.evaluate("RC.settings.groupTopic = RC.settings.groupTopic || 'rc-teste'; RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
+    page.evaluate("RC.group._onMessage({k: 'p', id: 'rui', n: 'Rui', lat: %f, lon: %f, v: 0, t: Math.round(Date.now() / 1000)})" % tuple(ll(2000, 2500)))
+    page.evaluate("RC.ui.closeAll(); document.getElementById('btn-group').click()"); page.wait_for_timeout(400)
+    has = page.evaluate("!!document.querySelector('.group-go[data-id=\"rui\"]')")
+    if has:
+        page.evaluate("document.querySelector('.group-go[data-id=\"rui\"]').click()"); page.wait_for_timeout(3000)
+    gi = page.evaluate("[RC.nav.active(), RC.nav.active() && RC.nav.progress().target.follow, document.getElementById('search-label').textContent, !!(RC.lastChoices && RC.lastChoices.length)]")
+    check("grupo: '🧭 Ir' faz a rota até essa pessoa", has and gi[1] == "rui", gi)
+    page.evaluate("RC.nav.active() && RC.nav.stop(true); RC.ui.closeAll()"); page.wait_for_timeout(300)
+    # o teu caminho: partindo de um ponto por onde ele passa
+    m = page.evaluate("(a) => { const r = RC.myRoutes.match(a[0], a[1]); return r && [r.pts.length, r.pts[0]]; }", [ll(1500, 1510), ll(3000, 3000)])
+    check("⭐ o teu caminho: também serve se partires de um ponto por onde ele passa", m and abs(m[1][0] - ll(1500, 1510)[0]) < 1e-6, m)
 
     # (contexto à parte)
     ctx2 = browser.new_context(viewport={"width": 412, "height": 860}, service_workers="block")

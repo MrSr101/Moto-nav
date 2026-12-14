@@ -19,8 +19,11 @@
       costume — 40% com uma viagem, 60% com duas, 80% com três ou mais (as últimas 5 contam). */
 "use strict";
 (function (RC) {
-  var KEY = "motonav_eta_v1", K = 600; // K: quantos segundos de "experiência" valem os valores de partida
-  var PRIOR = { osrm: { U: 1.35, R: 0.92, H: 0.95 }, valhalla: { U: 1.25, R: 0.8, H: 0.95 } };
+  // K: quantos segundos de "experiência" valem os valores de partida (300 s: o teu ritmo manda depressa)
+  // cidade: de mota passa-se entre os carros parados, por isso a folga de partida é pequena (era 1,35/1,25 e
+  // dava tempos muito altos na cidade, dez. 2026)
+  var KEY = "motonav_eta_v1", K = 300;
+  var PRIOR = { osrm: { U: 1.15, R: 0.92, H: 0.95 }, valhalla: { U: 1.05, R: 0.8, H: 0.95 } };
   var st = RC.load(KEY, {});
   var RKEY = "motonav_eta_routes_v1", hist = RC.load(RKEY, []);
   function same(h, from, to) { return RC.fastDist(h.f, from) < 800 && RC.fastDist(h.t, to) < 300; }

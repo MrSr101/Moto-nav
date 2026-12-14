@@ -31,6 +31,7 @@
     if (!d || d.id === me()) return;
     if (d.k === "p" && isFinite(d.lat)) {
       var m = members[d.id] || (members[d.id] = {});
+      setTimeout(function () { moved(d.id); }, 0); // se estás a ir ter com ele, a rota acompanha-o
       m.n = d.n; m.lat = d.lat; m.lon = d.lon; m.v = d.v; m.t = d.t || Date.now() / 1000;
       pin(m);
       if (RC.$("group-sheet").classList.contains("open")) render();
@@ -107,6 +108,30 @@
     });
   }
 
+  /* 🧭 Ir ter com alguém do grupo: rota até onde está agora. Enquanto lá vais, se ele andar mais de 400 m,
+     a rota acompanha-o (no máximo de 2 em 2 min, sem falar); quando estás a menos de 150 m, chegaste. */
+  var following = null, followAt = 0;
+  function goTo(id) {
+    var m = members[id], at = RC.state.lastLatLng;
+    if (!m) return;
+    if (!at) { RC.toast("Espera pela localização GPS."); return; }
+    following = id; followAt = Date.now();
+    RC.ui.closeAll();
+    RC.requestRoute(at, [m.lat, m.lon], m.n || "Amigo", S.lastMode || "fast", { auto: true, follow: id });
+  }
+  function moved(id) {
+    var m = members[id], p = RC.nav.progress();
+    if (id !== following || !m || !p || !p.target || p.target.follow !== id) return;
+    if (RC.fastDist(p.target.dest, [m.lat, m.lon]) < 400 || Date.now() - followAt < 120000) return;
+    followAt = Date.now();
+    var at = RC.state.lastLatLng; if (!at) return;
+    RC.quickRoute([at, [m.lat, m.lon]], { free: S.tollPref === "without", heading: (RC.state.lastSpeedKmh || 0) >= 12 ? RC.state.lastGoodHeading : null }).then(function (c) {
+      var now = RC.nav.progress();
+      if (!c || !now || now.target.follow !== id) return;
+      var t = Object.assign({}, now.target, { dest: [m.lat, m.lon] });
+      RC.nav.start(c, t, "", "quiet");
+    }).catch(function () {});
+  }
   function render() {
     var body = RC.$("group-body");
     if (!body) return;
@@ -120,13 +145,14 @@
     ids.forEach(function (id) {
       var m = members[id], ago = Math.round((now - m.t) / 60);
       html += '<div class="near-row"><span class="near-ic">🏍️</span><span>' + RC.escHtml(m.n) + "</span><small>" + (at ? RC.fmtDist(RC.fastDist(at, [m.lat, m.lon])) + " · " : "") +
-        (ago < 1 ? "agora" : "há " + ago + " min") + "</small></div>";
+        (ago < 1 ? "agora" : "há " + ago + " min") + '</small><button class="group-go" data-id="' + RC.escHtml(id) + '">🧭 Ir</button></div>';
     });
     if (!ids.length) html += '<div class="note">À espera dos outros… envia-lhes o convite.</div>';
     html += '<div class="arrival-btns"><button class="btn-secondary" id="btn-group-invite">📤 Convidar</button>' +
       (RC.nav.active() ? '<button class="btn-secondary" id="btn-group-route">🧭 Enviar a minha rota</button>' : "") +
       '<button class="btn-secondary" id="btn-group-leave">Sair</button></div>';
     body.innerHTML = html;
+    body.querySelectorAll(".group-go").forEach(function (b) { b.onclick = function () { goTo(b.dataset.id); }; });
     RC.$("btn-group-invite").onclick = invite;
     RC.$("btn-group-leave").onclick = leave;
     if (RC.$("btn-group-route")) RC.$("btn-group-route").onclick = sendRoute;

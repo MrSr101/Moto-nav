@@ -147,6 +147,10 @@
     else if (S.tollPref === "without") co.use_ferry = 0; // o ferry também se paga
     var body = { costing: costing, costing_options: {}, directions_options: { units: "km", language: "pt-PT" },
       locations: points.map(function (p, i) { return { lat: +p[0].toFixed(6), lon: +p[1].toFixed(6), type: i === 0 || i === points.length - 1 ? "break" : "through" }; }) };
+    // recálculo a andar: sai no sentido em que vais (nada de "inverte a marcha" logo à partida)
+    if (opts.heading != null) { body.locations[0].heading = Math.round((opts.heading + 360) % 360); body.locations[0].heading_tolerance = 50; }
+    // já recusaste a autoestrada nesta viagem: o Valhalla foge mais delas
+    if (opts.noHighways) co.use_highways = 0.15;
     body.costing_options[costing] = co;
     if (opts.alternates && points.length === 2) body.alternates = opts.alternates;
     // zonas onde não pode passar (praças e pórticos): retângulos [[sul, oeste], [norte, este]]
@@ -792,7 +796,7 @@
       // o teu caminho também cumpre as regras: "Sem portagens" é sempre sem portagens, "Só alcatrão" sempre sem terra
       if (my && !(S.tollPref === "without" && !isFree(my)) && !(RC.surface.avoid() && mode !== "offroad" && (my.unpavedM || 0) >= 50)) list = list.concat([my]);
       if (!list.length) return failed();
-      var target = { dest: dest, label: label_, mode: mode, dirtWanted: mode === "offroad" };
+      var target = { dest: dest, label: label_, mode: mode, dirtWanted: mode === "offroad", follow: opts.follow };
       var intro = (mode === "curvy" || mode === "curvy_tight") && list.length === 1 ? "Não encontrei alternativas com mais curvas aqui, vou pelo caminho mais direto."
         : mode === "offroad" && !(list[0].unpavedM >= 50) ? "Não encontrei estradas de terra por aqui, vou pelo caminho normal." : "";
       // uma só opção vai logo, a não ser que tenha um aviso (paga portagem com "Sem", ou tem terra com "Só alcatrão");
@@ -876,12 +880,17 @@
      não deve pagar (Valhalla sem portagens nem ferry); opts.paved: sem terra. A OSRM fica de reserva. */
   RC.quickRoute = function (points, opts) {
     opts = opts || {};
+    // heading: rumo de quem vai a andar (a OSRM só aceita sair por estradas nesse sentido, ±50°)
+    var bear = opts.heading != null ? "&bearings=" + Math.round((opts.heading + 360) % 360) + ",50" + new Array(points.length).join(";") : "";
     function viaOsrm() {
-      return osrmRoutes(points).then(function (rs) { return rs.length ? RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; }) : null; });
+      return osrmRoutes(points, bear).then(function (rs) {
+        if (!rs.length && bear) return osrmRoutes(points); // sem estrada nesse sentido (rotunda, beco): sem rumo
+        return rs;
+      }).then(function (rs) { return rs.length ? RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; }) : null; });
     }
-    if (!opts.free && !opts.paved && !opts.exclude) return viaOsrm();
-    // exclude: zonas a evitar (estrada cortada — incidents.js), só o Valhalla sabe fugir delas
-    return valhallaRoutes(points, { tolls: opts.free ? 0 : 0.5, ferry: opts.free ? 0 : 0.5, paved: !!opts.paved, exclude: opts.exclude }).then(function (rs) {
+    if (!opts.free && !opts.paved && !(opts.exclude && opts.exclude.length) && !opts.noHighways) return viaOsrm();
+    // exclude: zonas a evitar (estrada cortada — incidents.js; estrada que recusaste no recálculo), só o Valhalla sabe
+    return valhallaRoutes(points, { tolls: opts.free ? 0 : 0.5, ferry: opts.free ? 0 : 0.5, paved: !!opts.paved, exclude: opts.exclude, heading: opts.heading, noHighways: opts.noHighways }).then(function (rs) {
       if (!rs.length) return viaOsrm();
       return RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; });
     }, viaOsrm);
