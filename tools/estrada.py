@@ -122,6 +122,17 @@ def main():
                 a2 = page.evaluate("(p => p ? p.along : null)(RC.nav.progress())")
                 if a2 is None:
                     break
+                # a app recalculou (fora do desvio de teste): o condutor segue a rota NOVA a partir de onde está,
+                # como faria na estrada (antes continuava na linha antiga e a app recalculava outra vez e outra vez)
+                np = page.evaluate("(p => p && {coords: p.coords, total: p.total})(RC.nav.progress())")
+                if np and np["coords"] and (len(np["coords"]) != len(coords) or abs(np["total"] - total) > 1):
+                    coords, total = np["coords"], np["total"]; cum = [0]
+                    for kk in range(1, len(coords)):
+                        la1, lo1 = coords[kk - 1]; la2, lo2 = coords[kk]
+                        cum.append(cum[-1] + math.hypot((la2 - la1) * 111320, (lo2 - lo1) * 111320 * math.cos(math.radians(la1))))
+                    best = min(range(len(coords)), key=lambda q: (coords[q][0] - p[0]) ** 2 + ((coords[q][1] - p[1]) * math.cos(math.radians(p[0]))) ** 2)
+                    d, k, alongs = cum[best], best, []
+                    continue
                 if alongs and a2 < alongs[-1] - 120:
                     backs += 1
                 alongs.append(a2)
