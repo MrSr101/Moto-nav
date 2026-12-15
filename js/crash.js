@@ -85,7 +85,7 @@
     var url = "https://ntfy.sh/" + alertTopic();
     var text = "Se eu cair de mota, a app Rota Curva envia um alerta com a minha localização. Para o receberes: instala a app gratuita \"ntfy\" (Play Store / App Store), toca em + e subscreve: " + alertTopic() + " (ou abre " + url + ")";
     if (navigator.share) navigator.share({ title: "Alertas de queda", text: text }).catch(function () {});
-    else window.prompt("Envia isto à pessoa que deve receber os alertas:", text);
+    else RC.showText("Envia isto à pessoa que deve receber os alertas", text);
   }
 
   RC.crash = {

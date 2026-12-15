@@ -59,11 +59,14 @@
     if (!RC.live.active()) RC.$("live-dot").classList.remove("show");
     render();
   }
+  // o teu nome no grupo (só pergunta uma vez) → Promise<true|false>
   function askName() {
-    var n = window.prompt("O teu nome no grupo:", S.riderName || "");
-    if (n == null) return false;
-    S.riderName = n.trim().slice(0, 20) || "Motard"; RC.saveSettings();
-    return true;
+    if (S.riderName) return Promise.resolve(true);
+    return RC.prompt("O teu nome no grupo", "", { ok: "Continuar", placeholder: "Ex.: David" }).then(function (n) {
+      if (n == null) return false;
+      S.riderName = n.trim().slice(0, 20) || "Motard"; RC.saveSettings();
+      return true;
+    });
   }
   function invite() {
     var url = link(), text = "Anda comigo na Rota Curva (grupo):";
@@ -71,17 +74,21 @@
     else if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { RC.toast("Link copiado — envia-o ao grupo.", 4000); }, function () {});
   }
   function create() {
-    if (!S.riderName && !askName()) return;
-    S.groupTopic = "rc-g-" + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 10); RC.saveSettings();
-    connect(); render(); invite();
+    askName().then(function (ok) {
+      if (!ok) return;
+      S.groupTopic = "rc-g-" + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 10); RC.saveSettings();
+      connect(); render(); invite();
+    });
   }
   function join(topic) {
     if (S.groupTopic === topic) return;
     RC.ask("👥 Entrar no grupo?", [["Entrar", function () {
-      if (!S.riderName && !askName()) return;
-      if (S.groupTopic) leave();
-      S.groupTopic = topic; RC.saveSettings(); connect();
-      RC.toast("👥 Estás no grupo. Os outros aparecem no mapa.", 4000);
+      askName().then(function (ok) {
+        if (!ok) return;
+        if (S.groupTopic) leave();
+        S.groupTopic = topic; RC.saveSettings(); connect();
+        RC.toast("👥 Estás no grupo. Os outros aparecem no mapa.", 4000);
+      });
     }], ["Não"]], 60000);
   }
 

@@ -25,7 +25,10 @@ import android.speech.tts.TextToSpeech;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
+import android.graphics.Color;
 import android.view.Display;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
 import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
@@ -344,6 +347,25 @@ public class MainActivity extends Activity {
         }
         /* ecrã sempre ligado só quando faz falta (a andar ou em viagem): parado muito tempo, o Android apaga-o
            como de costume (poupa a bateria); a página decide (js/power.js) */
+        // toque com resposta (como nas apps): vibração curtinha do próprio sistema, sem licença extra
+        @JavascriptInterface public void haptic() {
+            ui.post(() -> { if (web != null) web.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); });
+        }
+        // barras do telemóvel (hora/bateria em cima, botões em baixo) com a cor do tema da app
+        @JavascriptInterface public void bars(String hex, boolean light) {
+            ui.post(() -> {
+                try {
+                    int c = Color.parseColor(hex);
+                    getWindow().setStatusBarColor(c);
+                    getWindow().setNavigationBarColor(c);
+                    View d = getWindow().getDecorView();
+                    int f = d.getSystemUiVisibility();
+                    if (Build.VERSION.SDK_INT >= 23) f = light ? (f | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) : (f & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+                    if (Build.VERSION.SDK_INT >= 26) f = light ? (f | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR) : (f & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                    d.setSystemUiVisibility(f);
+                } catch (Exception e) { /* cor estranha: fica como está */ }
+            });
+        }
         @JavascriptInterface public void keepScreen(boolean on) {
             ui.post(() -> {
                 if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

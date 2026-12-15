@@ -109,8 +109,9 @@
       });
       // tocar no nome: ir para lá. Mudar o nome: no lápis
       function rename() {
-        var n = window.prompt("Novo nome para este favorito:", f.name);
-        if (n && n.trim()) { f.name = n.trim(); save(); RC.toast("Nome alterado."); }
+        RC.prompt("Nome do favorito", f.name).then(function (n) {
+          if (n && n.trim()) { f.name = n.trim(); save(); RC.toast("Nome alterado."); }
+        });
       }
       // a escolher a Casa (menu 🏠 Casa sem casa definida): tocar no nome escolhe-a e vai para lá
       row.querySelector(".nm").addEventListener("click", function () {
@@ -130,9 +131,11 @@
       var delBtn = document.createElement("button");
       delBtn.className = "del"; delBtn.textContent = "✕";
       delBtn.addEventListener("click", function () {
-        if (!window.confirm('Remover "' + f.name + '" dos favoritos?')) return;
-        favorites = favorites.filter(function (x) { return x.id !== f.id; });
-        save();
+        RC.confirm('Remover "' + f.name + '" dos favoritos?', { ok: "Remover", danger: true }).then(function (ok) {
+          if (!ok) return;
+          favorites = favorites.filter(function (x) { return x.id !== f.id; });
+          save();
+        });
       });
       row.appendChild(goBtn); row.appendChild(delBtn);
       el.appendChild(row);
@@ -184,12 +187,15 @@
     if (existing) {
       favorites = favorites.filter(function (f) { return f.id !== existing.id; });
       RC.toast("Removido dos favoritos.");
+      save();
     } else {
-      var name = window.prompt("Nome para este favorito:", dest.label || "Local") || dest.label || "Local";
-      favorites.push({ id: "f" + Date.now(), name: name, lat: dest.latlng[0], lon: dest.latlng[1] });
-      RC.toast("Guardado nos favoritos.");
+      RC.prompt("Nome do favorito", dest.label || "Local").then(function (name) {
+        if (name === null) return;
+        favorites.push({ id: "f" + Date.now(), name: name.trim() || dest.label || "Local", lat: dest.latlng[0], lon: dest.latlng[1] });
+        RC.toast("Guardado nos favoritos.");
+        save();
+      });
     }
-    save();
   }
 
   // acrescenta (ou atualiza, se já existir no mesmo sítio) um favorito

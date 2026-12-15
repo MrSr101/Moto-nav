@@ -171,11 +171,14 @@
     RC.toast("A procurar \"" + p.name + "\"…", 5000);
     return placeLatLng(p).then(function (latlng) {
       if (!latlng) { RC.toast("Não consegui encontrar a localização de \"" + p.name + "\".", 6000); return false; }
-      var name = ask ? (window.prompt("Nome para este favorito:", p.name) || p.name) : p.name;
-      RC.favorites.add(name, latlng);
-      RC.toast("★ Guardado nos favoritos: " + name, 4000);
-      RC.ui.chooseDest(latlng, name);
-      return true;
+      return (ask ? RC.prompt("Nome do favorito", p.name) : Promise.resolve(p.name)).then(function (n) {
+        if (n === null) return false;
+        var name = n.trim() || p.name;
+        RC.favorites.add(name, latlng);
+        RC.toast("★ Guardado nos favoritos: " + name, 4000);
+        RC.ui.chooseDest(latlng, name);
+        return true;
+      });
     });
   }
 
@@ -202,15 +205,14 @@
         var cb = navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText().catch(function () { return ""; }) : Promise.resolve("");
         cb.then(function (clip) {
           clip = (clip || "").trim();
-          var t = window.prompt(question, clip.length < 600 ? clip : "");
-          if (t) importText(t, ask);
+          RC.prompt(question, clip.length < 600 ? clip : "", { ok: "Importar", placeholder: "Cola aqui" }).then(function (t) { if (t) importText(t, ask); });
         });
       }
       RC.$("btn-import-gmaps").addEventListener("click", function () {
-        fromClipboard("Cola aqui o link de Direções do Google Maps (com origem e destino):", false);
+        fromClipboard("Link de Direções do Google Maps (com origem e destino)", false);
       });
       RC.$("btn-import-fav").addEventListener("click", function () {
-        fromClipboard("Cola aqui o que copiaste do Google Maps (link, morada, coordenadas ou Plus Code):", true);
+        fromClipboard("O que copiaste do Google Maps (link, morada, coordenadas ou Plus Code)", true);
       });
       // aberta a partir de "Partilhar" noutra app (ex.: Google Maps)
       var q = new URLSearchParams(location.search);

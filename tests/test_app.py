@@ -17,6 +17,14 @@ os.makedirs(OUT, exist_ok=True)
 
 LAT0, LON0 = 38.75, -9.25
 COS0 = math.cos(math.radians(LAT0))
+def answer(page, value=None, wait=300):
+    """Responde à pergunta da própria app (dialog.js): escreve o valor (se houver) e carrega no botão principal."""
+    page.wait_for_selector(".dlg.open", timeout=5000)
+    if value is not None:
+        page.fill(".dlg.open .dlg-input", value)
+    page.click(".dlg.open .dlg-ok"); page.wait_for_timeout(wait)
+
+
 def ll(x, y):  # metros (x = este, y = norte) -> [lat, lon]
     return [LAT0 + y / 111320.0, LON0 + x / (111320.0 * COS0)]
 
@@ -675,8 +683,7 @@ with sync_playwright() as pw:
     page.click("#btn-favs"); page.wait_for_timeout(300)
     page.screenshot(path=os.path.join(OUT, "favoritos.png"))
     check("Favoritos abrem numa lista própria", visible_open(page, "#fav-sheet") and page.locator("#fav-sheet .fav-list-item").count() >= 1)
-    page.once("dialog", lambda d: d.accept("Casa da Mãe"))
-    page.locator(".fav-list-item .fav-edit").last.click(); page.wait_for_timeout(300)
+    page.locator(".fav-list-item .fav-edit").last.click(); answer(page, "Casa da Mãe")
     check("mudar o nome de um favorito", "Casa da Mãe" in (page.evaluate("localStorage.getItem('motonav_favorites_v1')") or ""))
     page.go_back(); page.wait_for_timeout(300)
     check("não deixa afastar até ao mundo inteiro", page.evaluate("RC.map.getMinZoom()") >= 5)
@@ -781,8 +788,7 @@ with sync_playwright() as pw:
     # cópia de segurança por link
     page.evaluate("localStorage.removeItem('motonav_favorites_v1')")
     code = page.evaluate("RC.backup.encode(JSON.stringify([['Casa da Avó', 3870000, -914000]]))")
-    page.once("dialog", lambda d: d.accept())
-    page.goto("https://app.test/index.html#fav=" + code); page.wait_for_timeout(2000)
+    page.goto("https://app.test/index.html#fav=" + code); page.wait_for_timeout(2000); answer(page)
     check("link de favoritos junta os favoritos no outro telemóvel", "Casa da Avó" in (page.evaluate("localStorage.getItem('motonav_favorites_v1')") or ""))
 
     # partilhar posição ao vivo
@@ -792,6 +798,7 @@ with sync_playwright() as pw:
     posts = state.get("ntfy", [])
     check("partilha ao vivo publica a posição", any('"v":60' in (b or "") and "priority=min" in u for u, b in posts), posts[-2:])
     check("indicador de partilha visível", page.locator("#live-dot").is_visible())
+    page.evaluate("RC.dialog.close()")  # sem área de transferência no teste: a app mostra o link para copiar
     page.click("#btn-live"); page.go_back(); page.wait_for_timeout(200)
     page.goto("https://app.test/index.html#ver=rc-abcdefgh12345678"); page.wait_for_timeout(2500)
     check("quem tem o link vê a mota no mapa", page.locator(".live-pin").count() == 1 and "87 km/h" in page.locator("#viewer-bar").inner_text(), page.locator("#viewer-bar").inner_text())
@@ -1358,8 +1365,7 @@ with sync_playwright() as pw:
     check("Viagens divididas por dias (título Hoje com os km do dia)", page.locator("#navs-list .day-head").first.inner_text().startswith("Hoje"))
     page.locator("#navs-list .trip-main").first.click(); page.wait_for_timeout(400)
     check("Viagens: tocar mostra os dados da viagem", visible_open(page, "#tripd-sheet") and "TERMINADA ANTES" in page.evaluate("document.getElementById('tripd-body').innerText").upper())
-    page.once("dialog", lambda d: d.accept())
-    page.click("#btn-tripd-del"); page.wait_for_timeout(600)
+    page.click("#btn-tripd-del"); answer(page, wait=600)
     check("Viagens: apagar na app", visible_open(page, "#navs-sheet") and page.locator("#navs-list .trip-main").count() == len(rows) - 1)
     page.evaluate("RC.ui.closeAll()"); page.wait_for_timeout(400)
     ic = page.evaluate("['Ginásio', 'Escola Básica', 'Estética', 'Casa da Aldeia'].map(n => RC.favIcon({ name: n }))")
@@ -1654,8 +1660,7 @@ with sync_playwright() as pw:
     page.evaluate("RC.ui.closeAll()")
     p = ll(700, 700)
     page.evaluate("([la, lo]) => RC.map.fire('contextmenu', { latlng: L.latLng(la, lo) })", p); page.wait_for_timeout(200)
-    page.once("dialog", lambda d: d.accept("Intermarché"))
-    page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent.includes('Bomba')).click()"); page.wait_for_timeout(300)
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent.includes('Bomba')).click()"); answer(page, "Intermarché")
     r = page.evaluate("([la, lo]) => RC.poi.rowsNear([la, lo], 0).then(rs => rs.filter(x => x.type === 'amenity=fuel' && x.name === 'Intermarché').length)", p)
     check("toque longo no mapa → ⛽ Bomba: fica nas bombas da app (autonomia e pesquisas)", r == 1, r)
 
@@ -1676,9 +1681,9 @@ with sync_playwright() as pw:
     # ---------- ⭐ troços ----------
     track = [ll(20000, y) for y in range(0, 2001, 20)]
     page.evaluate("(pts) => RC.segments.pick(pts)", track); page.wait_for_timeout(500)
-    page.once("dialog", lambda d: d.accept("Serra"))
     for y in (200, 1500):
         page.evaluate("([la, lo]) => RC.map.fire('click', { latlng: L.latLng(la, lo) })", ll(20005, y)); page.wait_for_timeout(200)
+    answer(page, "Serra")
     segs = page.evaluate("RC.segments.list()")
     check("⭐ marcar troço: toca no início e no fim da volta no mapa", len(segs) == 1 and segs[0]["name"] == "Serra" and 1200 < segs[0]["len"] < 1400, segs and [segs[0]["name"], segs[0]["len"]])
     n0 = len(page.evaluate("window.__spoken"))

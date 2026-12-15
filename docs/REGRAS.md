@@ -54,3 +54,10 @@ Linhas do mapa em SVG com `padding: 0.6` (não usar `preferCanvas`: as camadas a
 A rota ativa vai no pane `routePane` (z 350, entre o mapa e os marcadores), criado DENTRO do `rotatePane` do
 leaflet-rotate (fora dele a linha não acompanha o mapa e desaparece), com `mix-blend-mode` (screen no escuro,
 multiply no claro) e largura que acompanha o zoom: o David quer que pareça parte do mapa e não uma linha por cima.
+
+## Parecer uma app (dez. 2026)
+- Nunca `window.prompt/confirm/alert`: usar `RC.prompt / RC.confirm / RC.showText` (dialog.js).
+- Ícones do menu: símbolos SVG de linha no início do `index.html` (`#i-…`, traço 1,9, pontas redondas), num quadrado
+  com `--accent-dim`. Emojis só no mapa (locais, bombas, polícia…) e nas mensagens.
+- Etiquetas em letra normal (nada de MAIÚSCULAS pequenas). Toque: o botão encolhe (`scale(.96)`) e, na app
+  Android, vibra de leve (`RC.haptic`). Barras do telemóvel com a cor do tema (`RCAndroid.bars`).

@@ -18,6 +18,11 @@ window.RC = window.RC || {};
   });
 
   RC.$ = function (id) { return document.getElementById(id); };
+  // toque com resposta: vibração curtinha (só na app Android 1.7+, que a faz sem pedir licença)
+  RC.haptic = function () { var A = window.RCAndroid; if (A && A.haptic) try { A.haptic(); } catch (e) { /* app antiga */ } };
+  document.addEventListener("click", function (e) {
+    if (e.target && e.target.closest && e.target.closest("button, .menu-tile, .sheet-opt, .near-row, .fav-sym")) RC.haptic();
+  }, true);
   // muda o texto só se for diferente (escrever o mesmo obriga o navegador a refazer a página: gasta bateria)
   RC.setText = function (el, t) { if (el && el.textContent !== t) el.textContent = t; };
 

@@ -36,11 +36,13 @@
       var part = a < b ? line.slice(a, b + 1) : line.slice(b, a + 1).reverse();
       var pts = RC.resample(part, 25), len = RC.cumDist(pts).pop();
       if (len < 300) { RC.toast("O troço tem de ter pelo menos 300 m.", 3000); return; }
-      var name = window.prompt("Nome do troço:", "Troço " + (segs.length + 1));
-      if (name === null) return;
-      segs.push({ id: "s" + Date.now(), name: name.trim() || "Troço", pts: pts.map(function (p) { return [+p[0].toFixed(5), +p[1].toFixed(5)]; }), len: Math.round(len), best: null, last: null, n: 0 });
-      save();
-      RC.toast("⭐ " + name + " (" + RC.fmtDist(len) + "): a partir de agora conto o teu tempo sempre que lá passares.", 5000);
+      RC.prompt("Nome do troço", "Troço " + (segs.length + 1)).then(function (name) {
+        if (name === null) return;
+        name = name.trim() || "Troço";
+        segs.push({ id: "s" + Date.now(), name: name, pts: pts.map(function (p) { return [+p[0].toFixed(5), +p[1].toFixed(5)]; }), len: Math.round(len), best: null, last: null, n: 0 });
+        save();
+        RC.toast("⭐ " + name + " (" + RC.fmtDist(len) + "): a partir de agora conto o teu tempo sempre que lá passares.", 5000);
+      });
     };
     setTimeout(function () { RC.map.on("click", picking); }, 300);
   }
@@ -86,7 +88,7 @@
         '</small></span></div><button class="bike-done seg-del" data-i="' + i + '" aria-label="Apagar">🗑</button></div>';
     }).join("");
     box.querySelectorAll(".seg-del").forEach(function (b) {
-      b.onclick = function () { if (!window.confirm("Apagar este troço?")) return; segs.splice(+b.dataset.i, 1); save(); render(); };
+      b.onclick = function () { RC.confirm("Apagar este troço?", { ok: "Apagar", danger: true }).then(function (ok) { if (ok) { segs.splice(+b.dataset.i, 1); save(); render(); } }); };
     });
   }
 

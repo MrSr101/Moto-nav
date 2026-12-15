@@ -44,7 +44,7 @@
     set(true);
     var url = link(), text = "Segue a minha volta de mota ao vivo:";
     if (navigator.share) navigator.share({ title: "Rota Curva ao vivo", text: text, url: url }).catch(function () {});
-    else if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { RC.toast("Link copiado — envia-o a quem te quiser seguir.", 5000); }, function () { window.prompt("Envia este link a quem te quiser seguir:", url); });
+    else if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { RC.toast("Link copiado — envia-o a quem te quiser seguir.", 5000); }, function () { RC.showText("Envia este link a quem te quiser seguir", url); });
     RC.toast("📡 A partilhar a tua posição de 20 em 20 segundos.", 4000);
   }
 

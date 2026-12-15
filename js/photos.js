@@ -141,8 +141,9 @@
     RC.$("photo-when").textContent = d.toLocaleDateString("pt-PT", { day: "numeric", month: "long", year: "numeric" }) + " · " + RC.sun.hhmm(p.t);
     RC.$("btn-photo-go").onclick = function () { RC.ui.close("photo-sheet"); if (RC.nav.active()) RC.nav.detour([p.lat, p.lon], "a foto"); else RC.ui.chooseDest([p.lat, p.lon], "Foto de " + d.toLocaleDateString("pt-PT")); };
     RC.$("btn-photo-del").onclick = function () {
-      if (!window.confirm("Apagar esta foto?")) return;
-      RC.db.del("photos", p.id).then(function () { RC.ui.close("photo-sheet"); draw(); });
+      RC.confirm("Apagar esta foto?", { ok: "Apagar", danger: true }).then(function (ok) {
+        if (ok) RC.db.del("photos", p.id).then(function () { RC.ui.close("photo-sheet"); draw(); });
+      });
     };
     RC.ui.open("photo-sheet");
   }

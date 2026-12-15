@@ -88,7 +88,7 @@
   .drawer.open { transform: translateX(0); }
   .drawer h2 { font-size: 18px; margin: 0 0 18px 0; }
   .field-group { margin-bottom: 24px; }
-  .field-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 10px; display: block; }
+  .field-label { font-size: 14px; font-weight: 700; color: var(--text); margin-bottom: 10px; display: block; }
   .seg { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; border: 1px solid var(--line); }
   .seg button { flex: 1; border: none; background: transparent; color: var(--muted); padding: 14px 4px; border-radius: 9px; font-size: 14px; font-weight: 600; font-family: inherit; min-height: 48px; }
   .seg button.active { background: var(--accent); color: #05221D; }
@@ -236,9 +236,11 @@
 
 /* ---- menu Viagem ---- */
 .menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.menu-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 76px; padding: 12px 14px; border-radius: 16px;
+/* ícone à esquerda e nome ao lado (mais compacto: o menu todo cabe com menos deslizar) */
+.menu-tile { display: grid; grid-template-columns: 40px 1fr; grid-template-rows: 1fr auto; column-gap: 10px; align-items: center; align-content: center; min-height: 62px; padding: 10px 12px; border-radius: 16px; line-height: 1.2;
   background: var(--surface-2); border: 1px solid var(--line); color: var(--text); font-family: inherit; font-size: 14px; font-weight: 600; text-align: left; }
-.menu-tile span { font-size: 22px; }
+.menu-tile .mi { grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-dim); color: var(--accent); display: flex; align-items: center; justify-content: center; }
+.menu-tile .mi svg { width: 22px; height: 22px; }
 .menu-tile.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .num-input { width: 110px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); font-family: inherit; font-size: 15px; text-align: right; }
 /* indicadores pequenos por cima da velocidade (só aparecem quando ativos) */
@@ -300,7 +302,7 @@ body.routing .plan-btn { bottom: 168px; }
 /* ---- rota "pintada" no mapa (ver nav.js) ---- */
 .route-pane { mix-blend-mode: screen; }
 :root[data-theme="light"] .route-pane { mix-blend-mode: multiply; }
-.menu-tile small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.menu-tile small { grid-column: 2; font-size: 12px; font-weight: 500; color: var(--muted); }
 /* estrada em que vais: placa em cima, ao centro, entre o inclinómetro e a meteorologia */
 .road-sign { position: absolute; z-index: 19; left: 50%; top: calc(var(--top-h, 76px) + 8px); transform: translate(-50%, -6px);
   max-width: calc(100vw - 244px); min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 4px; border-radius: 10px;
@@ -437,7 +439,7 @@ body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.8
 .layer-row.active i { background: var(--accent); }
 .layer-row.active i::after { left: 21px; }
 /* perto de ti */
-.near-title { margin: 10px 2px 6px; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.near-title { margin: 14px 2px 6px; font-size: 14px; font-weight: 700; color: var(--text); }
 .near-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; margin-bottom: 8px; padding: 8px 14px; border-radius: 14px;
   background: var(--surface-2); border: 1px solid var(--line); color: var(--text); font-family: inherit; font-size: 15px; font-weight: 600; text-align: left; }
 .near-row .near-ic { font-size: 22px; }
@@ -484,3 +486,36 @@ body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.8
 .fav-more button:disabled { opacity: .45; }
 .fav-home { padding: 1px 6px; border-radius: 6px; background: var(--accent); color: #062; font-size: 10px; font-weight: 800; vertical-align: 1px; }
 .group-go { flex: none; margin-left: 8px; min-height: 36px; padding: 0 12px; border-radius: 12px; background: var(--accent); color: #062; border: 0; font: inherit; font-weight: 800; font-size: 13px; }
+
+/* ---------- comportar-se como uma app, não como uma página ----------
+   nada de selecionar texto nem menus de "copiar" ao carregar com o dedo (só nos campos de escrever);
+   cada toque dá resposta: o botão encolhe um pouco (e na app Android vibra de leve) */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+img, svg { -webkit-user-drag: none; }
+button, .menu-tile, .sheet-opt, .chip, .icon-btn, .near-row { transition: transform .09s ease, background-color .15s ease, opacity .15s ease; }
+button:active, .menu-tile:active, .sheet-opt:active, .icon-btn:active, .search-chip:active { transform: scale(.96); }
+button:focus-visible, .sheet-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.select { -webkit-appearance: none; appearance: none; width: 100%; min-height: 48px; padding: 0 40px 0 14px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238B979B' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center;
+  color: var(--text); font: inherit; font-size: 14px; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { button:active, .menu-tile:active, .sheet-opt:active, .icon-btn:active { transform: none; } }
+
+/* perguntas da app (dialog.js) */
+.dlg-scrim { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.5); opacity: 0; pointer-events: none; transition: opacity .18s ease; }
+.dlg-scrim.open { opacity: 1; pointer-events: auto; }
+.dlg { position: fixed; z-index: 91; left: 50%; top: 50%; width: min(360px, calc(100vw - 40px)); transform: translate(-50%, -46%) scale(.96); opacity: 0; pointer-events: none;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 24px; padding: 22px 20px 14px; box-shadow: 0 24px 60px rgba(0,0,0,.45);
+  transition: transform .2s cubic-bezier(.2,.8,.2,1), opacity .16s ease; }
+.dlg.open { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); }
+.dlg-title { margin: 0 0 14px; font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 18px; font-weight: 700; line-height: 1.3; }
+.dlg-text { margin: 2px 0 18px; font-size: 16px; line-height: 1.45; }
+.dlg-input { width: 100%; min-height: 52px; padding: 0 14px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-size: 17px; outline: none; }
+.dlg-input:focus { border-color: var(--accent); }
+.dlg-area { min-height: 110px; padding: 12px 14px; font-size: 13px; line-height: 1.4; resize: none; }
+.dlg-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
+.dlg-btns button { min-height: 48px; padding: 0 18px; border-radius: 14px; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 15px; font-weight: 800; }
+.dlg-btns .dlg-cancel { color: var(--muted); }
+.dlg-btns .dlg-ok { background: var(--accent); color: #05221D; }
+html[data-theme="light"] .dlg-btns .dlg-ok { color: #fff; }
+.dlg-btns .dlg-ok.danger { background: var(--danger); color: #fff; }

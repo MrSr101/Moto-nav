@@ -18,17 +18,19 @@
     var url = appUrl() + "#fav=" + b64enc(JSON.stringify(data));
     var text = "Os meus " + favs.length + " favoritos da Rota Curva. Abre este link no telemóvel onde os queres:";
     if (navigator.share) navigator.share({ title: "Favoritos Rota Curva", text: text, url: url }).catch(function () {});
-    else if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { RC.toast("Link copiado — cola-o no outro telemóvel.", 5000); }, function () { window.prompt("Copia este link e abre-o no outro telemóvel:", url); });
-    else window.prompt("Copia este link e abre-o no outro telemóvel:", url);
+    else if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { RC.toast("Link copiado — cola-o no outro telemóvel.", 5000); }, function () { RC.showText("Copia este link e abre-o no outro telemóvel", url); });
+    else RC.showText("Copia este link e abre-o no outro telemóvel", url);
   }
 
   function receiveFavs(code) {
     var data;
     try { data = JSON.parse(b64dec(code)); } catch (e) { RC.toast("Este link de favoritos está estragado."); return; }
     if (!Array.isArray(data) || !data.length) return;
-    if (!window.confirm("Juntar " + data.length + " favoritos aos teus?")) return;
-    data.forEach(function (d) { RC.favorites.add(String(d[0]), [d[1] / 1e5, d[2] / 1e5]); });
-    RC.toast("★ " + data.length + " favoritos importados.", 4000);
+    RC.confirm("Juntar " + data.length + " favoritos aos teus?", { ok: "Juntar" }).then(function (ok) {
+      if (!ok) return;
+      data.forEach(function (d) { RC.favorites.add(String(d[0]), [d[1] / 1e5, d[2] / 1e5]); });
+      RC.toast("★ " + data.length + " favoritos importados.", 4000);
+    });
   }
 
   function saveFile() {
@@ -44,15 +46,17 @@
       try { d = JSON.parse(f.text); } catch (e) { d = null; }
       if (!d || d.app !== "rota-curva") { RC.toast("Este ficheiro não é uma cópia da Rota Curva."); return; }
       var nf = (d.favorites || []).length, nr = (d.radars || []).length;
-      if (!window.confirm("Juntar " + nf + " favoritos e " + nr + " radares, e repor as definições desta cópia?")) return;
-      (d.favorites || []).forEach(function (x) { RC.favorites.add(x.name, [x.lat, x.lon]); });
-      var mine = RC.load(RAD, []), ids = {};
-      mine.forEach(function (r) { ids[r.id] = 1; });
-      (d.radars || []).forEach(function (r) { if (!ids[r.id]) mine.push(r); });
-      RC.save(RAD, mine);
-      if (d.settings) { Object.assign(RC.settings, d.settings); RC.saveSettings(); }
-      RC.toast("Cópia restaurada. A recarregar…", 2500);
-      setTimeout(function () { location.reload(); }, 1500);
+      return RC.confirm("Juntar " + nf + " favoritos e " + nr + " radares, e repor as definições desta cópia?", { ok: "Restaurar" }).then(function (ok) {
+        if (!ok) return;
+        (d.favorites || []).forEach(function (x) { RC.favorites.add(x.name, [x.lat, x.lon]); });
+        var mine = RC.load(RAD, []), ids = {};
+        mine.forEach(function (r) { ids[r.id] = 1; });
+        (d.radars || []).forEach(function (r) { if (!ids[r.id]) mine.push(r); });
+        RC.save(RAD, mine);
+        if (d.settings) { Object.assign(RC.settings, d.settings); RC.saveSettings(); }
+        RC.toast("Cópia restaurada. A recarregar…", 2500);
+        setTimeout(function () { location.reload(); }, 1500);
+      });
     });
   }
 

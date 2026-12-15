@@ -67,9 +67,11 @@
     manual.forEach(function (r) {
       var m = L.marker([r.lat, r.lon], { icon: L.divIcon({ className: "", html: '<div class="radar-pin"></div>', iconSize: [17, 17], iconAnchor: [8, 8] }) }).addTo(manualLayer);
       m.on("click", function () {
-        if (!window.confirm("Remover este radar?")) return;
-        manual = manual.filter(function (x) { return x.id !== r.id; });
-        RC.save(MANUAL_KEY, manual); renderManual(); rebuildBuckets();
+        RC.confirm("Remover este radar?", { ok: "Remover", danger: true }).then(function (ok) {
+          if (!ok) return;
+          manual = manual.filter(function (x) { return x.id !== r.id; });
+          RC.save(MANUAL_KEY, manual); renderManual(); rebuildBuckets();
+        });
       });
     });
   }
@@ -215,15 +217,17 @@
     RC.map.on("contextmenu", function (e) {
       var ll = [e.latlng.lat, e.latlng.lng];
       RC.ask("Marcar aqui:", [["📷 Radar", function () {
-        var sp = window.prompt("Limite de velocidade aqui, em km/h (deixa em branco se não souberes):", "");
-        if (sp === null) return;
-        manual.push({ id: "u" + Date.now(), lat: ll[0], lon: ll[1], maxspeed: sp && /^\d+$/.test(sp.trim()) ? +sp.trim() : 0 });
-        RC.save(MANUAL_KEY, manual); renderManual(); rebuildBuckets();
+        RC.prompt("Limite de velocidade no radar (km/h)", "", { type: "number", placeholder: "Em branco se não souberes" }).then(function (sp) {
+          if (sp === null) return;
+          manual.push({ id: "u" + Date.now(), lat: ll[0], lon: ll[1], maxspeed: sp && /^\d+$/.test(sp.trim()) ? +sp.trim() : 0 });
+          RC.save(MANUAL_KEY, manual); renderManual(); rebuildBuckets();
+        });
       }], ["⛽ Bomba", function () {
-        var nm = window.prompt("Nome da bomba (ex.: Intermarché):", "");
-        if (nm === null) return;
-        RC.poi.addMine("amenity=fuel", ll, nm.trim() || "Bomba");
-        RC.toast("⛽ Bomba guardada: conta para a autonomia e as pesquisas.", 3500);
+        RC.prompt("Nome da bomba", "", { placeholder: "Ex.: Intermarché" }).then(function (nm) {
+          if (nm === null) return;
+          RC.poi.addMine("amenity=fuel", ll, nm.trim() || "Bomba");
+          RC.toast("⛽ Bomba guardada: conta para a autonomia e as pesquisas.", 3500);
+        });
       }], ["👮 Polícia", function () { if (RC.police) RC.police.report(ll, null); }], ["✕"]], 15000);
     });
   }

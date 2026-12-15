@@ -89,9 +89,11 @@
         return;
       }
       if (g.wpts.length) {
-        if (!window.confirm("Este GPX só tem " + g.wpts.length + " pontos soltos. Guardar nos favoritos?")) return;
-        g.wpts.forEach(function (p, i) { RC.favorites.add(p[2] || name + " " + (i + 1), [p[0], p[1]]); });
-        RC.toast("★ " + g.wpts.length + " favoritos importados.");
+        RC.confirm("Este GPX só tem " + g.wpts.length + " pontos soltos. Guardar nos favoritos?", { ok: "Guardar" }).then(function (ok) {
+          if (!ok) return;
+          g.wpts.forEach(function (p, i) { RC.favorites.add(p[2] || name + " " + (i + 1), [p[0], p[1]]); });
+          RC.toast("★ " + g.wpts.length + " favoritos importados.");
+        });
         return;
       }
       RC.toast("Não encontrei nenhum percurso nem pontos neste ficheiro.");
@@ -165,8 +167,9 @@
       if (RC.segments) RC.segments.pick(t.pts);
     };
     RC.$("btn-tripd-del").onclick = function () {
-      if (!window.confirm(t.kind === "nav" ? "Apagar esta viagem?" : "Apagar esta volta?")) return;
-      RC.db.del("trips", t.id).then(function () { RC.ui.close("tripd-sheet"); RC.ui.open(from); if (t.kind === "nav") renderNavs(); else renderList(); });
+      RC.confirm(t.kind === "nav" ? "Apagar esta viagem?" : "Apagar esta volta?", { ok: "Apagar", danger: true }).then(function (ok) {
+        if (ok) RC.db.del("trips", t.id).then(function () { RC.ui.close("tripd-sheet"); RC.ui.open(from); if (t.kind === "nav") renderNavs(); else renderList(); });
+      });
     };
     RC.ui.open("tripd-sheet");
   }
@@ -224,7 +227,7 @@
         row.querySelector(".trip-main").addEventListener("click", function () { detail(t, "navs-sheet"); });
         var del = document.createElement("button");
         del.className = "trip-btn"; del.textContent = "✕"; del.title = "Apagar"; del.setAttribute("aria-label", "Apagar");
-        del.addEventListener("click", function () { if (window.confirm("Apagar esta viagem?")) RC.db.del("trips", t.id).then(renderNavs); });
+        del.addEventListener("click", function () { RC.confirm("Apagar esta viagem?", { ok: "Apagar", danger: true }).then(function (ok) { if (ok) RC.db.del("trips", t.id).then(renderNavs); }); });
         row.appendChild(del);
         el.appendChild(row);
       });
@@ -250,7 +253,7 @@
         row.querySelector(".trip-main").addEventListener("click", function () { detail(t); }); // toca na volta: os dados todos
         [["🗺", "Ver no mapa", function () { showTrip(t); }],
          ["⤓", "GPX", function () { RC.download("volta-" + new Date(t.start).toISOString().slice(0, 10) + ".gpx", toGPX("Volta " + fmtDate(t.start), t.pts), "application/gpx+xml"); }],
-         ["✕", "Apagar", function () { if (window.confirm("Apagar esta volta?")) RC.db.del("trips", t.id).then(renderList); }]].forEach(function (b) {
+         ["✕", "Apagar", function () { RC.confirm("Apagar esta volta?", { ok: "Apagar", danger: true }).then(function (ok) { if (ok) RC.db.del("trips", t.id).then(renderList); }); }]].forEach(function (b) {
           var btn = document.createElement("button");
           btn.className = "trip-btn"; btn.textContent = b[0]; btn.title = b[1]; btn.setAttribute("aria-label", b[1]);
           btn.addEventListener("click", b[2]);
