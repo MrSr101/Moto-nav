@@ -267,12 +267,16 @@
     });
     slider.addEventListener("input", function (e) { setLoopKm(+e.target.value); });
     // menu Viagem: tudo o que não é preciso o tempo todo fica aqui, para o ecrã não encher
-    $("btn-plan-trip").addEventListener("click", function () {
+    function openMenu() {
       RC.fuel.render();
       $("btn-gpx-export").style.display = RC.nav.active() ? "" : "none";
       $("btn-refuel").style.display = RC.fuel.enabled() ? "" : "none";
       openPanel("trip-sheet");
-    });
+    }
+    $("btn-plan-trip").addEventListener("click", openMenu);
+    // a andar não há ☰ no ecrã: tocar no painel dos números (ou no desenho da curva) abre o menu
+    document.querySelector(".hud-bottom").addEventListener("click", function (e) { if (!e.target.closest("button")) openMenu(); });
+    $("curve-box").addEventListener("click", openMenu);
     $("btn-open-loop").addEventListener("click", function () { openPanel("loop-sheet"); });
     $("btn-trips").addEventListener("click", function () { openPanel("trips-sheet"); RC.trips.renderList(); });
     $("btn-navs").addEventListener("click", function () { openPanel("navs-sheet"); RC.trips.renderNavs(); });
@@ -318,12 +322,14 @@
     $("btn-recenter").addEventListener("click", RC.recenter);
 
     // definições
-    $("btn-settings").addEventListener("click", function () {
+    function openSettings() {
       RC.fuel.render();
       RC.offmap.status();
       openPanel("drawer");
       RC.poi.status().then(function (t) { $("data-status").textContent = t; });
-    });
+    }
+    $("btn-settings").addEventListener("click", openSettings); // escondido: as Definições abrem-se no menu
+    $("btn-menu-settings").addEventListener("click", openSettings);
     $("btn-close-drawer").addEventListener("click", function () { closePanel("drawer"); });
     var paintTheme = seg("theme-seg", function (v) { return v === S.theme; }, function (v) { S.theme = v; applyTheme(); });
     $("btn-theme").addEventListener("click", function () {

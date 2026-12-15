@@ -47,8 +47,10 @@ O telemóvel vai no guiador de uma CFMoto 450MT (ao lado do painel, um pouco lon
 Aspeto "painel" (dez. 2026, `css/look.css`; o aspeto antigo está no ramo `aspeto-antigo`): barras fixas e opacas em vez
 de cartões a flutuar. Em pé: barra de cima (pesquisa, ou com rota o bloco lilás da próxima viragem `#turn-box` + destino
 e ✕) e painel em baixo (velocidade à esquerda, três números, ☰ à direita). Deitado (`orientation: landscape` e altura
-≤ 560 px): coluna de instrumentos à esquerda (`--side`, 232 px) com viragem, destino, velocidade, números e a fila
-☰/tema/definições no fundo; o `#map` começa a seguir a ela. Inclinómetro, tempo e placa da estrada por cima do mapa;
+≤ 560 px): coluna de instrumentos à esquerda (`--side`, 232 px) com viragem, destino, desenho da próxima curva
+(`#curve-box`: forma da estrada com a cor da gravidade, virada para onde vais), velocidade e números; o `#map` começa
+a seguir a ela. Sem botões de tema nem de definições no ecrã (Definições é a última peça do menu). Parado há ☰; a andar
+não: tocar no painel dos números (ou no desenho da curva) abre o menu. Inclinómetro, tempo e placa da estrada por cima do mapa;
 painéis como painel à esquerda. O botão de centrar só aparece quando deixas de seguir (`body.following`).
 Testes "deitado": os comandos tapam < 12% do mapa e o mapa fica com ≥ 70% da largura.
 Menu Viagem: grelha de 4 (ícone em cima, nome por baixo); Casa e Trabalho/Escola lado a lado.

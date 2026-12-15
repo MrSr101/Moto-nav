@@ -52,6 +52,58 @@
     RC.setText(RC.$("turn-name"), name || (next && next.tn.exit ? "Saída" : ""));
   }
 
+  /* ---------- desenho da próxima curva (coluna da esquerda, deitado) ----------
+     a forma da estrada com a cor da gravidade (a mesma do mapa), virada para o sentido em que vais e
+     com 120 m antes e depois; só as curvas que se dizem em voz alta, até 1,5 km à frente.
+     Redesenha de 10 em 10 m. */
+  function curveBox(along) {
+    var box = RC.$("curve-box");
+    if (!box) return;
+    var ev = R.meta.events, cum = R.meta.cum, c = R.coords, e = null;
+    for (var i = 0; i < ev.length; i++) {
+      if (cum[ev[i].endIdx] < along) continue;
+      if (ev[i].distAlong - along > 1500) break;
+      if (RC.curveBand(ev[i].angle) === RC.CURVE_BANDS[0]) continue;
+      e = ev[i]; break;
+    }
+    if (!e) { if (box._key) { box._key = ""; box.classList.remove("show"); } return; }
+    var ahead = Math.max(0, e.distAlong - along), key = e.startIdx + "|" + Math.round(ahead / 10);
+    if (box._key === key) return;
+    var first = !box._key || box._key.split("|")[0] !== String(e.startIdx);
+    box._key = key;
+    RC.$("curve-dist").innerHTML = ahead < 15 ? "agora" : units(RC.fmtDist(ahead));
+    box.classList.add("show");
+    if (!first && ahead > 120) return; // longe da curva o desenho é sempre o mesmo: só muda a distância
+    var d0 = Math.max(along, e.distAlong - 120), d1 = Math.min(cum[cum.length - 1], cum[e.endIdx] + 120);
+    var lat0 = c[e.startIdx][0], kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540, lng0 = c[e.startIdx][1];
+    var pts = [], k;
+    for (k = 0; k < c.length && cum[k] < d0; k++);
+    k = Math.max(0, k - 1);
+    for (; k < c.length && cum[k] <= d1 + 1; k++) pts.push({ x: (c[k][1] - lng0) * kx, y: (c[k][0] - lat0) * ky, d: cum[k], i: k });
+    if (pts.length < 3) { box.classList.remove("show"); box._key = ""; return; }
+    // o sentido em que se chega à curva fica para cima
+    var p0 = pts[0], pa = pts[pts.length - 1];
+    for (var q = 1; q < pts.length; q++) if (pts[q].d - p0.d >= 40 || pts[q].i >= e.startIdx) { pa = pts[q]; break; }
+    var th = Math.atan2(pa.x - p0.x, pa.y - p0.y), co = Math.cos(th), si = Math.sin(th);
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    pts.forEach(function (p) {
+      var x = p.x * co - p.y * si, y = -(p.x * si + p.y * co);
+      p.sx = x; p.sy = y;
+      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+    });
+    var w = Math.max(maxX - minX, 60), h = Math.max(maxY - minY, 60), pad = Math.max(w, h) * 0.12;
+    var cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    function path(list) { return list.map(function (p, n) { return (n ? "L" : "M") + p.sx.toFixed(1) + " " + p.sy.toFixed(1); }).join(""); }
+    var core = pts.filter(function (p) { return p.i >= e.startIdx - 1 && p.i <= e.endIdx + 1; });
+    var band = RC.curveBand(e.angle), last = band === RC.CURVE_BANDS[RC.CURVE_BANDS.length - 1];
+    var svg = RC.$("curve-svg");
+    svg.setAttribute("viewBox", (cx - w / 2 - pad).toFixed(1) + " " + (cy - h / 2 - pad).toFixed(1) + " " + (w + 2 * pad).toFixed(1) + " " + (h + 2 * pad).toFixed(1));
+    svg.innerHTML = '<path class="cv-road" d="' + path(pts) + '"/>' +
+      (last ? '<path class="cv-edge" d="' + path(core) + '"/>' : "") +
+      '<path class="cv-curve" style="stroke:' + band.color + '" d="' + path(core) + '"/>' +
+      (d0 === along ? '<circle class="cv-you" cx="' + p0.sx.toFixed(1) + '" cy="' + p0.sy.toFixed(1) + '" r="' + ((Math.max(w, h) + 2 * pad) * 0.045).toFixed(1) + '"/>' : "");
+  }
+
   function setChip(label, sub) {
     RC.$("search-chip").classList.toggle("has-route", !!R);
     document.body.classList.toggle("routing", !!R);
@@ -251,6 +303,8 @@
   RC.navBackground = { showNotif: showNotif, hideNotif: hideNotif, askNotify: askNotify, riding: riding, text: notifText }; // testes, voltas e app Android
 
   function clear(keepVoice) {
+    var cb = RC.$("curve-box");
+    if (cb) { cb._key = ""; cb.classList.remove("show"); }
     hideNotif();
     if (RC.diag) RC.diag.end();
     RC.eta.end();
@@ -711,6 +765,7 @@
     // próxima indicação no ecrã, na linha por baixo do destino
     R.next = next;
     turnBox(next, along);
+    curveBox(along);
     RC.setText(RC.$("search-sub"), next && next.ahead < 5000
       ? next.tn.icon + " " + RC.fmtDist(Math.max(0, next.ahead)) + (next.tn.name ? " · " + next.tn.name : "")
       : R.subDefault);

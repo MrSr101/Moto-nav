@@ -17,6 +17,16 @@ os.makedirs(OUT, exist_ok=True)
 
 LAT0, LON0 = 38.75, -9.25
 COS0 = math.cos(math.radians(LAT0))
+def open_menu(page):
+    # parado há ☰; a andar não há botões: toca-se no painel dos números
+    if page.is_visible("#btn-plan-trip"): page.click("#btn-plan-trip")
+    else: page.click("#status-pod")
+
+
+def open_settings(page):
+    open_menu(page); page.wait_for_timeout(150); page.click("#btn-menu-settings")
+
+
 def answer(page, value=None, wait=300):
     """Responde à pergunta da própria app (dialog.js): escreve o valor (se houver) e carrega no botão principal."""
     page.wait_for_selector(".dlg.open", timeout=5000)
@@ -499,7 +509,7 @@ with sync_playwright() as pw:
     page.wait_for_timeout(2800)
 
     # ---------- definições: mostrar todos os radares ----------
-    page.click("#btn-settings"); page.wait_for_timeout(300)
+    open_settings(page); page.wait_for_timeout(300)
     page.click('#radar-seg button[data-v="all"]')
     check("opção 'Todos' mostra todos os radares", n_circles() == 7, n_circles())
     check("velocidade média desenhada como troço contínuo (não um ponto)", page.evaluate("document.querySelectorAll('path[stroke-dasharray=\"10 7\"]').length") >= 1)
@@ -579,7 +589,7 @@ with sync_playwright() as pw:
     page.screenshot(path=os.path.join(OUT, "tempo.png"))
     page.go_back(); page.wait_for_timeout(300)
     page.evaluate("RC.nav.clear()")
-    page.click("#btn-settings"); page.wait_for_timeout(200)
+    open_settings(page); page.wait_for_timeout(200)
     page.evaluate("window.__spoken = []"); page.click("#btn-voice-test")
     check("botão de ouvir exemplo da voz", any("curva apertada" in s for s in page.evaluate("window.__spoken")))
     check("distâncias ditas como uma pessoa", page.evaluate("[RC.sayDist(1500), RC.sayDist(320), RC.sayDur(4500)]") == ["um quilómetro e meio", "300 metros", "uma hora e 15 minutos"],
@@ -588,14 +598,14 @@ with sync_playwright() as pw:
 
     # ---------- percurso circular: 3 direções ----------
     state["mode"] = "loop"
-    page.click("#btn-plan-trip"); page.wait_for_timeout(150); page.click("#btn-open-loop"); page.wait_for_timeout(200)
+    open_menu(page); page.wait_for_timeout(150); page.click("#btn-open-loop"); page.wait_for_timeout(200)
     page.click("#btn-confirm-loop"); page.wait_for_timeout(2500)
     opts = page.locator("#route-choices-list .sheet-opt b").all_inner_texts()
     check("percurso circular oferece direções", len(opts) >= 1 and all(o.startswith("Para ") for o in opts), opts)
     page.go_back(); page.wait_for_timeout(300)
 
     # ---------- inclinómetro com giroscópio simulado ----------
-    page.click("#btn-settings"); page.click('#lean-seg button[data-v="on"]'); page.go_back(); page.wait_for_timeout(200)
+    open_settings(page); page.click('#lean-seg button[data-v="on"]'); page.go_back(); page.wait_for_timeout(200)
     page.evaluate("RC.state.lastSpeedKmh = 72")
     page.evaluate("""() => new Promise(res => { let i = 0; const t = setInterval(() => {
         RC.state.lastSpeedKmh = 72; const e = new Event('devicemotion');
@@ -609,7 +619,7 @@ with sync_playwright() as pw:
     # ---------- percurso circular de terra ----------
     page.evaluate("RC.nav.clear()")
     state["mode"] = "loopdirt"; state["osrm"] = []
-    page.click("#btn-plan-trip"); page.wait_for_timeout(150); page.click("#btn-open-loop"); page.wait_for_timeout(200)
+    open_menu(page); page.wait_for_timeout(150); page.click("#btn-open-loop"); page.wait_for_timeout(200)
     page.click('#loop-style-seg button[data-v="dirt"]')
     page.click("#btn-confirm-loop"); page.wait_for_timeout(3500)
     subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
@@ -618,7 +628,7 @@ with sync_playwright() as pw:
           any(q.get("costing") == "motorcycle" and q["costing_options"]["motorcycle"].get("use_trails") == 1 for q in state.get("valhalla", [])))
     page.go_back(); page.wait_for_timeout(300)
     state["osrm"] = []
-    page.click("#btn-plan-trip"); page.wait_for_timeout(150); page.click("#btn-open-loop"); page.wait_for_timeout(200)
+    open_menu(page); page.wait_for_timeout(150); page.click("#btn-open-loop"); page.wait_for_timeout(200)
     page.click('#loop-style-seg button[data-v="fast"]')
     page.click("#btn-confirm-loop"); page.wait_for_timeout(3500)
     subs = page.locator("#route-choices-list .sheet-opt span").all_inner_texts()
@@ -677,7 +687,7 @@ with sync_playwright() as pw:
 
     # ---------- favoritos: mudar o nome; mapa só com um mundo ----------
     page.evaluate("RC.favorites.add('Sitio X', %s)" % json.dumps(ll(100, 100)))
-    page.click("#btn-plan-trip"); page.wait_for_timeout(300)
+    open_menu(page); page.wait_for_timeout(300)
     check("menu Viagem tem a pasta Favoritos (com quantos são)", "1 sítio" in page.inner_text("#btn-favs") or "sítios" in page.inner_text("#btn-favs"), page.inner_text("#btn-favs"))
     page.screenshot(path=os.path.join(OUT, "menu_viagem.png"))
     page.click("#btn-favs"); page.wait_for_timeout(300)
@@ -737,7 +747,7 @@ with sync_playwright() as pw:
     page.evaluate("RC.nav.clear()"); state["mode"] = "single"
 
     # menu Viagem
-    page.click("#btn-plan-trip"); page.wait_for_timeout(300)
+    open_menu(page); page.wait_for_timeout(300)
     check("menu Viagem abre com as opções", visible_open(page, "#trip-sheet") and page.locator(".menu-tile:visible").count() >= 4)
     check("sem rota, não mostra 'Rota em GPX'", not page.locator("#btn-gpx-export").is_visible())
     page.screenshot(path=os.path.join(OUT, "menu.png"))
@@ -750,7 +760,7 @@ with sync_playwright() as pw:
     page.go_back(); page.wait_for_timeout(300)
 
     # autonomia
-    page.click("#btn-settings"); page.wait_for_timeout(200)
+    open_settings(page); page.wait_for_timeout(200)
     page.fill("#fuel-avg", "4"); page.dispatch_event("#fuel-avg", "change")
     page.fill("#tank-l", "17,5"); page.dispatch_event("#tank-l", "change")
     check("autonomia = litros ÷ consumo médio (17,5 L a 4 L/100 km = 437 km)", page.evaluate("Math.round(RC.fuel.capKm())") == 438, page.evaluate("RC.fuel.capKm()"))
@@ -776,7 +786,7 @@ with sync_playwright() as pw:
     page.evaluate("(() => { const t = RC.trips.current(); t.pts.forEach((p, i) => p[2] -= 400 - i * 10); })()")
     page.evaluate("RC.trips.onPosition(%s, 0, 5)" % json.dumps(ll(0, 2400)))
     page.evaluate("RC.trips._finish()"); page.wait_for_timeout(500)
-    page.click("#btn-plan-trip"); page.wait_for_timeout(200); page.click("#btn-trips"); page.wait_for_timeout(600)
+    open_menu(page); page.wait_for_timeout(200); page.click("#btn-trips"); page.wait_for_timeout(600)
     rows = page.locator(".trip-row").all_inner_texts()
     check("volta aparece na lista com km", len(rows) == 1 and "2,4 km" in rows[0], rows)
     page.screenshot(path=os.path.join(OUT, "voltas.png"))
@@ -794,7 +804,7 @@ with sync_playwright() as pw:
     # partilhar posição ao vivo
     page.evaluate("RC.state.lastLatLng = %s; RC.state.lastSpeedKmh = 60" % json.dumps(ll(0, 0)))
     page.evaluate("navigator.share = undefined")
-    page.click("#btn-plan-trip"); page.wait_for_timeout(200); page.click("#btn-live"); page.wait_for_timeout(800)
+    open_menu(page); page.wait_for_timeout(200); page.click("#btn-live"); page.wait_for_timeout(800)
     posts = state.get("ntfy", [])
     check("partilha ao vivo publica a posição", any('"v":60' in (b or "") and "priority=min" in u for u, b in posts), posts[-2:])
     check("indicador de partilha visível", page.locator("#live-dot").is_visible())
@@ -805,7 +815,7 @@ with sync_playwright() as pw:
 
     # deteção de queda
     page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
-    page.click("#btn-settings"); page.click('#crash-seg button[data-v="on"]'); page.go_back(); page.wait_for_timeout(200)
+    open_settings(page); page.click('#crash-seg button[data-v="on"]'); page.go_back(); page.wait_for_timeout(200)
     shake = "(g) => { const e = new Event('devicemotion'); e.accelerationIncludingGravity = {x: 0, y: 0, z: g * 9.81}; window.dispatchEvent(e); }"
     page.evaluate("RC.crash.onSpeed(70)")
     page.evaluate(shake, 1.3)  # travagem forte: não conta
@@ -843,7 +853,7 @@ with sync_playwright() as pw:
     page.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: %f, heading: 180}})" % (ll(5000, 2480)[0], ll(5000, 2480)[1], 40 / 3.6))
     page.wait_for_timeout(300)
     check("no sentido contrário usa o outro limite (50) e não fica vermelho a 40", page.locator("#limit-sign").inner_text() == "50" and "over" not in (page.get_attribute("#speed-val", "class") or ""))
-    page.click("#btn-settings"); page.click('#limit-seg button[data-v="off"]'); page.go_back(); page.wait_for_timeout(200)
+    open_settings(page); page.click('#limit-seg button[data-v="off"]'); page.go_back(); page.wait_for_timeout(200)
     check("esconder o limite nas Definições", not page.locator("#limit-sign").is_visible())
 
     # ---------- mapa de Portugal sem rede (descarrega sozinho ao abrir) ----------
@@ -851,12 +861,12 @@ with sync_playwright() as pw:
     check("descarrega o mapa sem rede sozinho, aos bocados", page.evaluate("RC.offmap.ready()") and state.get("mapchunks", 0) >= MAP_JSON["chunks"], state.get("mapchunks"))
     got = page.evaluate("RC.offmap.source.getBytes(50, 200).then(r => Array.from(new Uint8Array(r.data)))")
     check("lê o mapa guardado entre bocados sem erros", bytes(got) == MAP_BYTES[50:250])
-    page.click("#btn-settings"); page.wait_for_timeout(200)
+    open_settings(page); page.wait_for_timeout(200)
     page.click('#mapstyle-seg button[data-v="pt"]'); page.wait_for_timeout(1500)
     check("estilo 'Sem rede' desenha o mapa guardado", page.evaluate("Object.values(RC.map._layers).some(l => l.constructor && l.renderTile)") or page.locator(".leaflet-tile-pane canvas").count() > 0,
           page.locator(".leaflet-tile-pane canvas").count())
     page.click('#mapstyle-seg button[data-v="osmfr"]'); page.go_back(); page.wait_for_timeout(300)
-    page.click("#btn-settings"); page.wait_for_timeout(200)
+    open_settings(page); page.wait_for_timeout(200)
     check("Definições mostram o mapa sem rede pronto", "pronto" in page.locator("#drawer #btn-offline").inner_text().lower(), page.locator("#btn-offline").inner_text())
     check("Definições sem as descrições compridas", page.locator("#drawer .note").count() <= 1, page.locator("#drawer .note").count())
     page.go_back()
@@ -880,8 +890,10 @@ with sync_playwright() as pw:
     page.evaluate("RC.ui.chooseDest(%s, 'Teste')" % json.dumps(ll(0, 3000)))
     page.click("#btn-confirm-route"); page.wait_for_timeout(1500)
     page.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 10, heading: 0}})" % tuple(ll(0, 20)))
-    a, b = page.locator("#btn-plan-trip").bounding_box(), page.locator(".route-metric").first.bounding_box()
-    check("☰ e km restantes não ficam um em cima do outro", a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"] or a["x"] >= b["x"] + b["width"] or b["x"] >= a["x"] + a["width"], (a, b))
+    check("a andar não há ☰, tema nem definições no ecrã", not any(page.is_visible(x) for x in ("#btn-plan-trip", "#btn-theme", "#btn-settings")))
+    page.click("#status-pod"); page.wait_for_timeout(300)
+    check("tocar nos números abre o menu", page.evaluate("document.getElementById('trip-sheet').classList.contains('open')"))
+    page.evaluate("RC.ui.closeAll()"); page.wait_for_timeout(200)
 
     # ---------- chegada estacionando um pouco antes do fim ----------
     page.evaluate("window.__spoken = []")
@@ -980,13 +992,13 @@ with sync_playwright() as pw:
     check("autonomia: e dá para anular (Não contar)", page.locator("text=Não contar").count() >= 1)
     page.locator("text=Não contar").first.click(); page.wait_for_timeout(200)
     check("autonomia: Não contar tira os km outra vez", page.evaluate("Math.round(RC.fuel.left())") == left)
-    page.click("#btn-settings"); page.wait_for_timeout(200)
+    open_settings(page); page.wait_for_timeout(200)
     lit = page.input_value("#tank-now")
     check("Definições mostram os litros que ainda tens", abs(float(lit.replace(",", ".")) - left * 5 / 100) <= 0.1, lit)
     page.fill("#tank-now", "2,5"); page.dispatch_event("#tank-now", "change")
     check("acertar à mão os litros (2,5 L a 5 L/100 km = 50 km)", page.evaluate("Math.round(RC.fuel.left())") == 50)
     page.go_back(); page.wait_for_timeout(200)
-    page.click("#btn-plan-trip"); page.wait_for_timeout(200); page.click("#btn-refuel"); page.go_back(); page.wait_for_timeout(200)
+    open_menu(page); page.wait_for_timeout(200); page.click("#btn-refuel"); page.go_back(); page.wait_for_timeout(200)
     check("só volta a encher com 'Atestei'", page.evaluate("Math.round(RC.fuel.left())") == 200)
 
     # ---------- rota "pintada" no mapa ----------
@@ -1103,18 +1115,18 @@ with sync_playwright() as pw:
     check("a placa desaparece ao terminar a rota", "show" not in page.evaluate("document.getElementById('road-sign').className"))
 
     # ---------- arrastar painéis ----------
-    page.click("#btn-plan-trip"); page.wait_for_timeout(400)
+    open_menu(page); page.wait_for_timeout(400)
     hb = page.locator("#trip-sheet .sheet-handle").bounding_box()
     page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2); page.mouse.down()
     for k in range(1, 9): page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2 + k * 30); page.wait_for_timeout(16)
     page.mouse.up(); page.wait_for_timeout(500)
     check("arrastar o menu Viagem para baixo fecha-o", not visible_open(page, "#trip-sheet"))
-    page.click("#btn-plan-trip"); page.wait_for_timeout(400)
+    open_menu(page); page.wait_for_timeout(400)
     page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2); page.mouse.down()
     page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2 + 20); page.mouse.up(); page.wait_for_timeout(400)
     check("arrastar só um bocadinho não fecha (volta ao sítio)", visible_open(page, "#trip-sheet") and page.evaluate("getComputedStyle(document.getElementById('trip-sheet')).transform") in ("none", "matrix(1, 0, 0, 1, 0, 0)"))
     page.go_back(); page.wait_for_timeout(300)
-    page.click("#btn-settings"); page.wait_for_timeout(400)
+    open_settings(page); page.wait_for_timeout(400)
     db = page.locator("#drawer h2").bounding_box()
     page.mouse.move(db["x"] + 20, db["y"] + 10); page.mouse.down()
     for k in range(1, 9): page.mouse.move(db["x"] + 20 + k * 30, db["y"] + 12); page.wait_for_timeout(16)
@@ -1173,7 +1185,7 @@ with sync_playwright() as pw:
     check("deitado: o mapa fica com a maior parte do ecrã (≥ 70%)", mb["width"] >= 0.70 * 892, mb)
     bx = lambda sel: page.locator(sel).bounding_box()
     check("deitado: próxima indicação e números legíveis de longe", page.evaluate("parseFloat(getComputedStyle(document.querySelector('.route-metric .n')).fontSize)") >= 28 and page.evaluate("parseFloat(getComputedStyle(document.getElementById('speed-val')).fontSize)") >= 26)
-    check("deitado: comandos com tamanho para luvas (≥ 44 px)", all(bx(s)["width"] >= 44 for s in ("#chip-x", "#btn-plan-trip", "#btn-compass", "#btn-settings")), [bx(s)["width"] for s in ("#chip-x", "#btn-plan-trip", "#btn-compass", "#btn-settings")])
+    check("deitado: comandos com tamanho para luvas (≥ 44 px)", all(bx(s)["width"] >= 44 for s in ("#chip-x", "#btn-compass")), [bx(s)["width"] for s in ("#chip-x", "#btn-compass")])
     check("deitado: o destino não ocupa a largura toda", bx("#search-chip")["width"] <= 0.5 * 892, bx("#search-chip"))
     lb, wb = bx("#lean-gauge"), bx("#wx-chip")
     tb = bx(".topbar")
@@ -1365,7 +1377,7 @@ with sync_playwright() as pw:
     at = page.evaluate("document.getElementById('arrival-title').textContent")
     check("✕ longe do destino depois de 1,3 km: conta como viagem (resumo, terminada antes)", visible_open(page, "#arrival-sheet") and "terminada antes" in at, at)
     page.evaluate("RC.ui.closeAll()"); page.wait_for_timeout(300)
-    page.click("#btn-plan-trip"); page.wait_for_timeout(300); page.click("#btn-navs"); page.wait_for_timeout(600)
+    open_menu(page); page.wait_for_timeout(300); page.click("#btn-navs"); page.wait_for_timeout(600)
     rows = page.locator("#navs-list .trip-main").all_inner_texts()
     check("pasta Viagens no menu: tem a viagem (com o destino)", any("Ginásio" in r for r in rows), rows)
     check("Viagens divididas por dias (título Hoje com os km do dia)", page.locator("#navs-list .day-head").first.inner_text().startswith("Hoje"))
@@ -1468,7 +1480,7 @@ with sync_playwright() as pw:
     page.evaluate("""() => { const now = Date.now(), pts = []; for (let i = 0; i < 100; i++) pts.push([%f + i * 0.0003, %f, Math.round(now / 1000) + i * 5, 40, 20]);
       return Promise.all([RC.db.set('trips', 'tz1', { id: 'tz1', start: now - 3600e3, end: now - 3000e3, km: 3.3, moving: 600, vmax: 88, leanL: 31, leanR: 25, pts: pts }),
         RC.db.set('trips', 'nz1', { id: 'nz1', kind: 'nav', start: now - 3500e3, end: now - 3100e3, km: 3, moving: 500, vmax: 80, pts: [] })]); }""" % (LAT0, LON0))
-    page.click("#btn-plan-trip"); page.wait_for_timeout(300)
+    open_menu(page); page.wait_for_timeout(300)
     page.click("#btn-layers"); page.wait_for_timeout(300)
     page.click("#btn-layer-ridden"); page.wait_for_timeout(800)
     check("camada 'Por onde já passei' desenha as voltas gravadas", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && l.options.color === '#A78BFA').length") >= 1)
@@ -1481,7 +1493,7 @@ with sync_playwright() as pw:
     page.click("#btn-layer-ridden"); page.click("#btn-layer-dirt"); page.wait_for_timeout(200)
     check("camadas desligam-se", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && ['#A78BFA'].includes(l.options.color)).length") == 0 and not page.evaluate(painted))
     page.evaluate("RC.ui.closeAll()")
-    page.click("#btn-plan-trip"); page.wait_for_timeout(300)
+    open_menu(page); page.wait_for_timeout(300)
     page.click("#btn-stats"); page.wait_for_timeout(800)
     t = page.evaluate("document.getElementById('stats-body').innerText")
     ids = page.evaluate("RC.stats._rides().then(l => l.map(t => t.id))")
@@ -1521,13 +1533,13 @@ with sync_playwright() as pw:
     page.evaluate("RC.nav.clear()")
     r = page.evaluate("[RC.plancheck._crossGust({time:[100], wind_gusts_10m:[60], wind_direction_10m:[90]}, 100, 0).lat, RC.plancheck._crossGust({time:[100], wind_gusts_10m:[60], wind_direction_10m:[90]}, 100, 90).lat]")
     check("vento: rajada de lado conta inteira, de frente não conta", abs(r[0] - 60) < 0.01 and abs(r[1]) < 0.01, r)
-    page.evaluate("RC.ui.closeAll()"); page.click("#btn-plan-trip"); page.wait_for_timeout(200); page.click("#btn-open-loop"); page.wait_for_timeout(300)
+    page.evaluate("RC.ui.closeAll()"); open_menu(page); page.wait_for_timeout(200); page.click("#btn-open-loop"); page.wait_for_timeout(300)
     page.click("#loop-time-row button[data-min='60']"); page.click("#btn-confirm-loop"); page.wait_for_timeout(5000)
     xs = page.evaluate("[...document.querySelectorAll('#route-choices-list .sheet-opt')].map(b => b.innerText)")
     check("volta pelo tempo: cada opção diz a que horas estás de volta", xs and all("De volta às" in x for x in xs), xs)
     page.evaluate("RC.ui.closeAll(); RC.nav.active() && RC.nav.clear(); RC.clearPreview()")
     page.evaluate("RC.settings.bike = { odo: 10000, odoAt: RC.settings.appKm || 0, items: {}, press: { road: '2,25 / 2,5', dirt: '1,8 / 2,0' } }")
-    page.click("#btn-plan-trip"); page.wait_for_timeout(200); page.click("#btn-bike"); page.wait_for_timeout(400)
+    open_menu(page); page.wait_for_timeout(200); page.click("#btn-bike"); page.wait_for_timeout(400)
     page.evaluate("document.querySelector('.bike-done[data-id=oil]').click()")
     page.evaluate("RC.settings.bike.odo = 14950; RC.manut.open()"); page.wait_for_timeout(300)
     t = page.evaluate("document.getElementById('bike-body').innerText.replace(/[\\u00a0\\u202f]/g, ' ')")
@@ -1541,7 +1553,7 @@ with sync_playwright() as pw:
     check("foto: tocar no pin abre a foto", visible_open(page, "#photo-sheet"))
     page.evaluate("RC.ui.closeAll(); RC.photos.set(false)")
     page.evaluate("RC.settings.riderName = 'David'; RC.settings.groupTopic = 'rc-g-teste123'")
-    page.click("#btn-plan-trip"); page.wait_for_timeout(200); page.click("#btn-group"); page.wait_for_timeout(300)
+    open_menu(page); page.wait_for_timeout(200); page.click("#btn-group"); page.wait_for_timeout(300)
     page.evaluate("([la, lo]) => RC.group._onMessage({k:'p', id:'x1', n:'João', lat: la, lon: lo, v: 50, t: Date.now()/1000})", ll(300, 300))
     t = page.evaluate("document.getElementById('group-body').innerText")
     check("grupo: os outros aparecem na lista e no mapa", "João" in t and page.evaluate("document.querySelectorAll('.group-pin').length") == 1, t)

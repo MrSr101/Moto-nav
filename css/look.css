@@ -164,6 +164,13 @@ html[data-theme="light"] .field-group .seg, html[data-theme="light"] .field-grou
 .dlg-input { border: 0; background: var(--surface-2); }
 .dlg-input:focus { box-shadow: inset 0 0 0 2px var(--accent); }
 
+/* tema e definições não estão no ecrã (as Definições abrem-se no menu; o tema está lá dentro);
+   a andar também não há ☰: tocar no painel dos números abre o menu */
+#btn-theme, #btn-settings { display: none !important; }
+body.routing #btn-plan-trip { display: none; }
+.hud-bottom { cursor: pointer; }
+.curve-box { display: none; }
+
 /* ==========================================================================
    Deitado (no guiador): coluna de instrumentos à esquerda, mapa à direita
    ========================================================================== */
@@ -235,4 +242,21 @@ html[data-theme="light"] .field-group .seg, html[data-theme="light"] .field-grou
   .sheet-options { gap: 6px; margin-bottom: 12px; }
   .sheet-scrim.open { background: rgba(0,0,0,0.15); }
   .menu-tile { min-height: 90px; }
+
+  /* parado: só o ☰, a toda a largura; a andar não há botões e os números descem para o fundo */
+  #btn-plan-trip { width: calc(var(--side) - 20px - env(safe-area-inset-left)); }
+  body.routing .hud-bottom { bottom: max(10px, env(safe-area-inset-bottom)); }
+
+  /* desenho da próxima curva, no espaço entre o destino e a velocidade */
+  body.routing .curve-box.show { display: flex; position: fixed; z-index: 20; align-items: center; gap: 6px;
+    left: max(10px, env(safe-area-inset-left)); width: calc(var(--side) - 20px - env(safe-area-inset-left));
+    top: calc(var(--top-h, 140px) + 2px); bottom: calc(var(--dash-h, 140px) + max(10px, env(safe-area-inset-bottom)) + 4px); cursor: pointer; }
+  #curve-svg { flex: 1; min-width: 0; height: 100%; overflow: visible; }
+  .cv-road, .cv-curve, .cv-edge { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .cv-road { stroke: var(--line); stroke-width: 10px; }
+  .cv-edge { stroke: #000; stroke-width: 16px; }
+  .cv-curve { stroke-width: 11px; }
+  .cv-you { fill: var(--accent); stroke: var(--dash); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+  #curve-dist { flex: none; max-width: 46%; font-size: 30px; line-height: 1; color: var(--text); text-align: right; }
+  #curve-dist small { font-size: .55em; margin-left: 2px; }
 }
