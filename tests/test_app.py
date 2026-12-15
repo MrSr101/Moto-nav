@@ -24,7 +24,9 @@ def open_menu(page):
 
 
 def open_settings(page):
-    open_menu(page); page.wait_for_timeout(150); page.click("#btn-menu-settings")
+    # a andar não há botão das definições: aparece parado (≥ 5 s); nos testes força-se "parado"
+    if not page.is_visible("#btn-settings"): page.evaluate("document.body.classList.add('halted')"); page.wait_for_timeout(50)
+    page.click("#btn-settings")
 
 
 def answer(page, value=None, wait=300):
@@ -894,6 +896,11 @@ with sync_playwright() as pw:
     page.click("#status-pod"); page.wait_for_timeout(300)
     check("tocar nos números abre o menu", page.evaluate("document.getElementById('trip-sheet').classList.contains('open')"))
     page.evaluate("RC.ui.closeAll()"); page.wait_for_timeout(200)
+    page.evaluate("RC.state.haltSince = Date.now() - 6000; RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 0, heading: 0}})" % tuple(ll(0, 20)))
+    page.wait_for_timeout(100)
+    check("parado com rota voltam o ☰ e as definições", page.is_visible("#btn-plan-trip") and page.is_visible("#btn-settings"))
+    page.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 10, heading: 0}})" % tuple(ll(0, 25)))
+    check("ao arrancar desaparecem", not page.is_visible("#btn-settings"))
 
     # ---------- chegada estacionando um pouco antes do fim ----------
     page.evaluate("window.__spoken = []")

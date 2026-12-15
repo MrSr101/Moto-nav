@@ -27,7 +27,7 @@
       var f = d && d.features && d.features.filter(function (x) { return x.geometry && /Polygon/.test(x.geometry.type); })[0];
       if (!f) throw new Error("sem zona");
       clear();
-      layer = L.geoJSON(f, { interactive: false, style: { color: "#47D9C4", weight: 3, opacity: 0.9, fillColor: "#47D9C4", fillOpacity: 0.12 } }).addTo(RC.map);
+      layer = L.geoJSON(f, { interactive: false, style: { color: "#A994FF", weight: 3, opacity: 0.9, fillColor: "#A994FF", fillOpacity: 0.12 } }).addTo(RC.map);
       RC.fitTemporarily(layer.getBounds(), { padding: [40, 40] });
       RC.ask(label, [["OK", function () { clear(); RC.recenter(); }]], 120000);
     }).catch(function () { RC.toast("Não consegui calcular a zona. Verifica a internet.", 4000); });

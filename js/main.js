@@ -12,6 +12,9 @@
     var kmh = typeof c.speed === "number" && !isNaN(c.speed) && c.speed >= 0 ? Math.round(c.speed * 3.6) : null;
     RC.setText(RC.$("speed-val"), kmh === null ? "--" : String(kmh));
     st.lastSpeedKmh = kmh || 0;
+    // parado há ≥ 5 s: voltam o ☰ e as definições, mesmo com rota (a andar não há botões)
+    if (kmh !== null && kmh < 3) { if (!st.haltSince) st.haltSince = Date.now(); } else st.haltSince = 0;
+    document.body.classList.toggle("halted", !!st.haltSince && Date.now() - st.haltSince >= 5000);
 
     // o rumo do GPS só é fiável em andamento: parado salta ao acaso, por isso guarda-se o último bom
     var raw = typeof c.heading === "number" && !isNaN(c.heading) ? c.heading : null;
@@ -26,7 +29,8 @@
     var dot = RC.$("gps-dot"); if (dot) dot.classList.add("ok");
     if (RC.nav.active()) RC.nav.onPosition(latlng);
     else {
-      var t = RC.$("status-text"); if (t) t.innerHTML = "<b>GPS ativo</b> · precisão ±" + Math.round(c.accuracy) + " m";
+      var t = RC.$("status-text"), h = "<b>GPS</b> ±" + Math.round(c.accuracy) + " m";
+      if (t && t._h !== h) { t._h = h; t.innerHTML = h; }
       RC.nav.idleRoad(latlng, st.lastSpeedKmh || 0);
     }
     RC.radars.check(latlng);
@@ -87,10 +91,11 @@
   function onPositionError(err) {
     var dot = RC.$("gps-dot"); if (dot) dot.classList.remove("ok");
     var t = RC.$("status-text");
-    if (t) t.textContent = { 1: "Permissão de localização negada", 2: "Sinal de GPS indisponível", 3: "A obter localização demorou demasiado" }[err.code] || "Erro de localização";
+    if (t) { t._h = null; t.textContent = { 1: "Localização bloqueada", 2: "Sem sinal de GPS", 3: "À procura do GPS…" }[err.code] || "Erro de localização"; }
     if (err.code === 1 && !deniedWarned) {
       deniedWarned = true;
-      RC.toast("Localização bloqueada. Abre as definições do site no navegador (cadeado junto ao endereço) e permite a Localização.", 8000);
+      RC.toast(window.RCAndroid ? "Localização bloqueada. Em Definições do telemóvel → Apps → Rota Curva → Permissões, permite a Localização." :
+        "Localização bloqueada. Abre as definições do site no navegador (cadeado junto ao endereço) e permite a Localização.", 8000);
     }
   }
 
@@ -136,9 +141,9 @@
     } else RC.$("status-text").textContent = "GPS não suportado neste navegador";
 
     setInterval(function () {
-      if (!st.lastFixAt || RC.nav.active()) return;
+      if (!st.lastFixAt || RC.nav.active() || document.hidden) return;
       var t = RC.$("status-text"), secs = Math.round((Date.now() - st.lastFixAt) / 1000);
-      if (t && secs > 8) t.innerHTML = "<b>Sem atualização</b> há " + secs + " s — última posição conhecida";
+      if (t && secs > 8) { t._h = null; t.innerHTML = "<b>GPS</b> sem sinal há " + (secs < 120 ? secs + " s" : Math.round(secs / 60) + " min"); }
     }, 2000);
 
     RC.onPosition = onPosition; // usado pelos testes

@@ -29,7 +29,7 @@ window.RC = window.RC || {};
   /* ---------- Definições guardadas no telemóvel ---------- */
   var STORE_KEY = "motonav_settings_v1";
   RC.settings = Object.assign({
-    theme: "dark", pinColor: "#47D9C4", pinSize: 40, voiceOn: true, tollPref: "without",
+    theme: "dark", pinColor: "#A994FF", pinSize: 40, voiceOn: true, tollPref: "without",
     voiceURI: "auto", leanOn: false, headingUp: true, mapStyle: "esri", radarShow: "route", surface: "paved"
   }, RC_load(STORE_KEY, {}));
   RC.saveSettings = function () { RC_save(STORE_KEY, RC.settings); };

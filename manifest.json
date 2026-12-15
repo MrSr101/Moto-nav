@@ -1,13 +1,13 @@
 {
   "name": "Rota Curva — Navegação de Mota",
   "short_name": "Rota Curva",
-  "description": "Navegação para mota com deteção de curvas, radares e rotas circulares",
+  "description": "Navegação para mota: curvas avisadas e pintadas, radares, rotas sem portagens ou de terra, voltas e grupo",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0B0E10",
-  "theme_color": "#0B0E10",
+  "background_color": "#171A1D",
+  "theme_color": "#171A1D",
   "icons": [
     {
       "src": "icon-192.png",
@@ -22,13 +22,13 @@
       "purpose": "any"
     },
     {
-      "src": "icon-192.png",
+      "src": "icon-maskable-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "icon-512.png",
+      "src": "icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -42,5 +42,10 @@
       "text": "text",
       "url": "url"
     }
-  }
+  },
+  "lang": "pt-PT",
+  "categories": [
+    "navigation",
+    "travel"
+  ]
 }

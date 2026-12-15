@@ -328,8 +328,7 @@
       openPanel("drawer");
       RC.poi.status().then(function (t) { $("data-status").textContent = t; });
     }
-    $("btn-settings").addEventListener("click", openSettings); // escondido: as Definições abrem-se no menu
-    $("btn-menu-settings").addEventListener("click", openSettings);
+    $("btn-settings").addEventListener("click", openSettings);
     $("btn-close-drawer").addEventListener("click", function () { closePanel("drawer"); });
     var paintTheme = seg("theme-seg", function (v) { return v === S.theme; }, function (v) { S.theme = v; applyTheme(); });
     $("btn-theme").addEventListener("click", function () {
@@ -338,6 +337,8 @@
     });
     // quem estava no escuro de origem passa uma vez para "Auto" (claro de dia, escuro de noite); dá para voltar
     if (!S.themeSun) { if (S.theme === "dark") S.theme = "auto"; S.themeSun = 1; RC.saveSettings(); paintTheme(); }
+    // a mota com a cor da app (lilás) para quem tinha a cor de origem antiga (turquesa); quem escolheu outra mantém-na
+    if (!S.pinLilac) { if ((S.pinColor || "").toLowerCase() === "#47d9c4") { S.pinColor = "#A994FF"; if (RC.refreshMarkerStyle) RC.refreshMarkerStyle(); } S.pinLilac = 1; RC.saveSettings(); }
     setInterval(function () { if (S.theme === "auto") applyTheme(); }, 60000);
     applyTheme();
     // instalar como app (Android: fica uma app a sério no telemóvel, que se atualiza sozinha)

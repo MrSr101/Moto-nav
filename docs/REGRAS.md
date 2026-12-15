@@ -49,8 +49,9 @@ de cartões a flutuar. Em pé: barra de cima (pesquisa, ou com rota o bloco lil�
 e ✕) e painel em baixo (velocidade à esquerda, três números, ☰ à direita). Deitado (`orientation: landscape` e altura
 ≤ 560 px): coluna de instrumentos à esquerda (`--side`, 206 px + recorte da câmara) com viragem, destino, desenho da próxima curva
 (`#curve-box`: forma da estrada com a cor da gravidade, virada para onde vais), velocidade e números; o `#map` começa
-a seguir a ela. Cancelar (✕) largo (108×56) e centrar grande (104×96) para as luvas. Sem botões de tema nem de definições no ecrã (Definições é a última peça do menu). Parado há ☰; a andar
-não: tocar no painel dos números (ou no desenho da curva) abre o menu. Inclinómetro, tempo e placa da estrada por cima do mapa;
+a seguir a ela. Cancelar (✕) largo (108×56) e centrar grande (104×96) para as luvas. Sem botão de tema (está nas Definições). Definições: em pé redondo ao lado da bússola, deitado ao lado do ☰.
+Com rota, ☰ e Definições só aparecem parado há ≥ 5 s (`body.halted`, main.js); a andar, tocar no painel dos números
+(ou no desenho da curva) abre o menu. Inclinómetro, tempo e placa da estrada por cima do mapa;
 painéis como painel à esquerda. O botão de centrar só aparece quando deixas de seguir (`body.following`).
 Testes "deitado": os comandos tapam < 12% do mapa e o mapa fica com ≥ 70% da largura.
 Menu Viagem: grelha de 4 (ícone em cima, nome por baixo); Casa e Trabalho/Escola lado a lado.
@@ -63,6 +64,8 @@ multiply no claro) e largura que acompanha o zoom: o David quer que pareça part
 
 ## Parecer uma app (dez. 2026)
 - Nunca `window.prompt/confirm/alert`: usar `RC.prompt / RC.confirm / RC.showText` (dialog.js).
+- Ícone: estrada em curva com seta, grafite sobre lilás (Android com ícone adaptável).
+  A mota no mapa é lilás por omissão.
 - Cores: grafite (`--dash` nas barras) e lilás (`--accent`, nunca usado no mapa: as curvas são verde/amarelo/laranja/
   vermelho e a rota é escura); texto em cima do lilás = `--on-accent`. Letra: Barlow e Barlow Condensed (números).
 - Ícones do menu: símbolos SVG de linha no início do `index.html` (`#i-…`, traço 1,9, pontas redondas), num quadrado

@@ -166,8 +166,12 @@ html[data-theme="light"] .field-group .seg, html[data-theme="light"] .field-grou
 
 /* tema e definições não estão no ecrã (as Definições abrem-se no menu; o tema está lá dentro);
    a andar também não há ☰: tocar no painel dos números abre o menu */
-#btn-theme, #btn-settings { display: none !important; }
-body.routing #btn-plan-trip { display: none; }
+#btn-theme { display: none !important; }
+/* definições: em pé, redondo ao lado da bússola; deitado, ao lado do ☰. Com rota só aparecem parado (≥ 5 s, body.halted) */
+#btn-settings { position: fixed; z-index: 20; right: 80px; bottom: calc(var(--dash-h, 90px) + 14px); width: 58px; height: 58px; border-radius: 50%;
+  background: var(--dash); color: var(--text); box-shadow: 0 6px 22px var(--shadow); }
+body:not(.following) #btn-settings { bottom: calc(var(--dash-h, 90px) + 110px); }
+body.routing:not(.halted) #btn-plan-trip, body.routing:not(.halted) #btn-settings { display: none; }
 .hud-bottom { cursor: pointer; }
 .curve-box { display: none; }
 
@@ -188,17 +192,17 @@ body.routing #btn-plan-trip { display: none; }
   .turn-ic { width: 46px; height: 46px; }
   #turn-dist { font-size: 36px; }
   #turn-name { font-size: 15px; }
-  .search-chip { flex: 1 1 100%; min-height: 50px; padding: 0 12px; font-size: 15px; border-radius: 14px; }
+  .search-chip { flex: 1 1 100%; min-height: 50px; padding: 0 10px; gap: 8px; font-size: 14.5px; border-radius: 14px; }
+  .search-chip::before { width: 18px; height: 18px; }
   .search-chip.has-route { min-height: 48px; padding: 0 0 0 6px; }
   .search-chip.has-route #search-label { font-size: 14px; line-height: 1.15; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   .chip-x { width: 48px; height: 48px; border-radius: 14px; font-size: 20px; }
   /* cancelar largo: acerta-se com luvas */
   .search-chip.has-route .chip-x { width: 108px; height: 56px; border-radius: 16px; font-size: 26px; }
   /* tema, definições e ☰ numa fila no fundo da coluna */
-  #btn-plan-trip, #btn-theme, #btn-settings { position: fixed; z-index: 21; bottom: max(10px, env(safe-area-inset-bottom)); width: 66px; height: 50px; border-radius: 15px; }
-  #btn-plan-trip { left: calc(max(10px, env(safe-area-inset-left))); }
-  #btn-theme { left: calc(max(10px, env(safe-area-inset-left)) + 74px); }
-  #btn-settings { left: calc(max(10px, env(safe-area-inset-left)) + 148px); }
+  #btn-plan-trip, #btn-settings, body:not(.following) #btn-settings { position: fixed; z-index: 21; right: auto; bottom: max(10px, env(safe-area-inset-bottom)); height: 50px; border-radius: 15px; box-shadow: none; }
+  #btn-plan-trip { left: max(10px, env(safe-area-inset-left)); width: calc(var(--side) - 20px - env(safe-area-inset-left) - 66px); }
+  #btn-settings { left: calc(var(--side) - 68px); width: 58px; background: var(--surface-2); }
   .icon-btn svg { width: 22px; height: 22px; }
 
   .hud-bottom { right: auto; width: var(--side); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 58px); flex-direction: column; align-items: stretch; gap: 8px;
@@ -246,8 +250,8 @@ body.routing #btn-plan-trip { display: none; }
   .menu-tile { min-height: 90px; }
 
   /* parado: só o ☰, a toda a largura; a andar não há botões e os números descem para o fundo */
-  #btn-plan-trip { width: calc(var(--side) - 20px - env(safe-area-inset-left)); }
-  body.routing .hud-bottom { bottom: max(10px, env(safe-area-inset-bottom)); }
+  body.routing:not(.halted) .hud-bottom { bottom: max(10px, env(safe-area-inset-bottom)); }
+  body.routing.halted .curve-box.show { bottom: calc(var(--dash-h, 140px) + max(10px, env(safe-area-inset-bottom)) + 62px); }
 
   /* desenho da próxima curva, no espaço entre o destino e a velocidade */
   body.routing .curve-box.show { display: flex; position: fixed; z-index: 20; align-items: center; gap: 6px;
@@ -262,3 +266,7 @@ body.routing #btn-plan-trip { display: none; }
   #curve-dist { flex: none; max-width: 46%; font-size: 30px; line-height: 1; color: var(--text); text-align: right; }
   #curve-dist small { font-size: .55em; margin-left: 2px; }
 }
+
+/* acessibilidade: foco visível no teclado/comando e menos movimento para quem o pede no telemóvel */
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; } }

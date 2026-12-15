@@ -184,6 +184,8 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // o telemóvel vai no guiador
         ui.postDelayed(netWatch, 15000);
         web = new WebView(this);
+        web.setBackgroundColor(0xFF171A1D); // sem clarão branco ao abrir (a cor das barras da app)
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF171A1D));
         setContentView(web);
         sixtyHz();
         WebSettings s = web.getSettings();

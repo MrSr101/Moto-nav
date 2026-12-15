@@ -6,7 +6,7 @@
 
   // bandas de gravidade — usadas na cor e na voz, para ficarem sempre coerentes
   var BANDS = [
-    { max: 20, label: "leve", color: "#2563EB" },             // azul
+    { max: 20, label: "leve", color: "#94A3B8" },             // não se pinta nem se diz (cinzento por precaução)
     { max: 50, label: "moderada", color: "#16A34A" },         // verde
     { max: 90, label: "acentuada", color: "#FACC15" },        // amarelo
     { max: 160, label: "muito acentuada", color: "#F97316" }, // laranja

@@ -903,7 +903,7 @@
   }
 
   /* ---------- Escolha entre opções (linhas coloridas no mapa + lista) ---------- */
-  var COLORS = ["#47D9C4", "#A78BFA", "#F472B6", "#FBBF24"];
+  var COLORS = ["#A994FF", "#47D9C4", "#F472B6", "#FBBF24"];
   /* Nomes das estradas por cima das linhas (A1, IC8, N2…): uma etiqueta a meio de cada troço comprido de
      uma estrada, para se perceber logo por onde vai cada opção. Sem número de estrada (cidade), o nome da
      rua mais comprida. */

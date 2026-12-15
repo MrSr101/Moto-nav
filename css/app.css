@@ -104,7 +104,6 @@
   input[type=range]::-moz-range-track { height: 5px; border-radius: 3px; background: var(--line); }
 
   .radar-pin { width: 17px; height: 17px; border-radius: 6px; background: color-mix(in srgb, var(--danger) 78%, transparent); display: flex; align-items: center; justify-content: center; font-size: 9px; box-shadow: 0 1px 4px rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,0.5); opacity: 0.85; }
-  .radar-pin-osm { background: color-mix(in srgb, var(--warn) 78%, transparent); }
   /* favoritos no mapa: cada um com o seu símbolo, num círculo (a estrela sozinha fica amarela) */
   .fav-pin { width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1;
     background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1.5px solid var(--warn); box-shadow: 0 2px 5px rgba(0,0,0,.4); }
@@ -127,7 +126,6 @@
 .result-dist { flex: none; margin-left: 8px; }
 .result-body { flex: 1; min-width: 0; }
 .result-title, .result-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.route-opt-meta { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
 /* categorias todas visíveis (sem deslizar), para ser um só toque */
 /* categorias e favoritos: uma linha só, desliza para o lado (como filtros), para os resultados caberem
    por cima do teclado */
@@ -173,12 +171,12 @@
 .rec-dot { color: #EF4444; }
 .rec-dot.show, .live-dot.show { display: inline-block; }
 /* pergunta discreta (abasteceste? estás bem?) */
-.ask-bar { position: absolute; z-index: 40; left: 14px; right: 14px; bottom: 190px; display: none; align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; flex-wrap: wrap; }
+.ask-bar { position: absolute; z-index: 29; left: 14px; right: 14px; bottom: 190px; display: none; align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; flex-wrap: wrap; }
 .ask-bar.show { display: flex; }
 .ask-bar span { flex: 1; min-width: 140px; }
 .ask-bar button { min-height: 48px; padding: 0 16px; border-radius: 12px; border: none; background: var(--accent); color: var(--on-accent); font-weight: 700; font-family: inherit; font-size: 14px; }
 .ask-bar button + button { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
-.viewer-bar { position: absolute; z-index: 30; left: 14px; right: 14px; top: calc(var(--top-h, 76px) + 8px); display: none; align-items: center; gap: 10px; padding: 8px 12px; font-size: 13px; }
+.viewer-bar { position: absolute; z-index: 28; left: 14px; right: 14px; top: calc(var(--top-h, 76px) + 8px); display: none; align-items: center; gap: 10px; padding: 8px 12px; font-size: 13px; }
 .viewer-bar.show { display: flex; }
 .viewer-bar span { flex: 1; }
 .viewer-bar button { min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-family: inherit; }
