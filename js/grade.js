@@ -31,21 +31,48 @@
     // de 40 em 40 m (rotas grandes: até 1500 pontos). Com 100 m as rampas curtas ficavam "alisadas":
     // numa subida de 23% a app dizia 16%
     var total = RC.cumDist(coords)[coords.length - 1], step = Math.max(40, Math.ceil(total / 1500 / 10) * 10);
-    var pts = RC.resample(coords, step), out = new Array(pts.length), i = 0, fails = 0;
-    stadia(pts).then(function (h) {
+    var pts = RC.resample(coords, step), out = new Array(pts.length), fails = 0;
+    /* Créditos do Stadia só quando fazem falta: primeiro o relevo grátis (Open-Meteo, 100 pontos por pedido,
+       3 pedidos de cada vez — uma rota de 60 km fica pronta em ~2 s). Se nada passar de 8% (o relevo de 90 m
+       alisa as rampas: 8% aqui pode ser 10% a sério), fica assim. Se houver rampas fortes, pede ao Stadia o
+       relevo fino da rota toda (um pedido, 5 créditos) para o número de inclinação estar certo. Sem Open-Meteo,
+       vai direto ao Stadia. */
+    var chunks = [], next = 0, running = 0, done = 0;
+    for (var k = 0; k < pts.length; k += 100) chunks.push(k);
+    function finish() {
       if (my !== gen) return;
-      if (h) prof = { step: step, e: h, src: "stadia" }; else next();
-    }, function () { if (my === gen) next(); });
-    function next() {
-      if (my !== gen) return;
-      if (i >= pts.length) { prof = { step: step, e: out, src: "open-meteo" }; return; }
-      var k = i; i += 100;
-      elev(pts.slice(k, k + 100)).then(function (e) {
-        if (!e) throw new Error("sem altitude");
-        for (var j = 0; j < e.length; j++) out[k + j] = e[j];
-        setTimeout(next, 250);
-      }).catch(function () { i = k; if (my === gen && ++fails <= 5) setTimeout(next, 5000); });
+      prof = { step: step, e: out, src: "open-meteo" };
+      if (maxGrade() < 8) return;
+      stadia(pts).then(function (h) { if (my === gen && h) prof = { step: step, e: h, src: "stadia" }; }, function () {});
     }
+    function pump() {
+      while (running < 3 && next < chunks.length) {
+        (function (k) {
+          running++; next++;
+          elev(pts.slice(k, k + 100)).then(function (e) {
+            if (!e) throw new Error("sem altitude");
+            for (var j = 0; j < e.length; j++) out[k + j] = e[j];
+            running--; done++;
+            if (my !== gen) return;
+            if (done === chunks.length) finish(); else pump();
+          }).catch(function () {
+            running--;
+            if (my !== gen) return;
+            // o grátis não responde: vai ao Stadia (e se esse também falhar, tenta o grátis outra vez)
+            if (++fails === 1) {
+              stadia(pts).then(function (h) { if (my !== gen) return; if (h) { prof = { step: step, e: h, src: "stadia" }; gen++; } else retry(k); }, function () { retry(k); });
+            } else retry(k);
+          });
+        })(chunks[next]);
+      }
+    }
+    function retry(k) { if (my === gen && fails <= 5) setTimeout(function () { if (my !== gen) return; chunks.push(k); pump(); }, 4000); }
+    function maxGrade() {
+      var w = Math.max(5, Math.round(200 / step)), m = 0;
+      for (var a = 0; a + w < out.length; a++) { var g = Math.abs(out[a + w] - out[a]) / (w * step) * 100; if (g > m) m = g; }
+      return m;
+    }
+    pump();
   }
   function at(a) {
     var x = Math.max(0, Math.min(prof.e.length - 1, a / prof.step)), i = Math.floor(x), f = x - i;

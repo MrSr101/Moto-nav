@@ -381,7 +381,20 @@
      - a estrada que recusaste (o troço da rota logo a seguir a onde a deixaste) fica proibida nesta viagem
        (até 4 sítios), para não voltar a mandar-te lá;
      - se o que recusaste era autoestrada/via rápida, os recálculos seguintes fogem delas;
-     - num percurso circular/sinuoso, se recusas a volta à rota, a junção seguinte é bem mais à frente. */
+     - num percurso circular/sinuoso, se recusas a volta à rota, a junção seguinte é bem mais à frente.
+     Mas nada disto é proibição a sério: calcula também o caminho normal (sem estas regras) e, se fugir ao que
+     recusaste custar mais de 25% ou 15 min, vai pelo normal (desviaste de uma fila ou de uma estrada de que
+     não gostas, não querias uma volta de mais 1 hora). */
+  function pickRoute(points, qo) {
+    var soft = (qo.exclude && qo.exclude.length) || qo.noHighways;
+    if (!soft) return RC.quickRoute(points, qo);
+    var plain = Object.assign({}, qo, { exclude: null, noHighways: false });
+    return Promise.all([RC.quickRoute(points, qo).catch(function () { return null; }), RC.quickRoute(points, plain).catch(function () { return null; })]).then(function (r) {
+      var a = r[0], b = r[1];
+      if (!a || !b) return a || b;
+      return a.duration <= b.duration * 1.25 && a.duration <= b.duration + 900 ? a : b;
+    });
+  }
   function reroute(latlng, alongNow) {
     R.rerouting = true; R.offStrikes = 0;
     RC.toast("Fora da rota — a recalcular…", 4000);
@@ -404,7 +417,7 @@
     var qo = { free: RC.isFreeRoute(R.c), paved: RC.surface.avoid() && !t.dirtWanted && (R.c.unpavedM || 0) < 50,
       heading: hd, exclude: decl, noHighways: !!t.noHighways };
     if ((t.mode === "fast" || t.mode === "shortest") && t.dest) {
-      job = RC.quickRoute([from, t.dest], qo);
+      job = pickRoute([from, t.dest], qo);
     } else {
       // a cada recusa seguida, junta-se à rota mais à frente (800 m, depois 2,5 km, depois 5 km…)
       var push = [800, 2500, 5000, 9000][Math.min(3, t.rejoinPush - 1)];
@@ -425,7 +438,7 @@
     var restDur = src.c.eta ? RC.eta.remaining({ eta: src.c.eta }, cum[k]) : src.info.duration * restLen / Math.max(1, src.meta.total);
     // troços que faltam da rota original, a seguir ao caminho novo
     var restSegs = src.c.eta ? src.c.eta.segs.filter(function (sg) { return sg[1] > cum[k]; }) : null;
-    return RC.quickRoute([latlng, src.coords[k]], qo).then(function (c) {
+    return pickRoute([latlng, src.coords[k]], qo || {}).then(function (c) {
       if (!c) return null;
       var coords = c.coords.concat(rest.slice(1));
       var meta = RC.analyseCurves(coords, c.raw);

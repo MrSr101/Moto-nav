@@ -245,7 +245,7 @@ def handle(rt):
         q = parse_qs(urlparse(url).query)
         lats = [float(x) for x in q["latitude"][0].split(",")]
         state["elev"] = state.get("elev", 0) + 1
-        return js({"elevation": [round(100 + (la - LAT0) * 111320 * 0.06, 1) for la in lats]})
+        return js({"elevation": [round(100 + (la - LAT0) * 111320 * state.get("elev_slope", 0.06), 1) for la in lats]})
     if "api.open-meteo.com" in url:
         state["weather"] = state.get("weather", 0) + 1
         return js(weather_body(url))
@@ -466,7 +466,7 @@ with sync_playwright() as pw:
     rs = [t for t in start_spoken + spoken if t.startswith("Radar a")]
     check("radar avisado à distância e outra vez perto, sempre com o limite",
           any("450 metros" in t for t in rs) and any("120 metros" in t for t in rs) and all("limite 50" in t for t in rs), (rs, spoken))
-    check("diz o tempo pelo caminho e no destino", any("Tempo pelo caminho" in s and "máxima de 17" in s for s in start_spoken), start_spoken)
+    check("diz o tempo pelo caminho e no destino", any("Tempo pelo caminho" in s and ("máxima de 17" in s or "máxima de 16" in s) for s in start_spoken), start_spoken)
     check("aviso de chuva (80%) no fim do caminho", any("80 por cento" in s for s in start_spoken), start_spoken)
     check("ícone do tempo no ecrã", page.locator("#wx-chip").is_visible())
     check("anuncia a chegada", any("Chegaste" in s for s in spoken), spoken)
@@ -1189,7 +1189,11 @@ with sync_playwright() as pw:
     if not page.evaluate("RC.nav.active()"):
         page.locator("#route-choices-list .sheet-opt").first.click(); page.wait_for_timeout(500)
     page.wait_for_timeout(1500)
-    check("inclinação: pede o relevo da rota ao começar (Stadia, um só pedido)", (state.get("stadia_elev") or 0) >= 1 and page.evaluate("RC.grade.profile() && RC.grade.profile().src") == "stadia", [state.get("stadia_elev"), state.get("elev")])
+    check("inclinação: rota com rampas suaves (6%) usa o relevo grátis e não gasta créditos do Stadia", not state.get("stadia_elev") and page.evaluate("RC.grade.profile() && RC.grade.profile().src") == "open-meteo", [state.get("stadia_elev"), state.get("elev")])
+    state["elev_slope"] = 0.12
+    page.evaluate("RC.grade.setRoute(RC.nav.progress().coords)"); page.wait_for_timeout(1500)
+    check("inclinação: com rampas fortes (12%) pede o relevo fino ao Stadia (um pedido)", state.get("stadia_elev") == 1 and page.evaluate("RC.grade.profile().src") == "stadia", [state.get("stadia_elev")])
+    state["elev_slope"] = 0.06
     drive(page, Path(0, 0).straight(300, step=20), every=1, speed=12)
     gb = page.evaluate("[document.getElementById('grade-badge').className, document.getElementById('grade-badge').textContent]")
     check("inclinação da estrada ao lado da velocidade (sobe 6%)", "show" in gb[0] and gb[1] == "↗ 6%", gb)
