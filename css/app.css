@@ -1,86 +1,37 @@
 /* bateria: sem desfoque por trás dos painéis (backdrop-filter obrigava a redesenhar o desfoque a cada movimento do
    mapa); os fundos já são quase opacos */
+  /* Aspeto "painel": grafite + lilás. --dash é a cor das barras fixas (cima, baixo, lateral);
+     o lilás não existe no mapa (as curvas são verde/amarelo/laranja/vermelho e a rota é escura) */
   :root {
-    --bg: #0B0E10; --surface: #151A1D; --surface-2: #1D2327; --line: #2A3135;
-    --text: #EAEFEF; --muted: #8B979B; --accent: #47D9C4; --accent-dim: #1F4842;
-    --warn: #FFB238; --danger: #FF5D5D; --shadow: rgba(0,0,0,0.45);
+    --bg: #0D1012; --dash: #171A1D; --surface: #1E2226; --surface-2: #262B30; --line: #343A40;
+    --text: #F4F5F2; --muted: #98A0A6; --accent: #A994FF; --accent-dim: #2C2652; --on-accent: #140C38;
+    --warn: #FFB238; --danger: #FF5252; --shadow: rgba(0,0,0,0.5);
   }
   html[data-theme="light"] {
-    --bg: #EEF1F0; --surface: #FFFFFF; --surface-2: #F4F6F5; --line: #DCE2E0;
-    --text: #12181A; --muted: #5C6A6D; --accent: #0E9385; --accent-dim: #D7F0EC;
-    --warn: #B76A00; --danger: #C4362E; --shadow: rgba(20,30,30,0.18);
+    --bg: #E9EAE6; --dash: #FFFFFF; --surface: #FFFFFF; --surface-2: #F1F1EE; --line: #DDDDD7;
+    --text: #121518; --muted: #5F676D; --accent: #5A3EDB; --accent-dim: #E9E4FF; --on-accent: #FFFFFF;
+    --warn: #B76A00; --danger: #D0342C; --shadow: rgba(20,22,30,0.16);
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; margin: 0; overscroll-behavior: none; }
-  body { background: var(--bg); color: var(--text); font-family: 'Manrope', system-ui, sans-serif; overflow: hidden; }
+  body { background: var(--bg); color: var(--text); font-family: 'Barlow', system-ui, sans-serif; overflow: hidden; }
   #map { position: absolute; inset: 0; z-index: 0; }
   .map-attrib { position: fixed; z-index: 12; right: 6px; bottom: 2px; font-size: 9px; color: rgba(255,255,255,0.55); background: rgba(0,0,0,0.35); padding: 1px 5px; border-radius: 4px; pointer-events: none; }
   .map-attrib a { color: inherit; pointer-events: auto; }
   /* modo escuro: inverter PRIMEIRO e só depois ajustar brilho — a ordem antiga (escurecer e depois inverter)
      deixava o mapa cinzento e lavado. O satélite nunca é invertido. */
   html[data-theme="dark"] .leaflet-tile-pane.invertible { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.92) saturate(0.75); will-change: filter; }
-  .hud-num { font-family: 'Space Grotesk', system-ui, sans-serif; font-variant-numeric: tabular-nums; font-weight: 700; }
+  .hud-num { font-family: 'Barlow Condensed', 'Barlow', system-ui, sans-serif; font-variant-numeric: tabular-nums; font-weight: 700; }
   /* só a mota desliza entre posições do GPS; as estrelas, nomes das estradas, radares… ficam colados ao mapa */
   .bike-marker { transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
   .rc-zooming .bike-marker { transition: none; }
 
   .err-banner { position: absolute; top: 0; left: 0; right: 0; z-index: 999; background: #B3261E; color: #fff; padding: 10px 14px; font-size: 12px; display: none; line-height: 1.4; }
 
-  .topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: max(14px, env(safe-area-inset-top)) 14px 10px 14px; pointer-events: none; }
-  .chip { pointer-events: auto; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 6px 18px var(--shadow); }
-  .search-chip { flex: 1; display: flex; align-items: center; gap: 10px; padding: 12px 16px; color: var(--muted); font-size: 15px; min-width: 0; cursor: pointer; }
-  .search-chip.has-route { color: var(--text); }
-  .search-chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
-  .search-chip small { color: var(--muted); font-weight: 500; }
-  .chip-x { flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--danger); display: none; align-items: center; justify-content: center; font-size: 22px; color: #fff; margin: -4px -6px -4px 0; }
-  .search-chip.has-route .chip-x { display: flex; }
-  .icon-btn { pointer-events: auto; width: 54px; height: 54px; flex: none; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 6px 18px var(--shadow); color: var(--text); }
-  .icon-btn svg { width: 24px; height: 24px; }
 
-  .hud-bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; padding: 10px 14px max(14px, env(safe-area-inset-bottom)) 14px; display: flex; align-items: flex-end; gap: 10px; pointer-events: none; }
-  .speed-pod { pointer-events: auto; background: color-mix(in srgb, var(--surface) 90%, transparent); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 8px 22px var(--shadow); padding: 12px 18px; text-align: center; min-width: 92px; }
-  .speed-pod .val { font-size: 30px; line-height: 1; color: var(--accent); }
-  .speed-pod .unit { font-size: 11px; color: var(--muted); letter-spacing: 0.04em; margin-top: 3px; }
-  .status-pod { pointer-events: auto; flex: 1; background: color-mix(in srgb, var(--surface) 90%, transparent); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 8px 22px var(--shadow); padding: 12px 16px; display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .gps-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); flex: none; transition: background .3s; }
-  .gps-dot.ok { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-dim); }
-  .status-text { font-size: 13px; color: var(--muted); min-width: 0; }
-  .status-text b { color: var(--text); font-weight: 600; }
-  .route-metric { text-align: center; }
-  .route-metric .n { font-size: 20px; color: var(--text); }
-  .route-metric .u { font-size: 10px; color: var(--muted); }
-  .route-divider { width: 1px; align-self: stretch; background: var(--line); }
-
-  .recenter { position: absolute; z-index: 20; right: 14px; bottom: 96px; width: 54px; height: 54px; }
-  .plan-btn { position: absolute; z-index: 20; left: 14px; bottom: 96px; width: 54px; height: 54px; }
-  .lean-gauge { position: absolute; z-index: 15; left: 14px; top: 80px; width: 92px; padding: 10px; text-align: center; display: none; }
-
-  @media (orientation: landscape) {
-    .topbar { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: 6px; gap: 8px; }
-    .icon-btn { width: 46px; height: 46px; }
-    .icon-btn svg { width: 20px; height: 20px; }
-    .chip-x { width: 56px; height: 56px; font-size: 24px; }
-    .search-chip { padding: 9px 14px; font-size: 14px; }
-    .hud-bottom { padding: 8px 12px max(10px, env(safe-area-inset-bottom)) 12px; gap: 8px; }
-    .speed-pod { padding: 8px 14px; min-width: 72px; }
-    .speed-pod .val { font-size: 22px; }
-    .status-pod { padding: 8px 14px; }
-    .route-metric .n { font-size: 16px; }
-    .recenter { width: 58px; height: 58px; bottom: 78px; }
-    .recenter svg { width: 24px; height: 24px; }
-    .plan-btn { width: 46px; height: 46px; bottom: 78px; left: auto; right: 14px; bottom: 144px; } /* empilha por cima do recentrar, à direita — liberta a esquerda para o inclinómetro */
-    .lean-gauge { top: 64px; width: 76px; padding: 7px; }
-    .lean-gauge .deg { font-size: 17px; }
-    .lean-gauge .lbl { font-size: 8px; }
-    .lean-gauge svg { width: 58px; height: 32px; margin-top: 2px; }
-  }
-  .lean-gauge.show { display: block; }
-  .lean-gauge .deg { font-size: 22px; color: var(--accent); }
-  .lean-gauge .lbl { font-size: 9px; color: var(--muted); letter-spacing: .05em; margin-top: 2px; }
-  .lean-gauge svg { margin-top: 4px; }
   .lean-perm { position: absolute; z-index: 15; left: 14px; top: 80px; padding: 10px 12px; font-size: 11px; max-width: 150px; display: none; }
   .lean-perm.show { display: block; }
-  .lean-perm button { margin-top: 6px; width: 100%; padding: 8px; border-radius: 8px; border: none; background: var(--accent); color: #05221D; font-weight: 700; font-size: 11px; font-family: inherit; }
+  .lean-perm button { margin-top: 6px; width: 100%; padding: 8px; border-radius: 8px; border: none; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 11px; font-family: inherit; }
 
   .scrim { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,0.45); opacity: 0; pointer-events: none; transition: opacity .25s ease; }
   .scrim.open { opacity: 1; pointer-events: auto; }
@@ -91,7 +42,7 @@
   .field-label { font-size: 14px; font-weight: 700; color: var(--text); margin-bottom: 10px; display: block; }
   .seg { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; border: 1px solid var(--line); }
   .seg button { flex: 1; border: none; background: transparent; color: var(--muted); padding: 14px 4px; border-radius: 9px; font-size: 14px; font-weight: 600; font-family: inherit; min-height: 48px; }
-  .seg button.active { background: var(--accent); color: #05221D; }
+  .seg button.active { background: var(--accent); color: var(--on-accent); }
   html[data-theme="light"] .seg button.active { color: #FFFFFF; }
   .swatches { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .swatch { width: 44px; height: 44px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
@@ -141,7 +92,7 @@
   .sheet-opt.active { border-color: var(--accent); background: var(--accent-dim); }
   .sheet-row { display: flex; align-items: center; justify-content: space-between; padding: 6px 0 14px 0; font-size: 15px; gap: 10px; }
   .seg.mini { width: 190px; }
-  .btn-primary { width: 100%; padding: 18px; border-radius: 14px; background: var(--accent); border: none; color: #05221D; font-family: inherit; font-size: 16px; font-weight: 700; margin-top: 6px; min-height: 56px; }
+  .btn-primary { width: 100%; padding: 18px; border-radius: 14px; background: var(--accent); border: none; color: var(--on-accent); font-family: inherit; font-size: 16px; font-weight: 700; margin-top: 6px; min-height: 56px; }
   html[data-theme="light"] .btn-primary { color: #fff; }
   .loop-dist-row { display: flex; gap: 8px; margin-bottom: 16px; }
   .loop-dist-row button { flex: 1; padding: 16px 0; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-family: inherit; font-weight: 600; font-size: 14px; min-height: 52px; }
@@ -200,34 +151,6 @@
 .wx-wet { color: var(--warn); font-weight: 600; }
 @media (max-height: 500px) { .wx-chip { top: 64px; } }
 
-/* ---- comandos grandes para usar com luvas ---- */
-.recenter { width: 72px; height: 72px; border-radius: 22px; bottom: 100px; }
-.recenter svg { width: 32px; height: 32px; }
-.compass { position: absolute; z-index: 20; right: 14px; bottom: 184px; width: 58px; height: 58px; border-radius: 50%; }
-.compass svg { width: 30px; height: 30px; transition: transform .2s; }
-.plan-btn { width: 60px; height: 60px; bottom: 100px; }
-.chip-x { width: 60px; height: 60px; font-size: 26px; }
-/* com rota: destino em cima, distância/tempo por baixo, botão de cancelar à direita */
-.search-chip.has-route { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; padding: 8px 10px 8px 16px; }
-.search-chip.has-route #search-label { grid-column: 1; grid-row: 1; font-weight: 600; }
-.search-chip.has-route #search-sub { grid-column: 1; grid-row: 2; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.search-chip.has-route .chip-x { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
-/* indicadores por baixo da barra de cima (a altura dela muda, por isso vem de --top-h) */
-.lean-gauge, .wx-chip { top: calc(var(--top-h, 76px) + 8px); }
-/* barra de baixo: sem fundo, só os números, grandes e com contorno para se lerem sobre o mapa */
-.status-pod { flex: 0 1 auto; background: none; border: none; box-shadow: none; padding: 4px 6px; gap: 18px; }
-.status-pod .status-text, .route-metric .n, .route-metric .u { text-shadow: 0 0 3px var(--bg), 0 0 6px var(--bg), 0 0 10px var(--bg), 0 1px 2px var(--bg); }
-.status-pod .status-text { color: var(--text); }
-.route-metric { text-align: left; }
-.route-metric .n { font-size: 38px; line-height: 1; font-weight: 700; }
-.route-metric .u { font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--text); opacity: .85; margin-top: 2px; }
-.route-divider { display: none; }
-@media (orientation: landscape) {
-  .recenter { width: 64px; height: 64px; bottom: 76px; }
-  .compass { right: auto; left: 14px; bottom: 76px; width: 52px; height: 52px; }
-  .plan-btn { width: 52px; height: 52px; right: 14px; left: auto; bottom: 150px; }
-  .route-metric .n { font-size: 30px; }
-}
 
 /* fundo do mapa igual ao tema (sem clarões brancos enquanto os quadrados carregam ou nas pontas ao rodar) */
 #map.leaflet-container { background: var(--bg); }
@@ -253,7 +176,7 @@
 .ask-bar { position: absolute; z-index: 40; left: 14px; right: 14px; bottom: 190px; display: none; align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; flex-wrap: wrap; }
 .ask-bar.show { display: flex; }
 .ask-bar span { flex: 1; min-width: 140px; }
-.ask-bar button { min-height: 48px; padding: 0 16px; border-radius: 12px; border: none; background: var(--accent); color: #062420; font-weight: 700; font-family: inherit; font-size: 14px; }
+.ask-bar button { min-height: 48px; padding: 0 16px; border-radius: 12px; border: none; background: var(--accent); color: var(--on-accent); font-weight: 700; font-family: inherit; font-size: 14px; }
 .ask-bar button + button { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
 .viewer-bar { position: absolute; z-index: 30; left: 14px; right: 14px; top: calc(var(--top-h, 76px) + 8px); display: none; align-items: center; gap: 10px; padding: 8px 12px; font-size: 13px; }
 .viewer-bar.show { display: flex; }
@@ -270,7 +193,7 @@ body.offline .status-pod::after { content: "sem rede"; margin-left: 8px; font-si
 
 /* ---- limite de velocidade e média ---- */
 .limit-sign { position: absolute; left: -18px; top: -18px; width: 40px; height: 40px; border-radius: 50%; display: none; align-items: center; justify-content: center;
-  background: #fff; border: 5px solid #DC2626; color: #111; font-weight: 800; font-size: 15px; box-shadow: 0 2px 6px rgba(0,0,0,.4); font-family: "Space Grotesk", sans-serif; }
+  background: #fff; border: 5px solid #DC2626; color: #111; font-weight: 800; font-size: 15px; box-shadow: 0 2px 6px rgba(0,0,0,.4); font-family: "Barlow Condensed", sans-serif; }
 .limit-sign.show { display: flex; }
 #speed-val.over { color: #EF4444; text-shadow: 0 0 8px rgba(239,68,68,.45); }
 .avg-badge { display: none; padding: 1px 7px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); color: var(--text); font-size: 12px; }
@@ -281,7 +204,7 @@ body.offline .status-pod::after { content: "sem rede"; margin-left: 8px; font-si
 /* ---- resumo da chegada ---- */
 .arrival-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .arrival-grid div { padding: 10px 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
-.arrival-grid b { display: block; font-family: "Space Grotesk", sans-serif; font-size: 24px; line-height: 1.1; }
+.arrival-grid b { display: block; font-family: "Barlow Condensed", sans-serif; font-size: 24px; line-height: 1.1; }
 .arrival-grid span { font-size: 11px; font-weight: 700; letter-spacing: .05em; color: var(--muted); text-transform: uppercase; }
 .arrival-grid .wide { grid-column: 1 / span 2; }
 .arrival-grid .good b { color: var(--accent); }
@@ -334,56 +257,6 @@ body.routing .plan-btn { bottom: 168px; }
 .recenter { transition: opacity .2s, transform .2s; }
 body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.85); }
 /* a próxima indicação é o que mais importa: maior e a cheio */
-.search-chip.has-route #search-sub { font-size: 14px; font-weight: 700; color: var(--text); }
-@media (orientation: landscape) and (max-height: 560px) {
-  .topbar { padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 4px max(10px, env(safe-area-inset-left)); gap: 6px; }
-  .search-chip { flex: 0 1 auto; width: min(400px, 46vw); margin-right: auto; padding: 8px 12px; }
-  .search-chip.has-route { padding: 4px 4px 4px 12px; column-gap: 8px; border-radius: 14px; }
-  .search-chip.has-route #search-label { font-size: 14px; }
-  .search-chip.has-route #search-sub { font-size: 17px; }
-  .chip-x, .search-chip.has-route .chip-x { width: 46px; height: 46px; font-size: 20px; }
-  .icon-btn { width: 44px; height: 44px; border-radius: 14px; }
-  .icon-btn svg { width: 20px; height: 20px; }
-  .lean-gauge { left: max(10px, env(safe-area-inset-left)); top: calc(var(--top-h, 56px) + 4px); width: 58px; padding: 4px 2px 2px; border-radius: 12px; }
-  .lean-gauge .deg { font-size: 17px; }
-  .lean-gauge .lbl { display: none; }
-  .lean-gauge svg { width: 48px; height: 26px; margin-top: 0; }
-  .lean-perm { top: calc(var(--top-h, 56px) + 4px); left: 10px; }
-  .wx-chip { right: max(10px, env(safe-area-inset-right)); top: calc(var(--top-h, 56px) + 4px); padding: 4px 9px; font-size: 15px; border-radius: 12px; }
-  .wx-chip b { font-size: 14px; }
-  .road-sign { top: calc(var(--top-h, 56px) + 4px); max-width: calc(100vw - 220px); padding: 4px 8px 4px 4px; }
-  .road-sign b { font-size: 14px; }
-  .road-sign span { font-size: 13px; }
-  .hud-bottom { padding: 0 10px max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); gap: 8px; }
-  .status-pod { padding: 0 4px; gap: 16px; }
-  .route-metric .n { font-size: 30px; }
-  .route-metric .u { font-size: 10px; margin-top: 0; }
-  .speed-pod { padding: 5px 10px 4px; min-width: 66px; border-radius: 14px; }
-  .speed-pod .val { font-size: 28px; }
-  .speed-pod .unit { font-size: 9px; margin-top: 1px; }
-  /* comandos numa coluna à direita, em baixo (a esquerda fica para os números) */
-  .recenter { right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); width: 56px; height: 56px; border-radius: 18px; }
-  .recenter svg { width: 26px; height: 26px; }
-  .plan-btn, body.routing .plan-btn { left: auto; right: max(13px, env(safe-area-inset-right)); bottom: 76px; width: 50px; height: 50px; }
-  .compass { left: auto; right: max(15px, env(safe-area-inset-right)); bottom: 136px; width: 46px; height: 46px; }
-  .compass svg { width: 24px; height: 24px; }
-  /* perguntas em cima à direita (por baixo do tempo) e avisos curtos em baixo à esquerda, por cima dos números:
-     o caminho à frente, ao centro, e a velocidade ficam sempre à vista */
-  .ask-bar { top: calc(var(--top-h, 56px) + 44px); bottom: auto; left: auto; right: calc(max(10px, env(safe-area-inset-right)) + 66px); width: min(380px, calc(50vw - 104px)); font-size: 13px; }
-  .toast { left: max(10px, env(safe-area-inset-left)); transform: none; bottom: 74px; max-width: min(360px, 44vw); text-align: left; }
-  /* a velocidade (e o que está por cima dela) não fica tapada pelos botões da direita */
-  .hud-bottom { padding-right: 84px; }
-  .pod-flags { gap: 4px; }
-  .grade-badge { font-size: 15px; padding: 2px 7px; }
-  /* painéis de baixo viram painel à esquerda: o mapa (e as linhas das rotas) continua à vista à direita */
-  .sheet { right: auto; width: min(420px, 50vw); max-height: 100vh; border-radius: 0 22px 0 0; border-right: 1px solid var(--line);
-    padding: 6px 16px max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
-  .sheet .sheet-handle { margin: -2px -16px 2px -16px; }
-  .sheet h3 { margin-bottom: 10px; }
-  .sheet-opt { padding: 12px 14px; min-height: 52px; }
-  .sheet-options { gap: 6px; margin-bottom: 12px; }
-  .sheet-scrim.open { background: rgba(0,0,0,0.15); }
-}
 
 /* símbolo de cada favorito na lista: toque para escolher outro */
 .fav-sym { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--line); font-size: 19px; line-height: 1; color: var(--warn); }
@@ -399,7 +272,7 @@ body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.8
 /* resultados da pesquisa no mapa: número + nome + localidade, pequenos */
 .results-map { display: block; width: 100%; margin: 0 0 8px; padding: 12px; border-radius: 12px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); font: inherit; font-weight: 700; font-size: 15px; }
 .res-pin { display: flex; align-items: center; gap: 4px; transform: translate(-11px, -11px); white-space: nowrap; pointer-events: auto; }
-.res-pin b { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #062; display: flex; align-items: center; justify-content: center; font-size: 11px; box-shadow: 0 2px 5px rgba(0,0,0,.4); }
+.res-pin b { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; font-size: 11px; box-shadow: 0 2px 5px rgba(0,0,0,.4); }
 .res-pin span { padding: 2px 6px; border-radius: 7px; background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--text); font-size: 11px; font-weight: 700; line-height: 1.15; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 .res-pin i { display: block; font-style: normal; font-weight: 500; font-size: 10px; color: var(--muted); }
 .trip-main { cursor: pointer; }
@@ -410,15 +283,6 @@ body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.8
 .tripd-chart .g { stroke: var(--line); stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
 .tripd-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 2px; }
 .tripd-axis i { font-style: normal; }
-/* três números em baixo (restam · faltam · chegada): a hora de chegada em destaque, do mesmo tamanho */
-.route-metric.eta .n { color: var(--accent); }
-.status-pod.three { gap: 14px; }
-.status-pod.three .route-metric .n { white-space: nowrap; }
-.status-pod.three[style*="--pod-fs"] .route-metric .n { font-size: var(--pod-fs) !important; }
-.status-pod.three { overflow: hidden; }
-.route-metric .n small { font-size: .55em; margin-left: 2px; font-weight: 700; }
-@media (orientation: portrait) { .status-pod.three .route-metric .n { font-size: 34px; } .status-pod.three { gap: 12px; } }
-@media (orientation: portrait) and (max-width: 380px) { .status-pod.three .route-metric .n { font-size: 29px; } }
 /* listas de viagens/voltas divididas por dias */
 .day-head { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 2px 4px; border-bottom: 1px solid var(--line); }
 .day-head b { font-size: 14px; color: var(--accent); }
@@ -465,7 +329,7 @@ body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.8
 .bike-row.lv2 .bike-name { border-color: #F87171; }
 .bike-done { min-width: 86px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); color: var(--accent); font-family: inherit; font-size: 15px; font-weight: 700; }
 .group-pin { position: relative; font-size: 26px; line-height: 36px; text-align: center; filter: drop-shadow(0 1px 3px rgba(0,0,0,.6)); }
-.group-pin span { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 700 12px Manrope, sans-serif;
+.group-pin span { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 700 12px Barlow, sans-serif;
   background: #F472B6; color: #111; padding: 1px 6px; border-radius: 8px; }
 .group-pin.old { opacity: .45; }
 .bike-item.open .bike-name { border-color: var(--accent); }
@@ -484,8 +348,8 @@ body.following .recenter { opacity: 0; pointer-events: none; transform: scale(.8
 .fav-more { display: flex; gap: 6px; width: 100%; margin-top: 4px; }
 .fav-more button { flex: 1; min-height: 40px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; }
 .fav-more button:disabled { opacity: .45; }
-.fav-home { padding: 1px 6px; border-radius: 6px; background: var(--accent); color: #062; font-size: 10px; font-weight: 800; vertical-align: 1px; }
-.group-go { flex: none; margin-left: 8px; min-height: 36px; padding: 0 12px; border-radius: 12px; background: var(--accent); color: #062; border: 0; font: inherit; font-weight: 800; font-size: 13px; }
+.fav-home { padding: 1px 6px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 800; vertical-align: 1px; }
+.group-go { flex: none; margin-left: 8px; min-height: 36px; padding: 0 12px; border-radius: 12px; background: var(--accent); color: var(--on-accent); border: 0; font: inherit; font-weight: 800; font-size: 13px; }
 
 /* ---------- comportar-se como uma app, não como uma página ----------
    nada de selecionar texto nem menus de "copiar" ao carregar com o dedo (só nos campos de escrever);
@@ -508,7 +372,7 @@ button:focus-visible, .sheet-opt:focus-visible { outline: 2px solid var(--accent
   background: var(--surface); border: 1px solid var(--line); border-radius: 24px; padding: 22px 20px 14px; box-shadow: 0 24px 60px rgba(0,0,0,.45);
   transition: transform .2s cubic-bezier(.2,.8,.2,1), opacity .16s ease; }
 .dlg.open { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); }
-.dlg-title { margin: 0 0 14px; font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 18px; font-weight: 700; line-height: 1.3; }
+.dlg-title { margin: 0 0 14px; font-family: 'Barlow Condensed', 'Barlow', system-ui, sans-serif; font-size: 18px; font-weight: 700; line-height: 1.3; }
 .dlg-text { margin: 2px 0 18px; font-size: 16px; line-height: 1.45; }
 .dlg-input { width: 100%; min-height: 52px; padding: 0 14px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-size: 17px; outline: none; }
 .dlg-input:focus { border-color: var(--accent); }
@@ -516,6 +380,6 @@ button:focus-visible, .sheet-opt:focus-visible { outline: 2px solid var(--accent
 .dlg-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
 .dlg-btns button { min-height: 48px; padding: 0 18px; border-radius: 14px; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 15px; font-weight: 800; }
 .dlg-btns .dlg-cancel { color: var(--muted); }
-.dlg-btns .dlg-ok { background: var(--accent); color: #05221D; }
+.dlg-btns .dlg-ok { background: var(--accent); color: var(--on-accent); }
 html[data-theme="light"] .dlg-btns .dlg-ok { color: #fff; }
 .dlg-btns .dlg-ok.danger { background: var(--danger); color: #fff; }

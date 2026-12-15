@@ -43,11 +43,15 @@ nunca botões novos a flutuar no mapa. Na lista de favoritos: tocar no nome = ir
 tocar nele (ou no voltar do Android) volta ao painel. Nomes de estradas sempre curtos (`RC.shortRoad`: N247, Av. República,
 sem concelho, ≤ 16 letras); a placa de cima com número da estrada mostra SÓ o número.
 Os favoritos são uma "pasta" no menu Viagem (`fav-sheet`, como as voltas gravadas). "Mapa sem rede" e "Abrir GPX" estão nas Definições. Na pesquisa, favoritos e categorias são duas linhas que deslizam para o lado (os resultados cabem por cima do teclado). Nas Definições não há textos de explicação (ocupam espaço).
-O telemóvel vai no guiador de uma CFMoto 450MT (ao lado do painel, um pouco longe): o mapa ocupa quase tudo. Deitado
-(`orientation: landscape` e altura ≤ 560 px): destino estreito à esquerda com a próxima indicação a cheio, inclinómetro e
-tempo pequenos, números em baixo à esquerda, comandos numa coluna à direita, painéis de baixo como painel à esquerda (as
-linhas das opções enquadram-se à direita dele). O botão de centrar só aparece quando deixas de seguir (`body.following`).
-Teste "deitado": os comandos têm de ocupar < 20% do ecrã.
+O telemóvel vai no guiador de uma CFMoto 450MT (ao lado do painel, um pouco longe): o mapa ocupa quase tudo.
+Aspeto "painel" (dez. 2026, `css/look.css`; o aspeto antigo está no ramo `aspeto-antigo`): barras fixas e opacas em vez
+de cartões a flutuar. Em pé: barra de cima (pesquisa, ou com rota o bloco lilás da próxima viragem `#turn-box` + destino
+e ✕) e painel em baixo (velocidade à esquerda, três números, ☰ à direita). Deitado (`orientation: landscape` e altura
+≤ 560 px): coluna de instrumentos à esquerda (`--side`, 232 px) com viragem, destino, velocidade, números e a fila
+☰/tema/definições no fundo; o `#map` começa a seguir a ela. Inclinómetro, tempo e placa da estrada por cima do mapa;
+painéis como painel à esquerda. O botão de centrar só aparece quando deixas de seguir (`body.following`).
+Testes "deitado": os comandos tapam < 12% do mapa e o mapa fica com ≥ 70% da largura.
+Menu Viagem: grelha de 4 (ícone em cima, nome por baixo); Casa e Trabalho/Escola lado a lado.
 
 ## Desempenho e aspeto
 Linhas do mapa em SVG com `padding: 0.6` (não usar `preferCanvas`: as camadas atrasavam-se ao mover/zoom).
@@ -57,7 +61,9 @@ multiply no claro) e largura que acompanha o zoom: o David quer que pareça part
 
 ## Parecer uma app (dez. 2026)
 - Nunca `window.prompt/confirm/alert`: usar `RC.prompt / RC.confirm / RC.showText` (dialog.js).
+- Cores: grafite (`--dash` nas barras) e lilás (`--accent`, nunca usado no mapa: as curvas são verde/amarelo/laranja/
+  vermelho e a rota é escura); texto em cima do lilás = `--on-accent`. Letra: Barlow e Barlow Condensed (números).
 - Ícones do menu: símbolos SVG de linha no início do `index.html` (`#i-…`, traço 1,9, pontas redondas), num quadrado
-  com `--accent-dim`. Emojis só no mapa (locais, bombas, polícia…) e nas mensagens.
+  arredondado. Emojis só no mapa (locais, bombas, polícia…) e nas mensagens.
 - Etiquetas em letra normal (nada de MAIÚSCULAS pequenas). Toque: o botão encolhe (`scale(.96)`) e, na app
   Android, vibra de leve (`RC.haptic`). Barras do telemóvel com a cor do tema (`RCAndroid.bars`).

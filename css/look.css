@@ -1,0 +1,238 @@
+/* ==========================================================================
+   Aspeto "painel" (dezembro 2026)
+   A app como o painel de uma mota: barras fixas e opacas em vez de cartões a flutuar.
+   - em pé: barra de cima (pesquisa / próxima viragem) e painel em baixo (velocidade, números, menu ☰)
+   - deitado: coluna de instrumentos à esquerda, o mapa todo à direita dela
+   - a próxima viragem é a única coisa forte (bloco lilás); o resto é grafite, calmo
+   - letra: Barlow (nasceu dos sinais de estrada) e Barlow Condensed para os números grandes
+   O aspeto antigo ficou guardado no ramo "aspeto-antigo".
+   ========================================================================== */
+:root { --side: 0px; --r-bar: 26px; }
+body { font-family: 'Barlow', system-ui, sans-serif; font-size: 15px; }
+.hud-num { font-family: 'Barlow Condensed', 'Barlow', system-ui, sans-serif; font-variant-numeric: tabular-nums; font-weight: 700; letter-spacing: 0; }
+
+/* ---------- peças base ---------- */
+.chip { pointer-events: auto; background: var(--dash); border: 0; border-radius: 16px; box-shadow: 0 6px 22px var(--shadow); }
+.icon-btn { pointer-events: auto; flex: none; width: 56px; height: 56px; display: flex; align-items: center; justify-content: center;
+  background: var(--surface-2); border: 0; border-radius: 16px; color: var(--text); box-shadow: none; }
+.icon-btn svg { width: 24px; height: 24px; }
+
+/* ---------- barra de cima ---------- */
+.topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: max(10px, env(safe-area-inset-top)) 12px 12px; background: var(--dash); border-radius: 0 0 var(--r-bar) var(--r-bar);
+  box-shadow: 0 10px 30px var(--shadow); pointer-events: auto; }
+.search-chip { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px;
+  background: var(--surface-2); border: 0; border-radius: 16px; box-shadow: none; color: var(--muted); font-size: 17px; font-weight: 500; cursor: pointer; }
+.search-chip::before { content: ""; flex: none; width: 22px; height: 22px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 21 21'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 21 21'/%3E%3C/svg%3E") center / contain no-repeat; }
+.search-chip span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-chip small { color: var(--muted); font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip-x { flex: none; display: none; align-items: center; justify-content: center; width: 60px; height: 60px; border-radius: 18px;
+  background: var(--danger); color: #fff; font-size: 24px; font-weight: 700; }
+/* com rota: o destino numa linha (com o ✕ à direita); a viragem vai no bloco lilás por cima */
+.search-chip.has-route { display: flex; padding: 0 0 0 16px; gap: 10px; background: transparent; color: var(--text); min-height: 60px; }
+.search-chip.has-route::before { display: none; }
+.search-chip.has-route #search-label { font-size: 17px; font-weight: 700; }
+.search-chip.has-route .chip-x { display: flex; margin: 0; }
+body.routing .search-chip.has-route #search-sub { display: none; }
+.search-chip.view-back { background: var(--accent-dim); }
+.search-chip.view-back::before { display: none; }
+
+/* bloco da próxima viragem: a peça forte do ecrã */
+.turn-box { display: none; width: 100%; align-items: center; gap: 14px; padding: 10px 16px 10px 12px; border-radius: 20px;
+  background: var(--accent); color: var(--on-accent); }
+body.routing .turn-box { display: flex; }
+.turn-ic { flex: none; width: 58px; height: 58px; fill: none; stroke: currentColor; stroke-width: 2.7; stroke-linecap: round; stroke-linejoin: round; }
+.turn-ic text { font-family: 'Barlow Condensed', sans-serif; }
+.turn-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#turn-dist { font-size: 46px; line-height: .92; }
+#turn-dist small { font-size: .5em; margin-left: 3px; font-weight: 700; }
+#turn-name { font-size: 19px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#turn-name:empty { display: none; }
+
+/* ---------- painel de baixo ---------- */
+.hud-bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 10px;
+  padding: 12px 12px max(12px, env(safe-area-inset-bottom)) 14px; background: var(--dash); border-radius: var(--r-bar) var(--r-bar) 0 0;
+  box-shadow: 0 -10px 30px var(--shadow); pointer-events: auto; }
+.speed-pod { order: 0; position: relative; flex: none; min-width: 78px; padding: 0; background: none; border: 0; box-shadow: none; text-align: left; pointer-events: auto; }
+.speed-pod .val { font-size: 54px; line-height: .88; color: var(--text); }
+.speed-pod .unit { margin-top: 3px; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .02em; text-transform: lowercase; }
+.status-pod { order: 1; flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 2px 0 2px 14px; border-left: 1px solid var(--line);
+  background: transparent; border-radius: 0; box-shadow: none; pointer-events: auto; }
+.gps-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); flex: none; transition: background .3s; }
+.gps-dot.ok { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-dim); }
+.status-text { min-width: 0; font-size: 15px; font-weight: 500; line-height: 1.3; color: var(--text); }
+.status-text b { font-weight: 700; }
+.route-metric { text-align: left; }
+.route-metric .n { font-size: 38px; line-height: .95; color: var(--text); }
+.route-metric .n small { font-size: .5em; margin-left: 2px; font-weight: 700; }
+.route-metric .u { margin-top: 3px; font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--muted); }
+.route-metric.eta .n { color: var(--accent); }
+.route-divider { display: none; }
+.status-pod.three { gap: 12px; overflow: hidden; justify-content: space-between; }
+.status-pod.three .route-metric .n { white-space: nowrap; font-size: 36px; }
+.status-pod.three[style*="--pod-fs"] .route-metric .n { font-size: var(--pod-fs) !important; }
+@media (orientation: portrait) and (max-width: 380px) { .status-pod.three .route-metric .n { font-size: 31px; } .speed-pod .val { font-size: 46px; } }
+body.offline .status-pod::after { content: "sem rede"; margin-left: 8px; font-size: 12px; font-weight: 700; color: var(--warn); }
+.plan-btn { order: 2; position: static; width: 56px; height: 56px; border-radius: 18px; background: var(--accent-dim); color: var(--accent); }
+.plan-btn svg { width: 26px; height: 26px; }
+
+/* sinal do limite e indicadores: em cima do painel, encostados à velocidade */
+.limit-sign { position: absolute; left: -2px; top: auto; bottom: calc(100% + 18px); width: 50px; height: 50px; border-width: 5px;
+  font-family: 'Barlow Condensed', sans-serif; font-size: 21px; font-weight: 700; }
+.pod-flags { position: absolute; left: 0; right: auto; bottom: calc(100% + 18px); display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; }
+.limit-sign.show ~ .pod-flags { left: 58px; }
+.rec-dot, .live-dot, .avg-badge { padding: 3px 8px; border-radius: 9px; background: var(--dash); border: 0; box-shadow: 0 3px 10px var(--shadow); }
+.grade-badge { padding: 3px 8px; border-radius: 9px; font-size: 14px; }
+
+/* ---------- botões por cima do mapa (à direita, por cima do painel) ---------- */
+.recenter, .compass { position: absolute; z-index: 20; right: 12px; background: var(--dash); color: var(--text); border: 0; box-shadow: 0 6px 22px var(--shadow); }
+.recenter { bottom: calc(var(--dash-h, 90px) + 14px); width: 72px; height: 72px; border-radius: 24px; color: var(--accent); }
+.recenter svg { width: 32px; height: 32px; }
+.compass { bottom: calc(var(--dash-h, 90px) + 98px); width: 58px; height: 58px; border-radius: 50%; }
+.compass svg { width: 30px; height: 30px; transition: transform .2s; }
+body.following .compass { bottom: calc(var(--dash-h, 90px) + 14px); }
+
+/* ---------- indicadores pequenos por baixo da barra de cima ---------- */
+.lean-gauge { position: absolute; z-index: 15; left: 12px; top: calc(var(--top-h, 80px) + 10px); width: 84px; padding: 8px 6px 4px; text-align: center; display: none; }
+.lean-gauge.show { display: block; }
+.lean-gauge .deg { font-size: 24px; line-height: 1; color: var(--text); }
+.lean-gauge .lbl { display: none; }
+.lean-gauge svg { width: 64px; height: 34px; margin-top: 2px; }
+.lean-perm { position: absolute; z-index: 15; left: 12px; top: calc(var(--top-h, 80px) + 10px); padding: 10px 12px; font-size: 13px; max-width: 170px; display: none; }
+.wx-chip { right: 12px; top: calc(var(--top-h, 80px) + 10px); padding: 8px 12px; border-radius: 16px; font-size: 18px; }
+.wx-chip b { font-family: 'Barlow Condensed', sans-serif; font-size: 20px; }
+.road-sign { top: calc(var(--top-h, 80px) + 10px); background: var(--dash); border: 0; border-radius: 12px; box-shadow: 0 6px 22px var(--shadow); }
+.viewer-bar { top: calc(var(--top-h, 80px) + 10px); }
+
+/* avisos curtos: escuro sobre claro (ao contrário do resto), para se notarem */
+.toast { bottom: calc(var(--dash-h, 90px) + 84px); background: var(--text); color: var(--bg); border: 0; border-radius: 14px; font-weight: 600; box-shadow: 0 8px 26px var(--shadow); }
+.ask-bar { bottom: calc(var(--dash-h, 90px) + 140px); border-radius: 20px; padding: 12px 14px; }
+.ask-bar button { border-radius: 14px; color: var(--on-accent); }
+
+/* ---------- painéis que sobem ---------- */
+.sheet { background: var(--dash); border: 0; border-radius: 28px 28px 0 0; box-shadow: 0 -14px 44px var(--shadow); }
+.sheet h3 { font-size: 21px; font-weight: 700; letter-spacing: -.005em; }
+.sheet .sheet-handle::before { width: 40px; height: 5px; background: var(--line); }
+.sheet-opt { background: var(--surface-2); border: 0; border-radius: 18px; padding: 15px 16px; }
+.sheet-opt b { font-size: 16px; font-weight: 700; }
+.sheet-opt span { font-size: 13.5px; }
+.sheet-opt.active { background: var(--accent-dim); box-shadow: inset 0 0 0 2px var(--accent); }
+.note { background: transparent; border: 0; padding: 6px 2px; font-size: 13px; }
+.btn-primary { border-radius: 18px; font-size: 17px; font-weight: 700; color: var(--on-accent); }
+.btn-secondary { background: var(--surface-2); border: 0; border-radius: 18px; }
+.seg { background: var(--surface-2); border: 0; border-radius: 16px; }
+.seg button { border-radius: 12px; font-weight: 700; }
+.seg button.active { color: var(--on-accent); }
+.choices-btn, .fav-toggle { background: var(--surface-2); border: 0; }
+.layer-row, .near-row, .bike-name, .bike-done, .loop-dist-row button, .poi-chips button, .trip-btn, .fav-more button, .fav-sym, .fav-sym-pick button {
+  background: var(--surface-2); border-color: transparent; }
+.layer-row.active, .loop-dist-row button.active, .poi-chips button.active { border-color: var(--accent); }
+.arrival-grid div { background: var(--surface-2); border: 0; border-radius: 16px; }
+.arrival-grid b { font-family: 'Barlow Condensed', sans-serif; font-size: 30px; }
+
+/* ---------- menu Viagem: grelha de 4, ícone por cima e nome por baixo ---------- */
+.menu-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 4px; }
+.menu-tile { hyphens: manual; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 7px; min-height: 98px;
+  padding: 8px 2px 6px; border: 0; border-radius: 18px; background: transparent; color: var(--text);
+  font-size: 13px; font-weight: 600; line-height: 1.15; text-align: center; overflow-wrap: break-word; }
+.menu-tile .mi { flex: none; width: 56px; height: 56px; border-radius: 19px; background: var(--surface-2); color: var(--accent); }
+.menu-tile .mi svg { width: 26px; height: 26px; }
+.menu-tile small { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.menu-tile small:empty { display: none; }
+.menu-tile.active { box-shadow: none; }
+.menu-tile.active .mi { background: var(--accent); color: var(--on-accent); }
+
+/* ---------- Definições: grupos em cartões ---------- */
+.drawer { background: var(--dash); border-left: 0; box-shadow: -14px 0 44px var(--shadow); }
+.drawer h2 { font-size: 26px; font-weight: 700; margin-bottom: 18px; }
+.field-group { background: var(--surface); border-radius: 20px; padding: 14px 14px 16px; margin-bottom: 12px; }
+html[data-theme="light"] .field-group { background: var(--surface-2); }
+html[data-theme="light"] .field-group .seg, html[data-theme="light"] .field-group .select { background: #FFFFFF; }
+.field-label { font-size: 15px; font-weight: 700; }
+.drawer-close { background: var(--surface-2); border: 0; border-radius: 16px; }
+
+/* ---------- pesquisa e perguntas ---------- */
+.search-overlay { background: var(--dash); }
+.search-head { border-bottom: 0; }
+#btn-close-search { font-size: 26px; }
+.search-input-wrap { background: var(--surface-2); border: 0; border-radius: 16px; padding: 14px 16px; }
+.poi-chips { border-bottom: 0; }
+.dlg { background: var(--dash); border: 0; border-radius: 28px; }
+.dlg-title { font-family: 'Barlow', sans-serif; font-size: 20px; }
+.dlg-input { border: 0; background: var(--surface-2); }
+.dlg-input:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* ==========================================================================
+   Deitado (no guiador): coluna de instrumentos à esquerda, mapa à direita
+   ========================================================================== */
+@media (orientation: landscape) and (max-height: 560px) {
+  :root { --side: calc(232px + env(safe-area-inset-left)); }
+  #map { left: var(--side); }
+  body::before { content: ""; position: fixed; z-index: 19; left: 0; top: 0; bottom: 0; width: var(--side); background: var(--dash);
+    box-shadow: 8px 0 28px var(--shadow); pointer-events: none; }
+  .map-attrib { right: 6px; }
+  .err-banner { left: var(--side); }
+
+  .topbar { right: auto; width: var(--side); gap: 8px; padding: max(8px, env(safe-area-inset-top)) 10px 0 max(10px, env(safe-area-inset-left));
+    background: none; border-radius: 0; box-shadow: none; }
+  .turn-box { gap: 10px; padding: 7px 10px 7px 8px; border-radius: 18px; }
+  .turn-ic { width: 46px; height: 46px; }
+  #turn-dist { font-size: 36px; }
+  #turn-name { font-size: 15px; }
+  .search-chip { flex: 1 1 100%; min-height: 50px; padding: 0 12px; font-size: 15px; border-radius: 14px; }
+  .search-chip.has-route { min-height: 48px; padding: 0 0 0 6px; }
+  .search-chip.has-route #search-label { font-size: 15px; }
+  .chip-x, .search-chip.has-route .chip-x { width: 48px; height: 48px; border-radius: 14px; font-size: 20px; }
+  /* tema, definições e ☰ numa fila no fundo da coluna */
+  #btn-plan-trip, #btn-theme, #btn-settings { position: fixed; z-index: 21; bottom: max(10px, env(safe-area-inset-bottom)); width: 66px; height: 50px; border-radius: 15px; }
+  #btn-plan-trip { left: calc(max(10px, env(safe-area-inset-left))); }
+  #btn-theme { left: calc(max(10px, env(safe-area-inset-left)) + 74px); }
+  #btn-settings { left: calc(max(10px, env(safe-area-inset-left)) + 148px); }
+  .icon-btn svg { width: 22px; height: 22px; }
+
+  .hud-bottom { right: auto; width: var(--side); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 58px); flex-direction: column; align-items: stretch; gap: 8px;
+    padding: 0 10px 0 max(10px, env(safe-area-inset-left)); background: none; border-radius: 0; box-shadow: none; }
+  .speed-pod { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 0 2px; }
+  .speed-pod .val { font-size: 60px; }
+  .speed-pod .unit { font-size: 15px; }
+  .limit-sign { left: auto; right: 0; bottom: auto; top: 2px; width: 46px; height: 46px; font-size: 19px; }
+  .pod-flags { left: auto; right: 52px; bottom: auto; top: 6px; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .limit-sign.show ~ .pod-flags { left: auto; }
+  .speed-pod:not(:has(.limit-sign.show)) .pod-flags { right: 0; }
+  .status-pod { padding: 10px 2px 0; border-left: 0; border-top: 1px solid var(--line); }
+  .status-pod.three { gap: 8px; }
+  .status-pod.three .route-metric .n { font-size: 29px; }
+  .route-metric .u { font-size: 10px; }
+
+  .recenter { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); width: 62px; height: 62px; border-radius: 20px; }
+  .recenter svg { width: 28px; height: 28px; }
+  .compass, body.following .compass { right: max(14px, env(safe-area-inset-right)); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 74px); width: 52px; height: 52px; }
+  body.following .compass { bottom: max(12px, env(safe-area-inset-bottom)); }
+  .compass svg { width: 26px; height: 26px; }
+
+  .lean-gauge, .lean-perm { left: calc(var(--side) + 10px); top: max(10px, env(safe-area-inset-top)); }
+  .lean-gauge { width: 66px; padding: 5px 4px 2px; border-radius: 14px; }
+  .lean-gauge .deg { font-size: 19px; }
+  .lean-gauge svg { width: 50px; height: 26px; }
+  .wx-chip { right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); padding: 5px 10px; font-size: 15px; border-radius: 14px; }
+  .wx-chip b { font-size: 17px; }
+  .road-sign { top: max(10px, env(safe-area-inset-top)); left: calc(var(--side) + (100vw - var(--side)) / 2); max-width: calc(100vw - var(--side) - 190px); }
+  .road-sign b { font-size: 14px; }
+  .road-sign span { font-size: 13px; }
+  .viewer-bar { left: calc(var(--side) + 12px); top: max(10px, env(safe-area-inset-top)); }
+  .toast { left: calc(var(--side) + 12px); bottom: max(12px, env(safe-area-inset-bottom)); transform: none; max-width: min(360px, calc(100vw - var(--side) - 100px)); text-align: left; }
+  .ask-bar { top: calc(max(10px, env(safe-area-inset-top)) + 46px); bottom: auto; left: auto; right: calc(max(10px, env(safe-area-inset-right)) + 70px);
+    width: min(380px, calc(100vw - var(--side) - 100px)); font-size: 14px; }
+
+  /* painéis: à esquerda, por cima da coluna; o mapa continua à vista à direita */
+  .sheet { right: auto; width: min(430px, 52vw); max-height: 100vh; border-radius: 0 26px 26px 0;
+    padding: 6px 16px max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  .sheet .sheet-handle { margin: -2px -16px 2px -16px; }
+  .sheet h3 { margin-bottom: 10px; font-size: 19px; }
+  .sheet-opt { padding: 12px 14px; min-height: 52px; }
+  .sheet-options { gap: 6px; margin-bottom: 12px; }
+  .sheet-scrim.open { background: rgba(0,0,0,0.15); }
+  .menu-tile { min-height: 90px; }
+}

@@ -881,7 +881,7 @@ with sync_playwright() as pw:
     page.click("#btn-confirm-route"); page.wait_for_timeout(1500)
     page.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 10, heading: 0}})" % tuple(ll(0, 20)))
     a, b = page.locator("#btn-plan-trip").bounding_box(), page.locator(".route-metric").first.bounding_box()
-    check("☰ e km restantes não ficam um em cima do outro", a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"], (a, b))
+    check("☰ e km restantes não ficam um em cima do outro", a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"] or a["x"] >= b["x"] + b["width"] or b["x"] >= a["x"] + a["width"], (a, b))
 
     # ---------- chegada estacionando um pouco antes do fim ----------
     page.evaluate("window.__spoken = []")
@@ -1158,21 +1158,27 @@ with sync_playwright() as pw:
     page.evaluate("RC.recenter()"); page.wait_for_timeout(800)
     cover = page.evaluate("""() => {
       const sel = ['#search-chip', '#btn-theme', '#btn-settings', '#lean-gauge', '#wx-chip', '#road-sign', '#status-pod', '.speed-pod', '#btn-recenter', '#btn-plan-trip', '#btn-compass'];
+      // só conta o que fica POR CIMA do mapa (a coluna de instrumentos à esquerda não tapa nada: o mapa começa a seguir a ela)
+      const M = document.getElementById('map').getBoundingClientRect();
       const W = innerWidth, H = innerHeight, g = new Uint8Array(W * H / 16); let n = 0;
       for (const s of sel) { const e = document.querySelector(s); if (!e) continue; const cs = getComputedStyle(e);
         if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) continue;
         const r = e.getBoundingClientRect();
-        for (let y = Math.max(0, r.top | 0); y < Math.min(H, r.bottom); y += 4) for (let x = Math.max(0, r.left | 0); x < Math.min(W, r.right); x += 4) { const k = (y >> 2) * (W >> 2) + (x >> 2); if (!g[k]) { g[k] = 1; n++; } } }
-      return n / (W * H / 16); }""")
+        for (let y = Math.max(0, r.top | 0); y < Math.min(H, r.bottom); y += 4) for (let x = Math.max(M.left | 0, r.left | 0); x < Math.min(W, r.right); x += 4) { const k = (y >> 2) * (W >> 2) + (x >> 2); if (!g[k]) { g[k] = 1; n++; } } }
+      return n / (M.width * M.height / 16); }""")
     page.screenshot(path=os.path.join(OUT, "paisagem.png"))
     if not QUIET: print("paisagem: comandos ocupam %.1f%% do ecrã" % (cover * 100))
-    check("deitado: os comandos ocupam pouco ecrã (< 20%)", cover < 0.20, round(cover * 100, 1))
+    check("deitado: os comandos tapam pouco mapa (< 12%)", cover < 0.12, round(cover * 100, 1))
+    mb = page.locator("#map").bounding_box()
+    check("deitado: o mapa fica com a maior parte do ecrã (≥ 70%)", mb["width"] >= 0.70 * 892, mb)
     bx = lambda sel: page.locator(sel).bounding_box()
     check("deitado: próxima indicação e números legíveis de longe", page.evaluate("parseFloat(getComputedStyle(document.querySelector('.route-metric .n')).fontSize)") >= 28 and page.evaluate("parseFloat(getComputedStyle(document.getElementById('speed-val')).fontSize)") >= 26)
     check("deitado: comandos com tamanho para luvas (≥ 44 px)", all(bx(s)["width"] >= 44 for s in ("#chip-x", "#btn-plan-trip", "#btn-compass", "#btn-settings")), [bx(s)["width"] for s in ("#chip-x", "#btn-plan-trip", "#btn-compass", "#btn-settings")])
     check("deitado: o destino não ocupa a largura toda", bx("#search-chip")["width"] <= 0.5 * 892, bx("#search-chip"))
     lb, wb = bx("#lean-gauge"), bx("#wx-chip")
-    check("deitado: inclinómetro e tempo por baixo da barra de cima", lb["y"] >= bx(".topbar")["y"] + bx(".topbar")["height"] - 1 and wb["y"] >= bx(".topbar")["y"] + bx(".topbar")["height"] - 1)
+    tb = bx(".topbar")
+    apart = lambda a, b: a["x"] >= b["x"] + b["width"] - 1 or b["x"] >= a["x"] + a["width"] - 1 or a["y"] >= b["y"] + b["height"] - 1 or b["y"] >= a["y"] + a["height"] - 1
+    check("deitado: inclinómetro e tempo não tapam a barra do destino", apart(lb, tb) and apart(wb, tb), (lb, wb, tb))
     page.evaluate("RC.nav.clear()")
     # escolha de rotas deitado: painel à esquerda, linhas à direita dele
     state["mode"] = "base"; state["osrm"] = []
@@ -1319,7 +1325,7 @@ with sync_playwright() as pw:
     dist_fs = page.evaluate("parseFloat(getComputedStyle(document.querySelector('.route-metric .n')).fontSize)")
     check("hora de chegada em número grande (como os km e o tempo)", bool(_re.search(r"\d\d:\d\d\s*CHEGADA", pod)) and eta_fs == dist_fs and eta_fs >= 27, (pod, eta_fs))
     pod_box = page.locator("#status-pod").bounding_box(); sp_box = page.locator(".speed-pod").bounding_box()
-    check("os três números cabem ao lado da velocidade (telemóvel em pé)", pod_box["x"] + pod_box["width"] <= sp_box["x"] + 2, (pod_box, sp_box))
+    check("os três números cabem ao lado da velocidade (telemóvel em pé)", pod_box["x"] + pod_box["width"] <= sp_box["x"] + 2 or pod_box["x"] >= sp_box["x"] + sp_box["width"] - 2, (pod_box, sp_box))
     page.screenshot(path=os.path.join(OUT, "tres_numeros.png"))
     fit = page.evaluate("""() => { const p = document.getElementById('status-pod'); p.querySelectorAll('.n')[0].innerHTML = '286<small>km</small>';
       p.querySelectorAll('.n')[1].innerHTML = '5<small>h</small>35'; RC.nav.fitPod(p); return [p.scrollWidth, p.clientWidth, RC.nav.shortDur(5 * 3600 + 35 * 60)]; }""")

@@ -22,6 +22,36 @@
     passedLayer.setLatLngs(R.coords.slice(passedFrom, idx + 1));
   }
 
+  /* ---------- caixa da próxima viragem (barra de cima) ----------
+     seta desenhada (não o carácter), distância grande e o nome curto da estrada; sem viragem à frente
+     mostra a bandeira e o que falta até ao destino. Só mexe no ecrã quando muda alguma coisa. */
+  var ARROWS = {
+    "↱": '<path d="M6 21v-8.5A4.5 4.5 0 0 1 10.5 8H19"/><path d="M15 4l4 4-4 4"/>',
+    "↰": '<path d="M18 21v-8.5A4.5 4.5 0 0 0 13.5 8H5"/><path d="M9 4L5 8l4 4"/>',
+    "↗": '<path d="M8 21v-6.5L17.5 5"/><path d="M11 5h6.5v6.5"/>',
+    "↖": '<path d="M16 21v-6.5L6.5 5"/><path d="M13 5H6.5v6.5"/>',
+    "↑": '<path d="M12 21V4"/><path d="M6 10l6-6 6 6"/>',
+    "↶": '<path d="M16 21V10a5 5 0 0 0-10 0v5"/><path d="M3 12l3 3 3-3"/>',
+    flag: '<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>'
+  };
+  function turnSvg(icon) {
+    var m = /^⟳(\d+)/.exec(icon || "");
+    if (m) return '<circle cx="10.5" cy="12.5" r="5.5"/><path d="M10.5 22v-4M14.5 8.5 19 4M14.5 4H19v4.5"/><text x="10.5" y="15.6" text-anchor="middle" stroke="none" fill="currentColor" font-size="8.5" font-weight="700">' + m[1] + "</text>";
+    return ARROWS[icon] || ARROWS["↑"];
+  }
+  function turnBox(next, alongNow) {
+    var icon, dist, name;
+    if (next) { icon = next.tn.icon; dist = Math.max(0, next.ahead); name = RC.shortRoad ? RC.shortRoad(next.tn.name || "") : (next.tn.name || ""); }
+    else { icon = "flag"; dist = Math.max(0, R.meta.total - (alongNow || 0)); name = R.target.label || ""; }
+    var key = icon + "|" + RC.fmtDist(dist) + "|" + name;
+    var box = RC.$("turn-box");
+    if (!box || box._key === key) return;
+    box._key = key;
+    if (box._icon !== icon) { box._icon = icon; RC.$("turn-ic").innerHTML = turnSvg(icon); }
+    RC.$("turn-dist").innerHTML = units(RC.fmtDist(dist));
+    RC.setText(RC.$("turn-name"), name || (next && next.tn.exit ? "Saída" : ""));
+  }
+
   function setChip(label, sub) {
     RC.$("search-chip").classList.toggle("has-route", !!R);
     document.body.classList.toggle("routing", !!R);
@@ -122,6 +152,8 @@
     draw(silent);
     R.subDefault = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + RC.tollText(c.toll, c.ferry) + RC.surface.text(c.unpavedM || 0);
     setChip(target.label, R.subDefault);
+    var t0 = R.turns && R.turns[0];
+    turnBox(t0 ? { tn: t0, ahead: t0.along } : null, 0);
     if (RC.radars) RC.radars.setRoute(c.coords);
     if (RC.grade && !silent) RC.grade.setRoute(c.coords);
     if (RC.plancheck && !silent) RC.plancheck.begin(c);
@@ -678,6 +710,7 @@
     }
     // próxima indicação no ecrã, na linha por baixo do destino
     R.next = next;
+    turnBox(next, along);
     RC.setText(RC.$("search-sub"), next && next.ahead < 5000
       ? next.tn.icon + " " + RC.fmtDist(Math.max(0, next.ahead)) + (next.tn.name ? " · " + next.tn.name : "")
       : R.subDefault);
@@ -703,6 +736,7 @@
   RC.map.on("zoomend", rescale);
 
   RC.nav = {
+    turnSvg: turnSvg,
     redraw: function () { if (R) draw(true); },
     // ao voltar a ter ecrã: desenha o que se andou entretanto
     catchUp: function () { if (R) drawPassed(R.passedIdx); },

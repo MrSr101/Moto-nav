@@ -199,7 +199,7 @@
     if (document.documentElement.getAttribute("data-theme") === mode) return;
     document.documentElement.setAttribute("data-theme", mode);
     // barra de cima (hora, bateria) e de baixo do telemóvel com a cor do tema, como numa app
-    var bar = mode === "light" ? "#EEF1F0" : "#0B0E10", meta = document.querySelector('meta[name="theme-color"]');
+    var bar = mode === "light" ? "#FFFFFF" : "#171A1D", meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", bar);
     if (window.RCAndroid && window.RCAndroid.bars) try { window.RCAndroid.bars(bar, mode === "light"); } catch (e) { /* app antiga */ }
     if (RC.nav && RC.nav.redraw) RC.nav.redraw(); // as cores da rota dependem do tema

@@ -66,7 +66,7 @@
       }).join("") : '<div class="note">Sem voltas neste período.</div>';
       var cv = RC.$("stats-canvas"), ctx = cv.getContext("2d"), r = window.devicePixelRatio || 1, w = cv.clientWidth || 300, h = cv.clientHeight || 160;
       cv.width = w * r; cv.height = h * r; ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, w, h);
-      drawTracks(ctx, s.tracks, 6, 6, w - 12, h - 12, "#47D9C4", 2);
+      drawTracks(ctx, s.tracks, 6, 6, w - 12, h - 12, "#A994FF", 2);
       cv.style.display = s.tracks.length ? "" : "none";
       RC.$("btn-stats-share").disabled = !s.n;
     });
@@ -77,14 +77,14 @@
     var cv = document.createElement("canvas"), W = 1080, H = 1350, ctx = cv.getContext("2d");
     cv.width = W; cv.height = H;
     ctx.fillStyle = "#0B1215"; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "#47D9C4"; ctx.font = "700 44px 'Space Grotesk', sans-serif"; ctx.fillText("ROTA CURVA", 70, 110);
-    ctx.fillStyle = "#F2F5F4"; ctx.font = "700 76px 'Space Grotesk', sans-serif"; ctx.fillText(label(), 70, 200);
+    ctx.fillStyle = "#A994FF"; ctx.font = "700 44px 'Barlow Condensed', sans-serif"; ctx.fillText("ROTA CURVA", 70, 110);
+    ctx.fillStyle = "#F2F5F4"; ctx.font = "700 80px 'Barlow Condensed', sans-serif"; ctx.fillText(label(), 70, 200);
     ctx.fillStyle = "#16242A"; ctx.fillRect(70, 250, W - 140, 560);
-    drawTracks(ctx, s.tracks, 90, 270, W - 180, 520, "#47D9C4", 5);
+    drawTracks(ctx, s.tracks, 90, 270, W - 180, 520, "#A994FF", 5);
     cells(s).forEach(function (c, i) {
       var col = i % 2, row = Math.floor(i / 2), x = 70 + col * 480, y = 900 + row * 110;
-      ctx.fillStyle = "#8FA3A8"; ctx.font = "500 30px Manrope, sans-serif"; ctx.fillText(c[0], x, y);
-      ctx.fillStyle = "#F2F5F4"; ctx.font = "700 54px 'Space Grotesk', sans-serif"; ctx.fillText(c[1], x, y + 58);
+      ctx.fillStyle = "#8FA3A8"; ctx.font = "500 30px Barlow, sans-serif"; ctx.fillText(c[0], x, y);
+      ctx.fillStyle = "#F2F5F4"; ctx.font = "700 58px 'Barlow Condensed', sans-serif"; ctx.fillText(c[1], x, y + 58);
     });
     return new Promise(function (res) { cv.toBlob(res, "image/png"); });
   }

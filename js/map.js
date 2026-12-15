@@ -234,7 +234,10 @@
   // altura da barra de cima → CSS (--top-h), para o inclinómetro e o tempo nunca ficarem por cima do destino
   var topbar = document.querySelector(".topbar");
   function setTopH() { document.documentElement.style.setProperty("--top-h", topbar.getBoundingClientRect().height + "px"); }
-  if (window.ResizeObserver) new ResizeObserver(setTopH).observe(topbar);
-  setTopH();
+  // e a do painel de baixo (--dash-h), para os botões do mapa e os avisos ficarem por cima dele
+  var dash = document.querySelector(".hud-bottom");
+  function setDashH() { document.documentElement.style.setProperty("--dash-h", dash.getBoundingClientRect().height + "px"); }
+  if (window.ResizeObserver) { new ResizeObserver(setTopH).observe(topbar); new ResizeObserver(setDashH).observe(dash); }
+  setTopH(); setDashH();
   window.addEventListener("orientationchange", function () { setTimeout(function () { map.invalidateSize(); }, 300); });
 })(window.RC);
