@@ -53,7 +53,7 @@ public class RideService extends Service {
             bubble.setPadding(pad * 3 / 2, pad, pad * 3 / 2, pad);
             bubble.setMinWidth((int) (220 * getResources().getDisplayMetrics().density));
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xF0151A1D); bg.setCornerRadius(pad * 2); bg.setStroke(3, 0xFF47D9C4);
+            bg.setColor(0xF0171A1D); bg.setCornerRadius(pad * 2); bg.setStroke(3, 0xFFA994FF);
             bubble.setBackground(bg);
             bp = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
