@@ -113,7 +113,7 @@
     RC.lean.init();
     RC.weather.init();
     RC.gmaps.init();
-    [RC.fuel, RC.trips, RC.curvyMap, RC.layers, RC.sights, RC.stats, RC.manut, RC.photos, RC.group, RC.androidApp, RC.traffic, RC.incidents, RC.diag, RC.myRoutes, RC.reach, RC.police, RC.power, RC.segments, RC.offline, RC.offmap, RC.backup, RC.live, RC.crash].forEach(function (m) {
+    [RC.fuel, RC.trips, RC.curvyMap, RC.layers, RC.sights, RC.stats, RC.manut, RC.photos, RC.group, RC.androidApp, RC.traffic, RC.incidents, RC.diag, RC.myRoutes, RC.reach, RC.police, RC.power, RC.segments, RC.offline, RC.offmap, RC.backup, RC.live, RC.crash, RC.voiceCmd].forEach(function (m) {
       try { m.init(); } catch (e) { RC.showErr(e.message); } // uma função nova com problemas não deita a app abaixo
     });
 

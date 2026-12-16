@@ -22,6 +22,17 @@ import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothHeadset;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
+import org.json.JSONArray;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
@@ -51,7 +62,7 @@ import java.util.Locale;
    A ponte com a página chama-se RCAndroid (ver js/android.js). */
 public class MainActivity extends Activity {
     static final String HOME = "https://mrsr101.github.io/Moto-nav/index.html";
-    static final int REQ_PERM = 1, REQ_FILE = 2;
+    static final int REQ_PERM = 1, REQ_FILE = 2, REQ_MIC = 3;
 
     WebView web;
     static boolean visible = false;
@@ -223,6 +234,8 @@ public class MainActivity extends Activity {
         askPermissions();
         watchCalls();
         web.loadUrl(urlFrom(getIntent()));
+        voiceInit();
+        if (isVoice(getIntent())) ui.postDelayed(this::listen, 4000); // a app abriu pelo botão: espera pela página
     }
 
     /* links abertos ou partilhados para a app */
@@ -237,6 +250,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (isVoice(i)) { listen(); return; }
         if (Intent.ACTION_VIEW.equals(i.getAction()) || Intent.ACTION_SEND.equals(i.getAction())) web.loadUrl(urlFrom(i));
     }
 
@@ -252,6 +266,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
+        if (code == REQ_MIC) { if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen(); return; }
         startGps();
         watchCalls();
     }
@@ -321,6 +336,7 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         lm.removeUpdates(gps); netOn(false); ui.removeCallbacks(netWatch);
         if (tts != null) tts.shutdown();
+        if (sr != null) sr.destroy();
         stopService(new Intent(this, RideService.class));
         super.onDestroy();
     }
@@ -337,6 +353,88 @@ public class MainActivity extends Activity {
             fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
             fileCb = null;
         }
+    }
+
+    /* ---------- Comandos de voz (js/voicecmd.js) ----------
+       O botão do assistente do intercomunicador (Cardo: carregar e manter a roda) pede ao Android um "comando de
+       voz" (ACTION_VOICE_COMMAND); com a Rota Curva escolhida para isso, chega aqui. Também se pode pedir da
+       página (manter o dedo no painel dos números). Abre o microfone do capacete (reconhecimento de voz por
+       Bluetooth), dá um bip, ouve uma frase em pt-PT (sem rede se o pacote de língua estiver no telemóvel),
+       fecha o microfone e manda as frases ouvidas para RC.voiceCmd.run. A música não é tocada por nós. */
+    SpeechRecognizer sr;
+    BluetoothHeadset headset;
+    BluetoothDevice btDev;
+    boolean listening = false, btVoice = false, voiceAsked = false;
+    final Runnable listenTimeout = () -> { if (listening) { if (sr != null) sr.cancel(); voiceDone(); js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(6)"); } };
+
+    static boolean isVoice(Intent i) {
+        return i != null && (Intent.ACTION_VOICE_COMMAND.equals(i.getAction()) || "android.speech.action.VOICE_SEARCH_HANDS_FREE".equals(i.getAction()));
+    }
+    void js(String code) { if (web != null) web.evaluateJavascript(code, null); }
+    void voiceInit() {
+        try {
+            BluetoothManager bm = (BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
+            BluetoothAdapter a = bm == null ? null : bm.getAdapter();
+            if (a != null) a.getProfileProxy(this, new BluetoothProfile.ServiceListener() {
+                @Override public void onServiceConnected(int p, BluetoothProfile prox) { headset = (BluetoothHeadset) prox; }
+                @Override public void onServiceDisconnected(int p) { headset = null; }
+            }, BluetoothProfile.HEADSET);
+        } catch (Exception e) { /* sem Bluetooth */ }
+    }
+    void listen() {
+        if (listening) return;
+        java.util.ArrayList<String> want = new java.util.ArrayList<>();
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) want.add(Manifest.permission.RECORD_AUDIO);
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) want.add(Manifest.permission.BLUETOOTH_CONNECT);
+        if (!want.isEmpty() && !voiceAsked) { voiceAsked = true; requestPermissions(want.toArray(new String[0]), REQ_MIC); return; } // pede uma vez
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(9)"); return; }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(-1)"); return; }
+        listening = true;
+        if (ttsReady) tts.stop();
+        btDev = null; btVoice = false;
+        try {
+            if (headset != null) for (BluetoothDevice d : headset.getConnectedDevices()) { btDev = d; btVoice = headset.startVoiceRecognition(d); break; }
+        } catch (SecurityException e) { btVoice = false; }
+        js("window.RC&&RC.voiceCmd&&RC.voiceCmd.listening(true)");
+        // o microfone do capacete demora um bocadinho a abrir
+        ui.postDelayed(() -> {
+            try { new ToneGenerator(btVoice ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC, 90).startTone(ToneGenerator.TONE_PROP_BEEP, 160); } catch (Exception e) { /* sem som */ }
+            ui.postDelayed(this::recognize, 300);
+        }, btVoice ? 900 : 150);
+        ui.postDelayed(listenTimeout, 12000);
+    }
+    void recognize() {
+        if (!listening) return;
+        if (sr == null) sr = SpeechRecognizer.createSpeechRecognizer(this);
+        sr.setRecognitionListener(new RecognitionListener() {
+            @Override public void onResults(Bundle b) {
+                java.util.ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                voiceDone();
+                String list = new JSONArray(r == null ? new java.util.ArrayList<String>() : r).toString();
+                ui.postDelayed(() -> js("window.RC&&RC.voiceCmd&&RC.voiceCmd.run(" + list + ")"), 400); // a resposta já sai pela música
+            }
+            @Override public void onError(int e) { voiceDone(); js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(" + e + ")"); }
+            @Override public void onReadyForSpeech(Bundle b) {}
+            @Override public void onBeginningOfSpeech() {}
+            @Override public void onRmsChanged(float v) {}
+            @Override public void onBufferReceived(byte[] b) {}
+            @Override public void onEndOfSpeech() {}
+            @Override public void onPartialResults(Bundle b) {}
+            @Override public void onEvent(int t, Bundle b) {}
+        });
+        Intent it = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        it.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        it.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-PT");
+        it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+        it.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        try { sr.startListening(it); } catch (Exception e) { voiceDone(); js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(5)"); }
+    }
+    void voiceDone() {
+        listening = false;
+        ui.removeCallbacks(listenTimeout);
+        try { if (btVoice && headset != null && btDev != null) headset.stopVoiceRecognition(btDev); } catch (SecurityException e) { /* sem licença */ }
+        btVoice = false;
+        js("window.RC&&RC.voiceCmd&&RC.voiceCmd.listening(false)");
     }
 
     /* ---------- Ponte com a página (js/android.js) ---------- */
@@ -391,6 +489,7 @@ public class MainActivity extends Activity {
             tts.speak(text, urgent ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, "rc" + System.nanoTime());
         }
         @JavascriptInterface public void stopSpeech() { if (ttsReady) tts.stop(); }
+        @JavascriptInterface public void listen() { ui.post(MainActivity.this::listen); }
         @JavascriptInterface public boolean canPhone() { return checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED; }
         @JavascriptInterface public void askPhone() { ui.post(() -> requestPermissions(new String[]{Manifest.permission.READ_PHONE_STATE}, REQ_PERM)); }
         @JavascriptInterface public boolean canOverlay() { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this); }

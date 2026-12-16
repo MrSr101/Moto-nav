@@ -14,6 +14,7 @@
 
   RC.speak = function (text, opts) {
     if (!S.voiceOn || !text) return;
+    if (!(opts && opts.cmd)) RC.voiceLast = String(text); // para o comando de voz "repete"
     try { A.speak(String(text), !!(opts && opts.urgent), S.voiceRate || 1); } catch (e) {}
   };
   RC.stopSpeech = function () { try { A.stopSpeech(); } catch (e) {} };

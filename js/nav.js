@@ -797,6 +797,13 @@
     catchUp: function () { if (R) drawPassed(R.passedIdx); },
     start: start, clear: clear, stop: stop, onPosition: onPosition, idleRoad: idleRoad, fitPod: fitPod, shortDur: shortDur, detour: detour, resume: resume,
     active: function () { return !!R; },
+    // a próxima indicação dita outra vez (comando de voz "repete")
+    nextSay: function () {
+      if (!R) return "";
+      var n = R.next;
+      if (!n) return "Segue até ao destino. Faltam " + RC.sayDist(Math.max(0, Math.round((R.meta.total - (R.lastAlong || 0)) / 100) * 100)) + ".";
+      return "Daqui a " + RC.sayDist(Math.max(20, Math.round(n.ahead / 50) * 50)) + ", " + n.tn.say.charAt(0).toLowerCase() + n.tn.say.slice(1) + ".";
+    },
     onDetour: function () { return !!(R && R.target.resume); },
     _debug: function () { return R && { strikes: R.offStrikes, rerouting: R.rerouting, arrived: R.arrived, along: R.lastAlong, outliers: R.outliers, detourHere: R.detourHere }; },
     coords: function () { return R ? R.coords : null; },

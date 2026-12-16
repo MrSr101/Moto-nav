@@ -56,6 +56,7 @@
   RC.speak = function (text, opts) {
     if (!RC.settings.voiceOn || !("speechSynthesis" in window) || !text) return;
     opts = opts || {};
+    if (!opts.cmd) RC.voiceLast = String(text); // para o comando de voz "repete"
     var synth = window.speechSynthesis;
     if (opts.urgent && synth.cancel && (speakingLong || synth.speaking || synth.pending)) synth.cancel(); // um aviso de estrada corta o anterior
     var u = new SpeechSynthesisUtterance(text);
