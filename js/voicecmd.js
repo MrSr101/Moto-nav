@@ -9,6 +9,7 @@
      tempo / chuva → a meteorologia do caminho                         cancelar / terminar → acaba a viagem
      atestei → depósito cheio (zera o tanque)                          supermercado → supermercado mais perto
      trânsito → onde começa a fila, quanto te atrasa e quanto falta para chegar
+     abrir mapa / abre a app → mostra o mapa (a app vem para a frente com o botão do Cardo)
      google / assistente, ou qualquer outra coisa → passa ao assistente da Google (na app Android)
    Com uma pergunta no ecrã (ponto bonito, "abasteceste?"…): "sim"/"ir" aceita e "não" recusa.
    Responde sempre por voz (curta), para saberes o que fez sem olhar. */
@@ -16,6 +17,7 @@
 (function (RC) {
   function say(t) { RC.speak(t, { urgent: true, cmd: true }); }
   var CMDS = [
+    { k: "map", re: /\b(abr(e|ir)( o| a)? (mapa|app|aplicacao|rota curva)|mostra( o)? mapa|volta(r)? (ao|para o) mapa|rota curva)\b/ },
     { k: "google", re: /\b(google|assistente)\b/ },
     { k: "refuel", re: /\b(atestei|abasteci|enchi|deposito cheio|tanque cheio)\b/ },
     { k: "market", re: /\b(supermercado|supermercados|mercado|mercearia|minimercado|compras)\b/ },
@@ -63,11 +65,11 @@
         mi = /\b(\d+)\s*min(utos)?\b/.exec(t), mins = (h ? num(h[1]) * 60 : 0) + (mi ? +mi[1] : 0) + (/\be meia\b/.test(t) ? 30 : 0);
       return { loop: true, style: dirt ? "dirt" : curvy ? "curvy" : "fast", toll: toll, km: km ? num(km[1]) : 0, min: mins };
     }
-    if (!/\b(rota|caminho|leva-me|levar-me|leva me|levame|vai para|vamos para|ir para|ir ate|navega|navegar|direcoes|quero ir)\b/.test(t)) return null;
+    if (!/\b(rota|caminho|leva-me|levar-me|leva me|levame|vai para|vamos para|vamos a|vamos ao|ir para|ir ate|ir a|ir ao|navega|navegar|direcoes|quero ir|como chego|destino)\b/.test(t)) return null;
     // o destino: o que vem depois do último "para"/"até"/"ao"/"à"…, sem os pedidos de estilo e portagens
-    var src = " " + text.replace(/^.*?\b(rota|caminho|leva-me|levar-me|leva me|vai|vamos|ir|navega|navegar|direções|direcoes|quero ir)(?=\s|$)/i, "") + " ";
+    var src = " " + text.replace(/^.*?\b(rota|caminho|leva-me|levar-me|leva me|vai|vamos|ir|navega|navegar|direções|direcoes|quero ir|chego|destino)(?=\s|$)/i, "") + " ";
     var li = Math.max(src.lastIndexOf(" para "), src.lastIndexOf(" até "), src.lastIndexOf(" ate "));
-    var m = li >= 0 ? [0, src.slice(li).replace(/^\s*\S+\s+/, "")] : /(?:^|\s)(?:ao|à|aos|às|a)\s+(.+)$/i.exec(src);
+    var m = li >= 0 ? [0, src.slice(li).replace(/^\s*\S+\s+/, "")] : (/(?:^|\s)(?:ao|à|aos|às|a)\s+(.+)$/i.exec(src) || (/\bdestino\b/i.test(text) ? [0, src.trim()] : null));
     var dest = m ? m[1].replace(/^(o|a|os|as|ao|à)\s+/i, "") : "";
     dest = dest.replace(/\b(sem|com) portage(m|ns)\b/ig, "").replace(/\b(pel[oa]s?|por|com|de)\s+(estradas? de )?(terra|off ?-?road|curvas|muitas curvas|caminho mais (rápido|curto)|autoestrada)\b/ig, "")
       .replace(/\b(mais rápid[oa]|mais curt[oa]|rápid[oa]|off ?-?road|fora de estrada)\b/ig, "").replace(/^(para|até|ao|à|a|o)\s+/i, "").replace(/[\s,.]+$/, "").trim();
@@ -84,7 +86,7 @@
     if (r.toll) { RC.settings.tollPref = r.toll; RC.saveSettings(); } // "sem portagens" fica escolhido, como nas Definições
     var tollSay = r.toll === "without" ? ", sem portagens" : r.toll === "with" ? ", com portagens" : "";
     if (r.loop) {
-      var KMH = { fast: 40, curvy: 34, dirt: 24 }, km = r.km || (r.min ? Math.round(KMH[r.style] * r.min / 60) : 40);
+      var KMH = { fast: 40, curvy: 34, dirt: 24 }, km = r.km || (r.min ? Math.round(KMH[r.style] * r.min / 60) : 20);
       say((r.style === "dirt" ? "Volta de terra" : r.style === "curvy" ? "Volta com curvas" : "Volta") + " de " + (r.min && !r.km ? Math.round(r.min) + " minutos" : km + " quilómetros") + tollSay + ". A preparar.");
       RC.nav.active() && RC.nav.stop(true);
       RC.requestLoop(at, km, r.style, r.min && !r.km ? r.min * 60 : 0, { auto: true });
@@ -158,6 +160,8 @@
       case "fuel": return goNearest("fuel", "uma bomba");
       case "cafe": return goNearest("cafe", "um café");
       case "market": return goNearest("market", "um supermercado");
+      // o botão do Cardo já trouxe a app para a frente: mostra o mapa (fecha painéis e volta a seguir-te)
+      case "map": RC.ui.closeAll(); RC.recenter(); return say("Mapa aberto.");
       case "refuel":
         RC.fuel.refuel();
         return say(RC.fuel.enabled() ? "Depósito cheio. Dá para " + Math.round(RC.fuel.capKm()) + " quilómetros." : "Depósito cheio. Para contar a autonomia, escreve o consumo e os litros nas Definições.");
