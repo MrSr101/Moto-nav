@@ -235,7 +235,7 @@ public class MainActivity extends Activity {
         watchCalls();
         web.loadUrl(urlFrom(getIntent()));
         voiceInit();
-        if (isVoice(getIntent())) ui.postDelayed(this::listen, 4000); // a app abriu pelo botão: espera pela página
+        if (isVoice(getIntent())) ui.postDelayed(this::listen, 300); // a app abriu pelo botão: o Android só espera uns segundos pelo microfone
     }
 
     /* links abertos ou partilhados para a app */
@@ -372,7 +372,7 @@ public class MainActivity extends Activity {
     BluetoothHeadset headset;
     BluetoothDevice btDev;
     boolean listening = false, btVoice = false, voiceAsked = false;
-    final Runnable listenTimeout = () -> { if (listening) { if (sr != null) sr.cancel(); voiceDone(); js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(6)"); } };
+    final Runnable listenTimeout = () -> { if (listening) { voiceDone(); vjs("RC.voiceCmd.fail(6)"); } };
 
     static boolean isVoice(Intent i) {
         return i != null && (Intent.ACTION_VOICE_COMMAND.equals(i.getAction()) || "android.speech.action.VOICE_SEARCH_HANDS_FREE".equals(i.getAction()));
@@ -388,16 +388,40 @@ public class MainActivity extends Activity {
             }, BluetoothProfile.HEADSET);
         } catch (Exception e) { /* sem Bluetooth */ }
     }
-    long recStart = 0; boolean heardSpeech = false, retried = false;
-    void listen() {
+    /* Porque falhava muitas vezes (dez. 2026): reaproveitava o mesmo reconhecedor depois de um erro (a Google
+       fica "ocupada" e não responde), só tentava outra vez quando não te ouvia, com rede fraca não tentava sem
+       rede, e se o capacete não abria o microfone ouvia pelo do telemóvel. Agora: reconhecedor novo em cada
+       tentativa, até 3 tentativas, sem rede à segunda se a rede falhou, outro reconhecedor se a Google não
+       arrancar em 4 s, e se o microfone do capacete não abrir em 1 s pede-o à maneira das chamadas. */
+    long recStart = 0; boolean heardSpeech = false, srReady = false, useDefault = false, preferOffline = false, scoForced = false;
+    int tries = 0, session = 0;
+    // fala com a página só quando ela já carregou (a app pode ter aberto agora pelo botão do Cardo)
+    void vjs(String call, int n) {
+        if (web == null) return;
+        web.evaluateJavascript("(function(){if(window.RC&&RC.voiceCmd&&RC.nav){" + call + ";return 1}return 0})()", v -> {
+            if (!"1".equals(v) && n < 40) ui.postDelayed(() -> vjs(call, n + 1), 500);
+        });
+    }
+    void vjs(String call) { vjs(call, 0); }
+    boolean btHeadsetOn() {
+        try {
+            BluetoothManager bm = (BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
+            BluetoothAdapter a = bm == null ? null : bm.getAdapter();
+            return a != null && a.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED;
+        } catch (Exception e) { return false; }
+    }
+    void listen() { listen(0); }
+    void listen(int n) {
         if (listening) return;
         java.util.ArrayList<String> want = new java.util.ArrayList<>();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) want.add(Manifest.permission.RECORD_AUDIO);
         if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) want.add(Manifest.permission.BLUETOOTH_CONNECT);
         if (!want.isEmpty() && !voiceAsked) { voiceAsked = true; requestPermissions(want.toArray(new String[0]), REQ_MIC); return; } // pede uma vez
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(9)"); return; }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(-1)"); return; }
-        listening = true; retried = false;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { vjs("RC.voiceCmd.fail(9)"); return; }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { vjs("RC.voiceCmd.fail(-1)"); return; }
+        // a app acabou de abrir: a ligação ao capacete ainda não chegou → espera por ela até 2 s
+        if (headset == null && n < 20 && btHeadsetOn()) { ui.postDelayed(() -> listen(n + 1), 100); return; }
+        listening = true; tries = 0; useDefault = false; preferOffline = !online(); scoForced = false;
         if (ttsReady) tts.stop();
         btDev = null; btVoice = false;
         try {
@@ -408,17 +432,33 @@ public class MainActivity extends Activity {
                 break;
             }
         } catch (SecurityException e) { btVoice = false; }
-        js("window.RC&&RC.voiceCmd&&RC.voiceCmd.listening(true)");
-        ui.postDelayed(listenTimeout, 15000);
+        vjs("RC.voiceCmd.listening(true)");
         waitMic(0);
     }
-    // o microfone do capacete (ligação de voz por Bluetooth) demora a abrir: espera até 2,5 s por ela
+    // o microfone do capacete (ligação de voz por Bluetooth) demora a abrir: espera até 3 s por ela
     void waitMic(int n) {
         if (!listening) return;
-        boolean ready = btDev == null;
-        try { if (!ready && headset != null) ready = headset.isAudioConnected(btDev); } catch (SecurityException e) { ready = true; }
-        if (ready || n >= 25) { ui.postDelayed(this::recognize, btDev != null ? 250 : 0); return; }
+        boolean ok = btDev == null;
+        try { if (!ok && headset != null) ok = headset.isAudioConnected(btDev); } catch (SecurityException e) { ok = true; }
+        if (!ok && n == 10) forceSco(true);
+        if (ok || n >= 30) { ui.postDelayed(this::recognize, btDev != null ? 300 : 0); return; }
         ui.postDelayed(() -> waitMic(n + 1), 100);
+    }
+    // pede o microfone do capacete como numa chamada (quando o pedido de "assistente" não o abriu)
+    void forceSco(boolean on) {
+        try {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (on) {
+                scoForced = true;
+                if (Build.VERSION.SDK_INT >= 31) {
+                    for (android.media.AudioDeviceInfo d : am.getAvailableCommunicationDevices())
+                        if (d.getType() == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO) { am.setCommunicationDevice(d); break; }
+                } else { am.startBluetoothSco(); am.setBluetoothScoOn(true); }
+            } else if (scoForced) {
+                scoForced = false;
+                if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice(); else { am.setBluetoothScoOn(false); am.stopBluetoothSco(); }
+            }
+        } catch (Exception e) { /* fica com o que houver */ }
     }
     void beep() {
         try { new ToneGenerator(btDev != null ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC, 90).startTone(ToneGenerator.TONE_PROP_BEEP, 160); } catch (Exception e) { /* sem som */ }
@@ -426,37 +466,47 @@ public class MainActivity extends Activity {
     // o reconhecimento da Google (fala português de Portugal); se não houver, o que o telemóvel tiver
     SpeechRecognizer makeRecognizer() {
         android.content.ComponentName g = new android.content.ComponentName("com.google.android.googlequicksearchbox", "com.google.android.voicesearch.serviceapi.GoogleRecognitionService");
-        try {
+        if (!useDefault) try {
             getPackageManager().getServiceInfo(g, 0);
             return SpeechRecognizer.createSpeechRecognizer(this, g);
-        } catch (Exception e) { return SpeechRecognizer.createSpeechRecognizer(this); }
+        } catch (Exception e) { /* não há: o do telemóvel */ }
+        return SpeechRecognizer.createSpeechRecognizer(this);
     }
     boolean online() {
         try {
             android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
             android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
-            return nc != null && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            return nc != null && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
         } catch (Exception e) { return true; }
     }
     void recognize() {
         if (!listening) return;
-        if (sr == null) sr = makeRecognizer();
-        heardSpeech = false;
+        final int my = ++session;
+        ui.removeCallbacks(listenTimeout);
+        ui.postDelayed(listenTimeout, 12000);
+        if (sr != null) { try { sr.destroy(); } catch (Exception e) { /* já estava fechado */ } }
+        sr = makeRecognizer(); // sempre um novo: o anterior pode ter ficado preso no erro
+        heardSpeech = false; srReady = false;
         sr.setRecognitionListener(new RecognitionListener() {
             @Override public void onResults(Bundle b) {
+                if (my != session) return;
                 java.util.ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if ((r == null || r.isEmpty()) && retryOnce()) return;
+                if ((r == null || r.isEmpty()) && retry()) return;
                 voiceDone();
                 String list = new JSONArray(r == null ? new java.util.ArrayList<String>() : r).toString();
-                ui.postDelayed(() -> js("window.RC&&RC.voiceCmd&&RC.voiceCmd.run(" + list + ")"), 400); // a resposta já sai pela música
+                ui.postDelayed(() -> vjs("RC.voiceCmd.run(" + list + ")"), 400); // a resposta já sai pela música
             }
             @Override public void onError(int e) {
-                // acabou sem te ouvir (silêncio no início, microfone ainda a abrir): tenta mais uma vez, com novo bip
-                if ((e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) && !heardSpeech && retryOnce()) return;
-                voiceDone(); js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(" + e + ")");
+                if (my != session) return;
+                if (e == SpeechRecognizer.ERROR_NETWORK || e == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) preferOffline = true; // rede fraca: à próxima, sem rede
+                else if (e == SpeechRecognizer.ERROR_CLIENT || e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || e == 11 || e == SpeechRecognizer.ERROR_SERVER) useDefault = tries >= 1; // à 2.ª falha, outro reconhecedor
+                boolean silence = (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) && !heardSpeech;
+                boolean broken = e != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && e != SpeechRecognizer.ERROR_NO_MATCH && e != SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+                if ((silence || broken) && retry()) return;
+                voiceDone(); vjs("RC.voiceCmd.fail(" + e + ")");
             }
-            @Override public void onReadyForSpeech(Bundle b) { beep(); } // o bip só quando já está a ouvir: falas a seguir ao bip
-            @Override public void onBeginningOfSpeech() { heardSpeech = true; }
+            @Override public void onReadyForSpeech(Bundle b) { if (my == session) { srReady = true; beep(); } } // o bip só quando já está a ouvir
+            @Override public void onBeginningOfSpeech() { if (my == session) heardSpeech = true; }
             @Override public void onRmsChanged(float v) {}
             @Override public void onBufferReceived(byte[] b) {}
             @Override public void onEndOfSpeech() {}
@@ -470,22 +520,31 @@ public class MainActivity extends Activity {
         it.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
         it.putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 1500);
         it.putExtra("android.speech.extra.SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS", 1500);
-        if (!online()) it.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true); // sem rede: o pacote de língua do telemóvel
+        if (preferOffline) it.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true); // sem rede: o pacote de língua do telemóvel
         recStart = System.currentTimeMillis();
-        try { sr.startListening(it); } catch (Exception e) { voiceDone(); js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(5)"); }
+        try { sr.startListening(it); } catch (Exception e) { if (!retry()) { voiceDone(); vjs("RC.voiceCmd.fail(5)"); } return; }
+        // a Google às vezes não arranca nem dá erro: ao fim de 4 s sem bip, tenta com outro reconhecedor
+        ui.postDelayed(() -> {
+            if (my != session || !listening || srReady) return;
+            try { sr.cancel(); } catch (Exception e) { /* nada */ }
+            useDefault = !useDefault;
+            if (!retry()) { voiceDone(); vjs("RC.voiceCmd.fail(3)"); }
+        }, 4000);
     }
-    boolean retryOnce() {
-        if (retried || !listening) return false;
-        retried = true;
-        ui.postDelayed(this::recognize, 300);
+    boolean retry() {
+        if (tries >= 2 || !listening) return false;
+        tries++; session++; // as respostas atrasadas da tentativa anterior deixam de contar
+        ui.postDelayed(this::recognize, 350);
         return true;
     }
     void voiceDone() {
-        listening = false;
+        listening = false; session++;
         ui.removeCallbacks(listenTimeout);
+        try { if (sr != null) sr.cancel(); } catch (Exception e) { /* nada */ }
         try { if (btVoice && headset != null && btDev != null) headset.stopVoiceRecognition(btDev); } catch (SecurityException e) { /* sem licença */ }
         btVoice = false;
-        js("window.RC&&RC.voiceCmd&&RC.voiceCmd.listening(false)");
+        forceSco(false);
+        vjs("RC.voiceCmd.listening(false)");
     }
 
     /* segue os redirecionamentos de um link curto (até 8) sem abrir as páginas; na página de consentimento da

@@ -817,12 +817,13 @@
       // o teu caminho também cumpre as regras: "Sem portagens" é sempre sem portagens, "Só alcatrão" sempre sem terra
       if (my && !(S.tollPref === "without" && !isFree(my)) && !(RC.surface.avoid() && mode !== "offroad" && (my.unpavedM || 0) >= 50)) list = list.concat([my]);
       if (!list.length) return failed(!navigator.onLine ? (window.RCAndroid ? "Sem rede e sem os dados de rotas no telemóvel (Definições → Rotas sem rede)." : "Sem rede: para calcular rotas sem rede usa a app Android.") : null);
-      var target = { dest: dest, label: label_, mode: mode, dirtWanted: mode === "offroad", follow: opts.follow };
+      var target = { dest: dest, label: label_, mode: mode, dirtWanted: mode === "offroad", follow: opts.follow, mini: opts.mini, intro: opts.intro };
       var intro = (mode === "curvy" || mode === "curvy_tight") && list.length === 1 ? "Não encontrei alternativas com mais curvas aqui, vou pelo caminho mais direto."
         : mode === "offroad" && !(list[0].unpavedM >= 50) ? "Não encontrei estradas de terra por aqui, vou pelo caminho normal." : "";
       // uma só opção vai logo, a não ser que tenha um aviso (paga portagem com "Sem", ou tem terra com "Só alcatrão");
       // 🏠 Casa (opts.auto) vai logo pela primeira, com a mesma regra dos avisos
-      if ((list.length === 1 || opts.auto) && !list[0].noFree && !list[0].noPaved) RC.nav.start(list[0], target, intro);
+      // rota vinda do Google Maps (opts.mini): nunca arranca sozinha, fica à vista para a acertares
+      if (!opts.mini && (list.length === 1 || opts.auto) && !list[0].noFree && !list[0].noPaved) RC.nav.start(list[0], target, intro);
       else showChoices(list, target);
     }).catch(function () { failed("Erro ao calcular a rota. Verifica a ligação à internet."); });
   };
@@ -1082,11 +1083,13 @@
       for (var i = 0; i < base.coords.length; i += 2) { var d = RC.fastDist(p, base.coords[i]); if (d < bd) { bd = d; best = cum[i]; } }
       return best;
     }
-    var vias = (base.userVias || []).concat([ll]).sort(function (a, b) { return alongOf(a) - alongOf(b); });
+    var vias = (base.userVias || []).concat([ll]);
+    // as paragens que vieram do Google Maps (base.fixed) continuam na rota, pela ordem em que ela passa
+    var all = (base.fixed || []).concat(vias).sort(function (a, b) { return alongOf(a) - alongOf(b); });
     RC.toast("A refazer a rota por aí…", 3000);
-    RC.quickRoute([start].concat(vias, [end]), freeOpts(target.mode)).then(function (c) {
+    RC.quickRoute([start].concat(all, [end]), freeOpts(target.mode)).then(function (c) {
       if (!c) { RC.toast("Não consegui fazer a rota a passar por aí.", 4000); return; }
-      c.userVias = vias;
+      c.userVias = vias; c.fixed = base.fixed;
       c.title = "Por onde escolheste (" + vias.length + (vias.length > 1 ? " pontos)" : " ponto)");
       c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta) + RC.tollText(c.toll, c.ferry) + RC.surface.text(c.unpavedM);
       showChoices([c].concat(ctx.list.filter(function (x) { return !x.userVias; }).slice(0, 2)), target);
@@ -1101,7 +1104,7 @@
     function pick(idx) {
       RC.clearPreview(); RC.ui.close("route-choices-sheet");
       list[idx].chosenPaid = list.some(isFree); // escolheste pagar: não diz "não deu para evitar"
-      RC.nav.start(list[idx], target);
+      RC.nav.start(list[idx], target, target.intro);
     }
     for (var k = list.length - 1; k >= 0; k--) {
       (function (idx) {
@@ -1128,7 +1131,7 @@
     var sz = RC.map.getSize(), side = sz.x > sz.y && sz.y <= 560;
     RC.fitTemporarily(bounds, side
       ? { paddingTopLeft: [Math.round(Math.min(420, sz.x * 0.5)) + 30, 60], paddingBottomRight: [30, 30] }
-      : { paddingTopLeft: [40, 90], paddingBottomRight: [40, Math.round(sz.y * 0.45)] });
+      : { paddingTopLeft: [40, 90], paddingBottomRight: [40, target.mini ? 140 : Math.round(sz.y * 0.45)] });
     var el = RC.$("route-choices-list");
     el.innerHTML = "";
     list.forEach(function (c, idx) {
@@ -1142,5 +1145,7 @@
     if (RC.plancheck) RC.plancheck.forChoices(list, el.children); // pôr do sol, bomba, chuva, lama, locais
     RC.$("search-label").textContent = target.label;
     RC.ui.open("route-choices-sheet");
+    if (target.mini) RC.$("route-choices-sheet").classList.add("mini"); // já pronta para tocares nas estradas
   }
+  RC.showRouteChoices = showChoices;
 })(window.RC);

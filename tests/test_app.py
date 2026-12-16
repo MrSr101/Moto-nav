@@ -733,7 +733,16 @@ with sync_playwright() as pw:
     n0 = len(page.evaluate("window.__spoken"))
     page.evaluate("(t) => RC.gmaps.importText(t, false)", GDIR); page.wait_for_timeout(2500)
     sp = page.evaluate("window.__spoken")[n0:]
-    check("rota partilhada do Google Maps arranca, a passar pela paragem", page.evaluate("RC.nav.active()") and any("1 paragem" in x for x in sp), sp)
+    gm = page.evaluate("""(() => { const sh = document.getElementById('route-choices-sheet'); return { open: sh.classList.contains('open'), mini: sh.classList.contains('mini'),
+      nav: RC.nav.active(), t: RC.lastChoices && RC.lastChoices[0].title, fixed: RC.lastChoices && (RC.lastChoices[0].fixed || []).length }; })()""")
+    check("rota partilhada do Google Maps abre minimizada, pronta a acertar, com a paragem", gm["open"] and gm["mini"] and not gm["nav"] and "1 paragem" in (gm["t"] or "") and gm["fixed"] == 1, gm)
+    page.evaluate("RC.routeVia(%s)" % json.dumps(ll(-300, 2000))); page.wait_for_timeout(300)
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'Passar por aqui').click()"); page.wait_for_timeout(1800)
+    gv = page.evaluate("RC.lastChoices && [RC.lastChoices[0].title, (RC.lastChoices[0].fixed || []).length, (RC.lastChoices[0].userVias || []).length]")
+    check("'Passar por aqui' na rota do Google mantém a paragem do Google", gv and gv[0].startswith("Por onde escolheste") and gv[1] == 1 and gv[2] == 1, gv)
+    page.evaluate("document.querySelector('#route-choices-list .sheet-opt').click()"); page.wait_for_timeout(800)
+    sp = page.evaluate("window.__spoken")[n0:]
+    check("tocar na rota do Google arranca, a dizer as paragens", page.evaluate("RC.nav.active()") and any("1 paragem" in x for x in sp), sp)
     page.evaluate("RC.nav.active() && RC.nav.stop(true)"); page.wait_for_timeout(300)
     # ---------- rotas sem rede (app Android: BRouter no telemóvel) ----------
     geo = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"track-length": "3000", "total-time": "240", "voicehints": [[20, 5, 0, 500, 90], [40, 13, 2, 300, 0]]},

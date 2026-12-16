@@ -201,11 +201,18 @@
       var dest = res[res.length - 1], stops = res.slice(1, -1).map(function (r) { return r.latlng; });
       var name = (pts[pts.length - 1].text || dest.label || "Destino").split(",")[0];
       RC.ui.closeAll();
-      if (!stops.length) { RC.requestRoute(start, dest.latlng, name, RC.settings.lastMode || "fast"); return true; }
+      // abre com as opções minimizadas: tocar numa estrada põe a rota a passar por lá ("Passar por aqui"),
+      // tocar na rota (ou no painel) arranca
+      RC.toast("Toca numa estrada para a rota passar por lá, ou na rota para ir.", 5000);
+      if (!stops.length) { RC.requestRoute(start, dest.latlng, name, RC.settings.lastMode || "fast", { mini: true }); return true; }
       var free = RC.settings.tollPref === "without", paved = RC.surface.avoid();
       return RC.quickRoute([start].concat(stops, [dest.latlng]), { free: free, paved: paved }).then(function (c) {
         if (!c) { RC.toast("Não consegui calcular a rota com as paragens.", 5000); return false; }
-        RC.nav.start(c, { dest: dest.latlng, label: name, mode: "fast" }, "Rota do Google Maps, com " + stops.length + (stops.length === 1 ? " paragem." : " paragens."));
+        var np = stops.length + (stops.length === 1 ? " paragem" : " paragens");
+        c.fixed = stops;
+        c.title = "Rota do Google Maps (" + np + ")";
+        c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta) + RC.tollText(c.toll, c.ferry) + RC.surface.text(c.unpavedM);
+        RC.showRouteChoices([c], { dest: dest.latlng, label: name, mode: "fast", mini: true, intro: "Rota do Google Maps, com " + np + "." });
         return true;
       });
     });
