@@ -798,15 +798,19 @@
     var MSG = { curvy_tight: "A procurar caminhos com mais curvas, sem desvios…", curvy: "A explorar caminhos com curvas…",
       offroad: "À procura de estradas de terra até ao destino…", shortest: "A calcular o caminho com menos quilómetros…" };
     if (MSG[mode]) RC.toast(MSG[mode], 6000);
-    var p = mode === "shortest" ? planShortest(origin, dest) : mode === "offroad" ? planOffroad(origin, dest)
+    var noNet = !navigator.onLine && offAvailable();
+    var p = noNet ? Promise.resolve([]) : mode === "shortest" ? planShortest(origin, dest) : mode === "offroad" ? planOffroad(origin, dest)
       : mode === "fast" ? planFast(origin, dest) : planCurvy(origin, dest, mode === "curvy_tight");
+    p = p.catch(function () { return []; }).then(function (l) {
+      return l.length || !offAvailable() ? l : offlineRoute([origin, dest], freeOpts(mode)).then(function (c) { return c ? [c] : []; });
+    });
     // ⭐ o teu caminho para este destino (guardado no fim de uma viagem), como opção extra
-    var mine = RC.myRoutes ? RC.myRoutes.option(origin, dest) : Promise.resolve(null);
+    var mine = RC.myRoutes && !noNet ? RC.myRoutes.option(origin, dest).catch(function () { return null; }) : Promise.resolve(null);
     Promise.all([p, mine]).then(function (r) {
       var list = r[0], my = r[1];
       // o teu caminho também cumpre as regras: "Sem portagens" é sempre sem portagens, "Só alcatrão" sempre sem terra
       if (my && !(S.tollPref === "without" && !isFree(my)) && !(RC.surface.avoid() && mode !== "offroad" && (my.unpavedM || 0) >= 50)) list = list.concat([my]);
-      if (!list.length) return failed();
+      if (!list.length) return failed(!navigator.onLine ? (window.RCAndroid ? "Sem rede e sem os dados de rotas no telemóvel (Definições → Rotas sem rede)." : "Sem rede: para calcular rotas sem rede usa a app Android.") : null);
       var target = { dest: dest, label: label_, mode: mode, dirtWanted: mode === "offroad", follow: opts.follow };
       var intro = (mode === "curvy" || mode === "curvy_tight") && list.length === 1 ? "Não encontrei alternativas com mais curvas aqui, vou pelo caminho mais direto."
         : mode === "offroad" && !(list[0].unpavedM >= 50) ? "Não encontrei estradas de terra por aqui, vou pelo caminho normal." : "";
@@ -867,7 +871,9 @@
       for (var i = 0; i < 24; i++) pts.push(points[Math.round(i * (points.length - 1) / 24)]);
       pts.push(points[points.length - 1]);
     }
-    return osrmRoutes(pts).then(function (rs) { return rs.length ? RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; }) : null; });
+    if (!navigator.onLine && offAvailable()) return offlineRoute(pts, {});
+    return osrmRoutes(pts).then(function (rs) { return rs.length ? RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; }) : null; })
+      .catch(function () { return null; }).then(function (c) { return c || offlineRoute(pts, {}); });
   };
   /* Seguir uma volta gravada (Repetir / Ao contrário, rota do grupo), com indicações de viragem.
      1.º trace_route do Valhalla (encaixa o trajeto nas estradas; Stadia ou FOSSGIS, ver valhalla()). Se o resultado não bater com o trajeto (± 15%: ao contrário, uma
@@ -891,6 +897,11 @@
      não deve pagar (Valhalla sem portagens nem ferry); opts.paved: sem terra. A OSRM fica de reserva. */
   RC.quickRoute = function (points, opts) {
     opts = opts || {};
+    var off = function (c) { return c || offlineRoute(points, { free: opts.free, paved: opts.paved }); };
+    if (!navigator.onLine && offAvailable()) return off(null);
+    return quickOnline(points, opts).catch(function () { return null; }).then(off);
+  };
+  function quickOnline(points, opts) {
     // heading: rumo de quem vai a andar (a OSRM só aceita sair por estradas nesse sentido, ±50°)
     var bear = opts.heading != null ? "&bearings=" + Math.round((opts.heading + 360) % 360) + ",50" + new Array(points.length).join(";") : "";
     function viaOsrm() {
@@ -905,8 +916,90 @@
       if (!rs.length) return viaOsrm();
       return RC.surface.annotate([candidate(rs[0])]).then(function (l) { return l[0]; });
     }, viaOsrm);
-  };
+  }
   RC.isFreeRoute = isFree;
+
+  /* ---------- Rotas SEM REDE (app Android: motor BRouter no telemóvel, dados de Portugal guardados) ----------
+     Quando não há rede ou os servidores falham: o telemóvel calcula a rota (sentidos proibidos e viragens
+     proibidas respeitados, "Sem portagens"/"Só alcatrão" também) e devolve-a no formato da OSRM, com as
+     viragens e rotundas (sem nomes de ruas). */
+  var offCb = {}, offN = 0, offSt = null, offWarned = false;
+  var BRC = { 2: ["turn", "left"], 3: ["turn", "slight left"], 4: ["turn", "sharp left"], 5: ["turn", "right"], 6: ["turn", "slight right"],
+    7: ["turn", "sharp right"], 8: ["fork", "slight left"], 9: ["fork", "slight right"], 10: ["turn", "uturn"], 11: ["turn", "uturn"], 15: ["turn", "uturn"],
+    13: ["roundabout", "straight"], 14: ["roundabout", "straight"], 17: ["off ramp", "slight left"], 18: ["off ramp", "slight right"] };
+  function offStatus() {
+    var A = window.RCAndroid;
+    if (!A || !A.offStatus) return null;
+    try { return JSON.parse(A.offStatus()); } catch (e) { return null; }
+  }
+  function offAvailable() { var s = offStatus(); return !!(s && s.ready); }
+  function brouterToRaw(geo, points) {
+    var f = JSON.parse(geo).features[0], c = f.geometry.coordinates, p = f.properties || {};
+    var steps = [{ maneuver: { type: "depart", modifier: "straight", location: [c[0][0], c[0][1]] }, name: "", distance: 0 }];
+    (p.voicehints || []).forEach(function (h) {
+      var t = BRC[h[1]], q = c[Math.min(h[0], c.length - 1)], ang = Math.abs(h[4] || 0);
+      if (!t || !q) return;
+      // o BRouter avisa também desvios pequenos: "ligeiramente" só a partir de 30°, "mantém-te" a partir de 8°
+      if ((h[1] === 3 || h[1] === 6) && ang < 30) return;
+      if ((h[1] === 8 || h[1] === 9) && ang < 8) return;
+      steps.push({ name: "", ref: "", distance: h[3] || 0, maneuver: { type: t[0], modifier: t[1], location: [q[0], q[1]], exit: h[2] || undefined }, intersections: [{ classes: [] }] });
+    });
+    return { distance: +p["track-length"] || 0, duration: +p["total-time"] || 0, engine: "brouter", vias: points.slice(1, -1),
+      geometry: { coordinates: c.map(function (x) { return [x[0], x[1]]; }) }, legs: [{ steps: steps }] };
+  }
+  function offlineRoute(points, opts) {
+    var A = window.RCAndroid;
+    if (!A || !A.offRoute || !offAvailable()) return Promise.resolve(null);
+    opts = opts || {};
+    return new Promise(function (ok) {
+      var id = "o" + (++offN), timer = setTimeout(function () { delete offCb[id]; ok(null); }, 70000);
+      offCb[id] = function (json) {
+        clearTimeout(timer);
+        try { var r = JSON.parse(json); ok(r.ok ? brouterToRaw(r.geo, points) : null); } catch (e) { ok(null); }
+      };
+      try { A.offRoute(JSON.stringify({ pts: points.map(function (q) { return [+q[0].toFixed(6), +q[1].toFixed(6)]; }), free: !!opts.free, paved: !!opts.paved }), id); }
+      catch (e) { clearTimeout(timer); delete offCb[id]; ok(null); }
+    }).then(function (raw) {
+      if (!raw || raw.geometry.coordinates.length < 2) return null;
+      var c = candidate(raw);
+      // a terra vem dos dados guardados; se demorar (sem rede), segue sem essa conta
+      return Promise.race([RC.surface.annotate([c]).then(function (l) { return l[0]; }), new Promise(function (ok) { setTimeout(function () { ok(c); }, 4000); })])
+        .catch(function () { return c; });
+    }).then(function (c) {
+      if (c && !offWarned) { offWarned = true; RC.toast("📵 Sem rede: rota calculada no telemóvel (sem nomes de ruas).", 5000); }
+      return c;
+    });
+  }
+  RC.offRoute = {
+    available: offAvailable, route: offlineRoute, status: offStatus,
+    // app Android: descarrega sozinha no Wi-Fi (e atualiza quando há dados novos); o botão descarrega já
+    init: function () {
+      var A = window.RCAndroid;
+      if (!A || !A.offStatus) return;
+      RC.offRoute.paint();
+      setTimeout(function () { try { A.offDownload(false); } catch (e) {} }, 15000);
+      RC.$("btn-offroute").addEventListener("click", function () {
+        var s = offStatus() || {};
+        if (s.busy) { RC.offRoute.paint(); return; }
+        if (s.ready) { RC.toast("🧭 Rotas sem rede prontas (" + s.mb + " MB). Sem rede, a app calcula as rotas no telemóvel.", 5000); return; }
+        RC.confirm("Descarregar os dados para calcular rotas sem rede em Portugal (~120 MB)?", { ok: "Descarregar" }).then(function (ok) {
+          if (ok) { try { A.offDownload(true); } catch (e) {} setTimeout(RC.offRoute.paint, 500); }
+        });
+      });
+    },
+    _result: function (id, json) { var f = offCb[id]; if (f) { delete offCb[id]; f(json); } },
+    _status: function (json) { try { offSt = JSON.parse(json); } catch (e) { return; } RC.offRoute.paint(); },
+    paint: function () {
+      var b = RC.$("btn-offroute"), s = offSt || offStatus();
+      if (!b) return;
+      b.style.display = window.RCAndroid && window.RCAndroid.offStatus ? "" : "none";
+      if (!s) return;
+      var d = s.date ? s.date.slice(8, 10) + "/" + s.date.slice(5, 7) : "";
+      b.textContent = "🧭 " + (s.busy ? "Rotas sem rede: " + (s.total ? Math.round(s.done / s.total * 100) : 0) + "%" :
+        s.ready ? "Rotas sem rede: prontas (" + d + ")" : "Descarregar rotas sem rede" + (s.err ? " (falhou)" : ""));
+    }
+  };
+  function freeOpts(mode) { return { free: S.tollPref === "without", paved: RC.surface.avoid() && mode !== "offroad" }; }
 
   function failed(msg) {
     RC.toast(msg || "Não foi possível calcular a rota.");

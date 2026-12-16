@@ -105,9 +105,16 @@
     }
     say("Não percebi" + (list[0] ? " " + list[0] : "") + ". Podes dizer sim, não, gasolina, café, casa, trabalho, repete, quanto falta, polícia, tempo ou cancelar.");
   }
+  // códigos do reconhecimento do Android (o número vai no aviso escrito, para se perceber o que falhou)
   function fail(code) {
-    say(code === 6 || code === 7 ? "Não ouvi nada." : code === -1 ? "Este telemóvel não tem reconhecimento de voz." :
-      code === 9 ? "Falta a licença do microfone." : "Não consegui ouvir.");
+    var t = code === 6 || code === 7 ? "Não ouvi nada. Fala logo a seguir ao bip." :
+      code === -1 ? "Este telemóvel não tem reconhecimento de voz." :
+      code === 9 ? "Falta a licença do microfone." :
+      code === 1 || code === 2 ? "Sem rede para perceber a voz. Instala o português sem rede no reconhecimento de voz da Google." :
+      code === 12 || code === 13 ? "O reconhecimento de voz não tem português de Portugal instalado." :
+      code === 3 ? "Não consegui abrir o microfone." : "Não consegui ouvir.";
+    say(t);
+    RC.toast("🎙️ " + t + (code != null ? " (código " + code + ")" : ""), 5000);
   }
   function listening(on) { if (on) RC.toast("🎙️ A ouvir…", 4000); }
 

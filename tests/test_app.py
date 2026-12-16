@@ -735,6 +735,24 @@ with sync_playwright() as pw:
     sp = page.evaluate("window.__spoken")[n0:]
     check("rota partilhada do Google Maps arranca, a passar pela paragem", page.evaluate("RC.nav.active()") and any("1 paragem" in x for x in sp), sp)
     page.evaluate("RC.nav.active() && RC.nav.stop(true)"); page.wait_for_timeout(300)
+    # ---------- rotas sem rede (app Android: BRouter no telemóvel) ----------
+    geo = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"track-length": "3000", "total-time": "240", "voicehints": [[20, 5, 0, 500, 90], [40, 13, 2, 300, 0]]},
+           "geometry": {"type": "LineString", "coordinates": [[ll(0, y)[1], ll(0, y)[0], 10] for y in range(0, 3001, 50)]}}]}
+    page.evaluate("""(g) => { window.__offReq = []; window.RCAndroid = { offStatus: () => JSON.stringify({ready: true, date: '2026-12-16', mb: 118}),
+      offRoute: (req, id) => { window.__offReq.push(JSON.parse(req)); setTimeout(() => RC.offRoute._result(id, JSON.stringify({ok: true, geo: g})), 30); } }; }""", json.dumps(geo))
+    page.context.set_offline(True)
+    nq0 = len(state.get("osrm_q", []))
+    tp0 = page.evaluate("RC.settings.tollPref")
+    page.evaluate("RC.settings.tollPref = 'without'; RC.requestRoute(%s, %s, 'Sem rede', 'fast')" % (json.dumps(ll(0, 0)), json.dumps(ll(0, 3000))))
+    page.wait_for_timeout(2500)
+    oq = page.evaluate("window.__offReq")
+    tn = page.evaluate("RC.nav.active() ? RC.nav.progress().c.turns.map(t => t.icon) : null")
+    check("sem rede: a rota é calculada no telemóvel, sem portagens, com as viragens e a rotunda", page.evaluate("RC.nav.active()") and oq and oq[0]["free"] is True and tn and tn[0] == "↱" and tn[1].startswith("⟳2"), (oq, tn))
+    page.evaluate("RC.nav.active() && RC.nav.stop(true)"); page.wait_for_timeout(200)
+    qc = page.evaluate("RC.quickRoute([%s, %s]).then(c => c && c.raw && c.raw.engine)" % (json.dumps(ll(0, 0)), json.dumps(ll(0, 3000))))
+    check("sem rede: recálculos e desvios também", qc == "brouter", qc)
+    page.context.set_offline(False)
+    page.evaluate("(t) => { delete window.RCAndroid; RC.settings.tollPref = t; }", tp0)
     r = P("38°42'36.4\"N 9°08'11.8\"W")
     check("coordenadas em graus e minutos", r and abs(r["latlng"][0] - 38.7101) < 0.001 and abs(r["latlng"][1] + 9.1366) < 0.001, r)
     g = page.evaluate("RC.geocodeSmart('R. Augusta 100, 1100-053 Lisboa, Portugal')")

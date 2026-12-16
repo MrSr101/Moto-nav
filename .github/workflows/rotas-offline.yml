@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   schedule: [{ cron: "17 4 3 * *" }]   # dia 3 de cada mês: estradas novas do OpenStreetMap
   push:
-    branches: [main, semrede]
+    branches: [main]
     paths: ["tools/offroute/**", "android/app/src/main/java/pt/rotacurva/app/semrede/**", "android/app/src/main/assets/brouter/**", ".github/workflows/rotas-offline.yml"]
 
 permissions:
