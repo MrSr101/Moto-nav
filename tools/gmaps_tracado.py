@@ -38,6 +38,24 @@ with sync_playwright() as p:
             tx = page.evaluate("window.__rcT.texts.concat([document.documentElement.innerHTML])")
             urls = page.evaluate("performance.getEntriesByType('resource').map(e => e.name).filter(u => /maps\\/(preview|rpc)|direction/.test(u)).slice(0, 12)")
             print("   pedidos:", [u[:110] for u in urls])
+            durl = [u for u in urls if "preview/directions" in u]
+            if durl:
+                import base64, zlib, gzip
+                b64 = page.evaluate("""(u) => fetch(u, {credentials: 'include'}).then(r => r.arrayBuffer()).then(b => { let s = ''; const a = new Uint8Array(b); for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); })""", durl[0])
+                raw = base64.b64decode(b64)
+                print("   direções: %d bytes, início %r" % (len(raw), raw[:24]))
+                for nome_d, f in [("zlib", lambda d: zlib.decompress(d)), ("raw", lambda d: zlib.decompress(d, -15)), ("gzip", lambda d: gzip.decompress(d)),
+                                  ("zlib+1", lambda d: zlib.decompress(d[1:])), ("raw+1", lambda d: zlib.decompress(d[1:], -15)), ("raw+5", lambda d: zlib.decompress(d[5:], -15))]:
+                    try:
+                        out = f(raw)
+                        print("      %s → %d bytes: %r" % (nome_d, len(out), out[:300]))
+                    except Exception as e:
+                        print("      %s: %s" % (nome_d, str(e)[:60]))
+                try:
+                    import brotli
+                    out = brotli.decompress(raw); print("      brotli → %d: %r" % (len(out), out[:300]))
+                except Exception as e:
+                    print("      brotli:", str(e)[:60])
             for k, t in enumerate(tx):
                 longs = re.findall(r'"((?:[^"\\]|\\.){60,})"', t)
                 print("   texto %d: %d car., %d textos longos; início: %r" % (k, len(t), len(longs), t[:160]))
