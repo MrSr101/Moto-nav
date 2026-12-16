@@ -1,0 +1,24 @@
+name: Traçado do Google Maps
+
+# Verifica se a app ainda consegue ler o traçado das rotas do Google Maps (uso pessoal; a página da Google muda).
+# Corre à mão e todas as semanas; se falhar, é altura de atualizar android/app/src/main/assets/gmaps-tracado.js.
+on:
+  workflow_dispatch:
+  schedule: [{ cron: "41 5 * * 1" }]
+  push:
+    branches: [main]
+    paths: ["android/app/src/main/assets/gmaps-tracado.js", "tools/gmaps_tracado.py", ".github/workflows/gmaps.yml"]
+
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: python tools/gmaps_tracado.py
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: ecras, path: "*.png" }
