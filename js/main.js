@@ -158,13 +158,13 @@
       navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (reg) { reg0 = reg; reg.update(); }).catch(function () {});
       // ao voltar à app (sem viagem a decorrer) procura outra vez versão nova
       document.addEventListener("visibilitychange", function () {
-        if (document.visibilityState === "visible" && reg0 && !RC.nav.active()) reg0.update().catch(function () {});
+        if (document.visibilityState === "visible" && reg0 && !(RC.nav && RC.nav.active())) reg0.update().catch(function () {});
       });
       // versão nova instalada: recarrega, mas NUNCA a meio de uma viagem (espera que a rota acabe)
       var reloaded = false;
       function reloadWhenFree() {
         if (reloaded) return;
-        if (RC.nav.active()) { setTimeout(reloadWhenFree, 20000); return; }
+        if (RC.nav && RC.nav.active()) { setTimeout(reloadWhenFree, 20000); return; } // sem RC.nav a app falhou a abrir: recarrega já
         reloaded = true; location.reload();
       }
       navigator.serviceWorker.addEventListener("controllerchange", reloadWhenFree);

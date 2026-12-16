@@ -6,21 +6,29 @@
    (.json) que o David manda ao Claude; tools/replay_relatorio.py repete essa viagem nos testes. */
 "use strict";
 (function (RC) {
-  var cur = null, trips = [], dirty = false, MAX_FIXES = 20000;
+  var cur = null, trips = [], voz = [], dirty = false, loaded = false, MAX_FIXES = 20000;
 
   function load() {
-    return RC.db.get("kv", "diag").then(function (v) { trips = (v && v.trips) || []; }).catch(function () {});
+    return RC.db.get("kv", "diag").then(function (v) { trips = (v && v.trips) || []; voz = ((v && v.voz) || []).concat(voz).slice(-80); }).catch(function () {})
+      .then(function () { loaded = true; });
   }
   function save() {
-    if (!dirty) return;
+    if (!dirty || !loaded) return; // antes de ler o que estava guardado não escreve (apagava as viagens)
     dirty = false;
     var all = trips.slice(-2);
-    RC.db.set("kv", "diag", { trips: all }).catch(function () {});
+    RC.db.set("kv", "diag", { trips: all, voz: voz.slice(-80) }).catch(function () {});
   }
   function ev(type, data) {
     if (!cur) return;
     cur.ev.push([Math.round(Date.now() / 1000), type, data || null]);
     dirty = true;
+  }
+  // pedidos de voz (botão do Cardo, "OK Google", ecrã): os últimos 80 passos, com ou sem viagem
+  function vozEv(what) {
+    var d = new Date();
+    voz.push(d.toLocaleDateString("pt-PT") + " " + d.toLocaleTimeString("pt-PT") + " " + String(what).slice(0, 200));
+    if (voz.length > 80) voz.shift();
+    dirty = true; setTimeout(save, 3000);
   }
   /* nova viagem (nav.start sem ser recálculo) */
   function begin(c, target) {
@@ -43,15 +51,15 @@
 
   function report() {
     load().then(function () {
-      if (!trips.length) { RC.toast("Ainda não há viagens com rota gravadas no relatório.", 3500); return; }
+      if (!trips.length && !voz.length) { RC.toast("Ainda não há viagens com rota gravadas no relatório.", 3500); return; }
       var d = new Date(), name = "rota-curva-relatorio-" + d.toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".json";
-      RC.download(name, JSON.stringify({ v: 1, made: d.toISOString(), ua: navigator.userAgent, settings: { mapStyle: RC.settings.mapStyle, tollPref: RC.settings.tollPref }, trips: trips }), "application/json");
+      RC.download(name, JSON.stringify({ v: 1, made: d.toISOString(), ua: navigator.userAgent, settings: { mapStyle: RC.settings.mapStyle, tollPref: RC.settings.tollPref }, trips: trips, voz: voz }), "application/json");
       if (!RC.native) RC.toast("Relatório guardado: manda o ficheiro ao Claude.", 4000);
     });
   }
 
   RC.diag = {
-    begin: begin, fix: fix, ev: ev, end: end, report: report, _trips: function () { return trips; },
+    begin: begin, fix: fix, ev: ev, end: end, report: report, voz: vozEv, _trips: function () { return trips; }, _voz: function () { return voz; },
     init: function () {
       load();
       setInterval(save, 120000); // de 2 em 2 min (e ao sair da app / no fim): menos escrita, menos bateria

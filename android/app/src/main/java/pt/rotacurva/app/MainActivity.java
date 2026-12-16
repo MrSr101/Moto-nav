@@ -239,7 +239,7 @@ public class MainActivity extends Activity {
         boolean fresh = state == null && first != null && (first.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
         web.loadUrl(urlFrom(fresh ? first : null));
         voiceInit();
-        if (fresh && isVoice(first)) ui.postDelayed(this::listen, 300); // a app abriu pelo botão: o Android só espera uns segundos pelo microfone
+        if (fresh && isVoice(first)) { vlog("pedido do Cardo (app fechada)"); ui.postDelayed(this::listen, 300); } // a app abriu pelo botão: o Android só espera uns segundos pelo microfone
         setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN)); // já foi tratado
     }
 
@@ -257,7 +257,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(i);
         setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN)); // tratado aqui, não se repete
         if ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
-        if (isVoice(i)) { listen(); return; }
+        if (isVoice(i)) { vlog("pedido do Cardo"); listen(); return; }
         if (Intent.ACTION_VIEW.equals(i.getAction()) || Intent.ACTION_SEND.equals(i.getAction())) web.loadUrl(urlFrom(i));
     }
 
@@ -406,6 +406,9 @@ public class MainActivity extends Activity {
        arrancar em 4 s, e se o microfone do capacete não abrir em 1 s pede-o à maneira das chamadas. */
     long recStart = 0; boolean heardSpeech = false, srReady = false, useDefault = false, preferOffline = false, scoForced = false;
     int tries = 0, session = 0;
+    long listenAt = 0;
+    // registo da voz (Definições → relatório): para se perceber, depois de uma volta, porque é que não ouviu
+    void vlog(String what) { vjs("RC.diag && RC.diag.voz(" + org.json.JSONObject.quote(what) + ")"); }
     // fala com a página só quando ela já carregou (a app pode ter aberto agora pelo botão do Cardo)
     void vjs(String call, int n) {
         if (web == null) return;
@@ -423,7 +426,11 @@ public class MainActivity extends Activity {
     }
     void listen() { listen(0); }
     void listen(int n) {
-        if (listening) return;
+        if (listening) {
+            // um pedido novo com a app presa a ouvir há mais de 4 s: recomeça (antes era ignorado e "não acontecia nada")
+            if (System.currentTimeMillis() - listenAt < 4000) { vlog("ignorado: já estava a ouvir"); return; }
+            vlog("estava presa a ouvir: recomeça"); voiceDone();
+        }
         java.util.ArrayList<String> want = new java.util.ArrayList<>();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) want.add(Manifest.permission.RECORD_AUDIO);
         if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) want.add(Manifest.permission.BLUETOOTH_CONNECT);
@@ -432,7 +439,7 @@ public class MainActivity extends Activity {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { vjs("RC.voiceCmd.fail(-1)"); return; }
         // a app acabou de abrir: a ligação ao capacete ainda não chegou → espera por ela até 2 s
         if (headset == null && n < 20 && btHeadsetOn()) { ui.postDelayed(() -> listen(n + 1), 100); return; }
-        listening = true; tries = 0; useDefault = false; preferOffline = !online(); scoForced = false;
+        listening = true; listenAt = System.currentTimeMillis(); tries = 0; useDefault = false; preferOffline = !online(); scoForced = false;
         if (ttsReady) tts.stop();
         btDev = null; btVoice = false;
         try {
@@ -444,6 +451,7 @@ public class MainActivity extends Activity {
             }
         } catch (SecurityException e) { btVoice = false; }
         vjs("RC.voiceCmd.listening(true)");
+        vlog("a ouvir · capacete " + (btDev == null ? "não ligado" : btVoice ? "pronto" : "sem microfone") + (preferOffline ? " · sem rede" : ""));
         waitMic(0);
     }
     // o microfone do capacete (ligação de voz por Bluetooth) demora a abrir: espera até 3 s por ela
@@ -452,6 +460,7 @@ public class MainActivity extends Activity {
         boolean ok = btDev == null;
         try { if (!ok && headset != null) ok = headset.isAudioConnected(btDev); } catch (SecurityException e) { ok = true; }
         if (!ok && n == 10) forceSco(true);
+        if (btDev != null && (ok || n >= 30)) vlog(ok ? "microfone do capacete aberto (" + n * 100 + " ms)" : "microfone do capacete não abriu: telemóvel");
         if (ok || n >= 30) { ui.postDelayed(this::recognize, btDev != null ? 300 : 0); return; }
         ui.postDelayed(() -> waitMic(n + 1), 100);
     }
@@ -505,6 +514,7 @@ public class MainActivity extends Activity {
                 if ((r == null || r.isEmpty()) && retry()) return;
                 voiceDone();
                 String list = new JSONArray(r == null ? new java.util.ArrayList<String>() : r).toString();
+                vlog("ouvi: " + list);
                 ui.postDelayed(() -> vjs("RC.voiceCmd.run(" + list + ")"), 400); // a resposta já sai pela música
             }
             @Override public void onError(int e) {
@@ -514,9 +524,10 @@ public class MainActivity extends Activity {
                 boolean silence = (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) && !heardSpeech;
                 boolean broken = e != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && e != SpeechRecognizer.ERROR_NO_MATCH && e != SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
                 if ((silence || broken) && retry()) return;
+                vlog("erro " + e + " (desisti, tentativa " + (tries + 1) + ")");
                 voiceDone(); vjs("RC.voiceCmd.fail(" + e + ")");
             }
-            @Override public void onReadyForSpeech(Bundle b) { if (my == session) { srReady = true; beep(); } } // o bip só quando já está a ouvir
+            @Override public void onReadyForSpeech(Bundle b) { if (my == session) { srReady = true; beep(); vlog("bip (" + (useDefault ? "reconhecedor do telemóvel" : "Google") + ")"); } } // o bip só quando já está a ouvir
             @Override public void onBeginningOfSpeech() { if (my == session) heardSpeech = true; }
             @Override public void onRmsChanged(float v) {}
             @Override public void onBufferReceived(byte[] b) {}
@@ -544,6 +555,7 @@ public class MainActivity extends Activity {
     }
     boolean retry() {
         if (tries >= 2 || !listening) return false;
+        vlog("nova tentativa " + (tries + 2));
         tries++; session++; // as respostas atrasadas da tentativa anterior deixam de contar
         ui.postDelayed(this::recognize, 350);
         return true;
@@ -651,7 +663,7 @@ public class MainActivity extends Activity {
             tts.speak(text, urgent ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, "rc" + System.nanoTime());
         }
         @JavascriptInterface public void stopSpeech() { if (ttsReady) tts.stop(); }
-        @JavascriptInterface public void listen() { ui.post(MainActivity.this::listen); }
+        @JavascriptInterface public void listen() { ui.post(() -> { vlog("pedido do ecrã"); listen(); }); }
         // passa ao assistente da Google (o botão e o "OK Google" do Cardo chegam os dois à Rota Curva)
         @JavascriptInterface public void assistant() {
             ui.post(() -> {

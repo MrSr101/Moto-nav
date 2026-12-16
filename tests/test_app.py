@@ -1969,6 +1969,8 @@ with sync_playwright() as pw:
     page.wait_for_timeout(2500); page.evaluate("RC.nav.active() && RC.nav.stop(true); RC.ui.closeAll()"); page.wait_for_timeout(300)
     check("voz: no fim da viagem volta o que está nas Definições", page.evaluate("RC.settings.tollPref") == "with" and not page.evaluate("RC.tollAfterTrip"), page.evaluate("[RC.settings.tollPref, RC.tollAfterTrip]"))
     page.evaluate("RC.settings.tollPref = 'without'; RC.tollAfterTrip = null")
+    page.evaluate("RC.diag.voz('pedido do Cardo'); RC.diag.voz('ouvi: [\\'gasolina\\']')")
+    check("voz: os passos ficam no registo do relatório", len(page.evaluate("RC.diag._voz()")) >= 2 and "pedido do Cardo" in page.evaluate("RC.diag._voz()")[-2], page.evaluate("RC.diag._voz()"))
     check("voz: 'abrir mapa' é da Rota Curva (não vai para a Google)", page.evaluate("['abrir mapa', 'abre a app'].map(t => RC.voiceCmd._match([t]))") == ["map", "map"])
     check("voz: 'leva-me à gasolina' e 'para casa' continuam a ser os comandos curtos", rq[4] is None and rq[5] is None and rq[6] is None, rq[4:])
     n0 = len(page.evaluate("window.__spoken"))
