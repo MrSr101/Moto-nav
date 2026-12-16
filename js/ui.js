@@ -358,16 +358,12 @@
       installEvt.userChoice.then(function () { installEvt = null; $("btn-install").style.display = "none"; });
     });
     seg("mapstyle-seg", function (v) { return v === S.mapStyle; }, function (v) { S.mapStyle = v; RC.setMapStyle(v); });
-    function setHeadingUp(on) {
-      S.headingUp = on;
-      if (!on) { RC.setMapBearing(0); RC.updateMarkerHeading(); }
-      else RC.recenter();
-    }
-    var paintHeading = seg("headingup-seg", function (v) { return (v === "on") === S.headingUp; }, function (v) { setHeadingUp(v === "on"); });
-    // bússola: um toque alterna entre norte para cima e mapa sempre à frente
+    // bússola: sem viagem põe o norte para cima (se rodaste com dois dedos); em viagem alterna norte / à frente
     $("btn-compass").addEventListener("click", function () {
-      setHeadingUp(!S.headingUp); RC.saveSettings(); paintHeading();
-      RC.toast(S.headingUp ? "Mapa sempre à frente" : "Norte para cima", 1800);
+      if (!RC.nav.active()) { RC.northLock = false; RC.setMapBearing(0); RC.updateMarkerHeading(); return; }
+      RC.northLock = !RC.northLock;
+      if (RC.northLock) { RC.setMapBearing(0); RC.updateMarkerHeading(); } else RC.recenter();
+      RC.toast(RC.northLock ? "Norte para cima" : "Mapa sempre à frente", 1800);
     });
     seg("autozoom-seg", function (v) { return (v === "on") === (S.autoZoom !== false); }, function (v) { S.autoZoom = v === "on"; });
     seg("autosave-seg", function (v) { return v === (S.autoSave || "wifi"); }, function (v) { S.autoSave = v; });

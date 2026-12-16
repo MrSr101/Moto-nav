@@ -66,6 +66,7 @@ O resumo está no CLAUDE.md. Aqui fica o pormenor de cada regra, com os nomes da
   nova ao servidor (`cache: "no-cache"`).
 
 ## Ecrã
+- Rotação do mapa: sem viagem, norte sempre para cima; em viagem, sempre virado para a frente (pedido do David). A bússola, em viagem, põe norte para cima até novo toque ou fim da viagem. Não há definição para isto.
 O David não quer o ecrã cheio: funções novas vão para o menu ☰ Viagem (`trip-sheet`) ou para as Definições,
 nunca botões novos a flutuar no mapa. Na lista de favoritos: tocar no nome = ir, ✎ = mudar o nome, símbolo = escolher outro.
 "Ver no mapa" (voltas gravadas, percurso no resumo da chegada) usa `RC.ui.viewOnMap`: o destino lá em cima diz "‹ Voltar" e

@@ -7,6 +7,8 @@
      casa / trabalho → Casa ou Trabalho/Escola                          repete → a próxima indicação outra vez
      quanto falta → km, tempo e hora de chegada                         polícia → marca polícia aqui
      tempo / chuva → a meteorologia do caminho                         cancelar / terminar → acaba a viagem
+     atestei → depósito cheio (zera o tanque)                          supermercado → supermercado mais perto
+     trânsito → onde começa a fila, quanto te atrasa e quanto falta para chegar
      google / assistente, ou qualquer outra coisa → passa ao assistente da Google (na app Android)
    Com uma pergunta no ecrã (ponto bonito, "abasteceste?"…): "sim"/"ir" aceita e "não" recusa.
    Responde sempre por voz (curta), para saberes o que fez sem olhar. */
@@ -15,6 +17,9 @@
   function say(t) { RC.speak(t, { urgent: true, cmd: true }); }
   var CMDS = [
     { k: "google", re: /\b(google|assistente)\b/ },
+    { k: "refuel", re: /\b(atestei|abasteci|enchi|deposito cheio|tanque cheio)\b/ },
+    { k: "market", re: /\b(supermercado|supermercados|mercado|mercearia|minimercado|compras)\b/ },
+    { k: "traffic", re: /\b(transito|fila|filas|engarrafamento|trafego)\b/ },
     { k: "fuel", re: /\b(gasolina|gasoleo|bomba|bombas|combustivel|abastecer|atestar|posto)\b/ },
     { k: "cafe", re: /\b(cafe|pausa|pastelaria|comer|lanche)\b/ },
     { k: "home", re: /\b(casa)\b/ },
@@ -97,6 +102,11 @@
       case "google": return say("O assistente da Google só se chama na app Android.");
       case "fuel": return goNearest("fuel", "uma bomba");
       case "cafe": return goNearest("cafe", "um café");
+      case "market": return goNearest("market", "um supermercado");
+      case "refuel":
+        RC.fuel.refuel();
+        return say(RC.fuel.enabled() ? "Depósito cheio. Dá para " + Math.round(RC.fuel.capKm()) + " quilómetros." : "Depósito cheio. Para contar a autonomia, escreve o consumo e os litros nas Definições.");
+      case "traffic": return say(RC.traffic ? RC.traffic.sayAhead() : "Não tenho informação de trânsito.");
       case "home": case "work":
         var f = RC.favorites.slot(k);
         if (!f) { say(k === "home" ? "Ainda não escolheste a Casa." : "Ainda não escolheste o Trabalho."); RC.favorites.goSlot(k); return; }
@@ -113,7 +123,7 @@
         if (!RC.nav.active()) return say("Não há nenhuma rota.");
         RC.nav.stop(true); return say("Viagem terminada.");
     }
-    say("Não percebi" + (list[0] ? " " + list[0] : "") + ". Podes dizer sim, não, gasolina, café, casa, trabalho, repete, quanto falta, polícia, tempo ou cancelar.");
+    say("Não percebi" + (list[0] ? " " + list[0] : "") + ". Podes dizer gasolina, atestei, café, supermercado, casa, trabalho, repete, quanto falta, trânsito, polícia, tempo ou cancelar.");
   }
   // códigos do reconhecimento do Android (o número vai no aviso escrito, para se perceber o que falhou)
   function fail(code) {

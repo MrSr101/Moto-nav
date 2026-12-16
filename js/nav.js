@@ -220,6 +220,7 @@
       arrived: false, offStrikes: 0, rerouting: false
     };
     draw(silent);
+    if (!silent) RC.headingChanged(); // em viagem o mapa vira-se para a frente
     R.subDefault = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + RC.tollText(c.toll, c.ferry) + RC.surface.text(c.unpavedM || 0);
     setChip(target.label, R.subDefault);
     var t0 = R.turns && R.turns[0];
@@ -333,7 +334,7 @@
     clearTimeout(R0.autoSave);
     if (!keepVoice) RC.stopSpeech(); // cancelaste: cala logo o que estava a dizer
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = []; passedLayer = null;
-    R = null; ride = null;
+    R = null; ride = null; RC.northLock = false; // sem viagem: norte para cima (RC.recenter, no fim)
     signKey = null; rv.t = 0; rv.at = null;
     var rs = RC.$("road-sign"); if (rs) rs.classList.remove("show");
     RC.clearPreview();

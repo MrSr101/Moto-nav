@@ -130,6 +130,21 @@
     });
   }
 
+  // comando de voz "trânsito": onde começa, quanto tem e quanto te atrasa, e quanto falta para chegar
+  function sayAhead() {
+    var p = RC.nav.progress();
+    if (!p) return "Não há nenhuma rota.";
+    var rest = "Faltam " + RC.sayDist(Math.max(0, Math.round((p.total - p.along) / 100) * 100)) + " para chegar.";
+    if (!key()) return "Não tenho informação de trânsito. " + rest;
+    var ahead = jams.filter(function (j) { return j.to > p.along && j.to - j.from >= 100; });
+    if (!ahead.length) return "Sem trânsito no caminho. " + rest;
+    var d = ahead[0].from - p.along, len = ahead.reduce(function (s, j) { return s + j.to - Math.max(j.from, p.along); }, 0);
+    var ed = delayAhead(p.along, p.c && p.c.eta);
+    return (d < 150 ? "Estás no trânsito" : "Trânsito daqui a " + RC.sayDist(Math.round(d / 100) * 100)) + ": " +
+      (ahead.length > 1 ? ahead.length + " filas, " + RC.sayDist(Math.round(len / 100) * 100) + " no total" : "fila de " + RC.sayDist(Math.round(len / 100) * 100)) +
+      (ed >= 60 ? ", perdes uns " + min(ed) + " minutos. " : ", perdes pouco tempo. ") + rest;
+  }
+
   /* ---------- caminho mais rápido com o trânsito de agora ---------- */
   function faster(p) {
     var t = p.target, here = RC.state.lastLatLng;
@@ -193,7 +208,7 @@
 
   RC.tomtom = { get: get, on: function () { return !!key(); }, used: function () { return budget().n; } };
   RC.traffic = {
-    line: line, check: check, delayAhead: delayAhead, begin: begin, end: end, onPosition: onPosition, _jams: function () { return jams; }, on: function () { return !!key(); }, _faster: faster,
+    line: line, check: check, delayAhead: delayAhead, begin: begin, end: end, onPosition: onPosition, _jams: function () { return jams; }, sayAhead: sayAhead, on: function () { return !!key(); }, _faster: faster,
     init: function () {
       clearInterval(timer);
       timer = setInterval(function () { if (RC.nav.active() && Date.now() - last > 5 * 60000) refresh(); }, 30000);

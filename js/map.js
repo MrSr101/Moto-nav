@@ -185,12 +185,21 @@
     clearTimeout(RC.follow.resumeTimer);
     RC.follow.resumeTimer = setTimeout(function () { RC.follow.on = true; }, ms || 3000);
   };
+  /* Rotação: sem viagem, norte sempre para cima; em viagem, o mapa sempre virado para a frente.
+     A bússola, em viagem, põe o norte para cima até lhe tocares outra vez ou a viagem acabar. */
+  RC.northLock = false;
+  RC.headingUp = function () { return !!(RC.nav && RC.nav.active()) && !RC.northLock; };
+  RC.headingChanged = function () {
+    RC.northLock = false;
+    var h = RC.state.lastGoodHeading;
+    RC.setMapBearing(RC.headingUp() && h !== null ? h : 0); RC.updateMarkerHeading();
+  };
   RC.recenter = function () {
     RC.follow.on = true;
     if (RC.trips) RC.trips.clearView();
     if (RC.ui && RC.ui.exitView) RC.ui.exitView(false); // estavas a ver uma volta no mapa: acabou
     var h = RC.state.lastGoodHeading;
-    RC.setMapBearing(S.headingUp && h !== null ? h : 0);
+    RC.setMapBearing(RC.headingUp() && h !== null ? h : 0);
     if (marker) RC.followLatLng(marker.getLatLng(), Math.max(map.getZoom(), 16));
   };
   // a seta aponta para o rumo real em qualquer rotação do mapa (ecrã = rumo + rotação do mapa)

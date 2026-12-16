@@ -24,7 +24,7 @@
     if (!prevFix || RC.fastDist(prevFix, latlng) > 8) prevFix = latlng;
     RC.lean.onGps(moving ? raw : null, st.lastSpeedKmh);
 
-    var rotate = st.lastGoodHeading !== null && S.headingUp && RC.mapCanRotate;
+    var rotate = st.lastGoodHeading !== null && RC.headingUp() && RC.mapCanRotate;
 
     var dot = RC.$("gps-dot"); if (dot) dot.classList.add("ok");
     if (RC.nav.active()) RC.nav.onPosition(latlng);

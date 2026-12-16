@@ -679,12 +679,14 @@ with sync_playwright() as pw:
     check("tempo não tapa o destino", box("#wx-chip")["y"] >= top_bottom - 1)
     check("nome do destino visível com rota", box("#search-label")["width"] > 100, box("#search-label"))
     page.screenshot(path=os.path.join(OUT, "luvas.png"))
+    check("em viagem o mapa fica virado para a frente", page.evaluate("RC.headingUp()") is True)
     page.click("#btn-compass"); page.wait_for_timeout(200)
-    check("bússola alterna para norte para cima", page.evaluate("RC.settings.headingUp") is False)
+    check("em viagem, a bússola põe o norte para cima", page.evaluate("RC.headingUp()") is False)
     page.click("#btn-compass"); page.wait_for_timeout(200)
-    check("e volta a sempre à frente", page.evaluate("RC.settings.headingUp") is True)
+    check("e volta a sempre à frente", page.evaluate("RC.headingUp()") is True)
     check("rodar com dois dedos ativo", page.evaluate("RC.map.options.touchRotate === true"))
-    page.evaluate("RC.nav.clear()")
+    page.evaluate("RC.nav.clear()"); page.wait_for_timeout(200)
+    check("sem viagem o mapa fica a norte", page.evaluate("RC.headingUp()") is False and abs(page.evaluate("RC.map.getBearing ? RC.map.getBearing() : 0")) < 1)
 
     # ---------- sem portagens num servidor que não sabe excluí-las ----------
     state["mode"] = "tollx"; state["osrm"] = []
@@ -811,7 +813,11 @@ with sync_playwright() as pw:
     # camadas → estradas com curvas
     page.click("#btn-layers"); page.wait_for_timeout(300)
     page.click("#btn-curvy"); page.wait_for_timeout(800)
-    check("camada de estradas com curvas desenha as estradas", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && l.options.color === '#DC2626').length") >= 1)
+    # sem viagem o mapa está a norte (antes estava rodado e via-se mais área): afasta um pouco se a estrada ficou fora
+    if not page.evaluate("Object.values(RC.map._layers).some(l => l.options && l.options.color === '#DC2626')"):
+        page.evaluate("RC.map.setZoom(Math.max(9, RC.map.getZoom() - 2))"); page.wait_for_timeout(1500)
+    check("camada de estradas com curvas desenha as estradas", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && l.options.color === '#DC2626').length") >= 1,
+          page.evaluate("[RC.map.getZoom(), RC.map.getCenter(), RC.map.getBearing ? RC.map.getBearing() : 0]"))
     page.click("#btn-curvy"); page.wait_for_timeout(200)
     page.go_back(); page.wait_for_timeout(300)
 
@@ -1946,6 +1952,12 @@ with sync_playwright() as pw:
     # ---------- comandos de voz ----------
     km = page.evaluate("[['Leva-me à gasolina'], ['quanto falta'], ['Casa'], ['vou tomar um café'], ['Polícia'], ['cancelar a viagem'], ['olá']].map(l => RC.voiceCmd._match(l))")
     check("comandos de voz: reconhece as palavras", km == ["fuel", "left", "home", "cafe", "police", "cancel", None], km)
+    km = page.evaluate("[['atestei'], ['já abasteci'], ['leva-me ao supermercado'], ['como está o trânsito'], ['quanto tempo de trânsito falta'], ['vamos atestar']].map(l => RC.voiceCmd._match(l))")
+    check("comandos de voz: atestei, supermercado e trânsito", km == ["refuel", "refuel", "market", "traffic", "traffic", "fuel"], km)
+    n0 = len(page.evaluate("window.__spoken"))
+    page.evaluate("RC.voiceCmd.run(['atestei']); RC.voiceCmd.run(['trânsito'])")
+    sp = page.evaluate("window.__spoken")[n0:]
+    check("'atestei' zera o tanque e 'trânsito' responde por voz", any("Depósito cheio" in x for x in sp) and any("Não há nenhuma rota" in x for x in sp), sp)
     n0 = len(page.evaluate("window.__spoken"))
     page.evaluate("RC.voiceCmd.run(['quanto falta']); RC.voiceCmd.run(['banana'])")
     sp = page.evaluate("window.__spoken")[n0:]
