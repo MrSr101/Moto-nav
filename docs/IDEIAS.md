@@ -11,3 +11,6 @@ Ideias que ficaram em espera. Cada uma com o porquê de esperar.
 - **Repetir a indicação com um botão** (volume / Cardo): o David acha desnecessário; talvez com o Cardo.
 - **Vibração no relógio nas viragens**: a Fitbit Air do David não serve para isto.
 - **Baixar a música enquanto a voz fala**: o David NÃO quer (regra).
+- **Copiar as ruas da rota do Google Maps**: testado em dez. 2026 (página do Maps num navegador escondido). O texto
+  da página não tem o traçado e a resposta com a rota vem cifrada pela Google; decifrá-la seria contornar uma
+  proteção deles → não se faz. Alternativas feitas: paragens do link + "Passar por aqui".
