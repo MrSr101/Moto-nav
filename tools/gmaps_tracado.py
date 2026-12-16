@@ -33,6 +33,10 @@ with sync_playwright() as p:
                 break
         n = page.evaluate("window.__rcT ? window.__rcT.texts.length : -1")
         print(nome, "| respostas apanhadas:", n, "| url final:", page.url[:90])
+        if not res and "--dump" in sys.argv:
+            tx = page.evaluate("window.__rcT.texts.concat([document.documentElement.innerHTML])")
+            for k, t in enumerate(tx):
+                Path("dump_%d_%d.txt" % (falhas, k)).write_text(t)
         if not res:
             falhas += 1
             print("   NADA ENCONTRADO", round(time.time() - t0, 1), "s")
