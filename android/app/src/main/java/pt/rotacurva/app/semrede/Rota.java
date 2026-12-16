@@ -28,7 +28,7 @@ public final class Rota {
     Map<String, String> kv = new HashMap<>();
     kv.put("avoid_toll", semPortagens ? "1" : "0");
     kv.put("avoid_unpaved", soAlcatrao ? "1" : "0");
-    kv.put("turnInstructionMode", "1");
+    kv.put("turnInstructionMode", "3"); // 1 = "automático" não gera indicações aqui; 3 = como o OsmAnd (viragens e rotundas)
     kv.put("vmax", "100");
     rc.keyValues = kv;
     List<OsmNodeNamed> wp = new ArrayList<>();

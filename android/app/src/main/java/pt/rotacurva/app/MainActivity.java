@@ -381,6 +381,7 @@ public class MainActivity extends Activity {
             }, BluetoothProfile.HEADSET);
         } catch (Exception e) { /* sem Bluetooth */ }
     }
+    long recStart = 0; boolean heardSpeech = false, retried = false;
     void listen() {
         if (listening) return;
         java.util.ArrayList<String> want = new java.util.ArrayList<>();
@@ -389,33 +390,66 @@ public class MainActivity extends Activity {
         if (!want.isEmpty() && !voiceAsked) { voiceAsked = true; requestPermissions(want.toArray(new String[0]), REQ_MIC); return; } // pede uma vez
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(9)"); return; }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(-1)"); return; }
-        listening = true;
+        listening = true; retried = false;
         if (ttsReady) tts.stop();
         btDev = null; btVoice = false;
         try {
-            if (headset != null) for (BluetoothDevice d : headset.getConnectedDevices()) { btDev = d; btVoice = headset.startVoiceRecognition(d); break; }
+            if (headset != null) for (BluetoothDevice d : headset.getConnectedDevices()) {
+                btDev = d;
+                // se foi o intercomunicador a pedir (roda do Cardo), o Android já está à espera desta chamada
+                btVoice = headset.startVoiceRecognition(d) || headset.isAudioConnected(d);
+                break;
+            }
         } catch (SecurityException e) { btVoice = false; }
         js("window.RC&&RC.voiceCmd&&RC.voiceCmd.listening(true)");
-        // o microfone do capacete demora um bocadinho a abrir
-        ui.postDelayed(() -> {
-            try { new ToneGenerator(btVoice ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC, 90).startTone(ToneGenerator.TONE_PROP_BEEP, 160); } catch (Exception e) { /* sem som */ }
-            ui.postDelayed(this::recognize, 300);
-        }, btVoice ? 900 : 150);
-        ui.postDelayed(listenTimeout, 12000);
+        ui.postDelayed(listenTimeout, 15000);
+        waitMic(0);
+    }
+    // o microfone do capacete (ligação de voz por Bluetooth) demora a abrir: espera até 2,5 s por ela
+    void waitMic(int n) {
+        if (!listening) return;
+        boolean ready = btDev == null;
+        try { if (!ready && headset != null) ready = headset.isAudioConnected(btDev); } catch (SecurityException e) { ready = true; }
+        if (ready || n >= 25) { ui.postDelayed(this::recognize, btDev != null ? 250 : 0); return; }
+        ui.postDelayed(() -> waitMic(n + 1), 100);
+    }
+    void beep() {
+        try { new ToneGenerator(btDev != null ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC, 90).startTone(ToneGenerator.TONE_PROP_BEEP, 160); } catch (Exception e) { /* sem som */ }
+    }
+    // o reconhecimento da Google (fala português de Portugal); se não houver, o que o telemóvel tiver
+    SpeechRecognizer makeRecognizer() {
+        android.content.ComponentName g = new android.content.ComponentName("com.google.android.googlequicksearchbox", "com.google.android.voicesearch.serviceapi.GoogleRecognitionService");
+        try {
+            getPackageManager().getServiceInfo(g, 0);
+            return SpeechRecognizer.createSpeechRecognizer(this, g);
+        } catch (Exception e) { return SpeechRecognizer.createSpeechRecognizer(this); }
+    }
+    boolean online() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            return nc != null && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Exception e) { return true; }
     }
     void recognize() {
         if (!listening) return;
-        if (sr == null) sr = SpeechRecognizer.createSpeechRecognizer(this);
+        if (sr == null) sr = makeRecognizer();
+        heardSpeech = false;
         sr.setRecognitionListener(new RecognitionListener() {
             @Override public void onResults(Bundle b) {
                 java.util.ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if ((r == null || r.isEmpty()) && retryOnce()) return;
                 voiceDone();
                 String list = new JSONArray(r == null ? new java.util.ArrayList<String>() : r).toString();
                 ui.postDelayed(() -> js("window.RC&&RC.voiceCmd&&RC.voiceCmd.run(" + list + ")"), 400); // a resposta já sai pela música
             }
-            @Override public void onError(int e) { voiceDone(); js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(" + e + ")"); }
-            @Override public void onReadyForSpeech(Bundle b) {}
-            @Override public void onBeginningOfSpeech() {}
+            @Override public void onError(int e) {
+                // acabou sem te ouvir (silêncio no início, microfone ainda a abrir): tenta mais uma vez, com novo bip
+                if ((e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) && !heardSpeech && retryOnce()) return;
+                voiceDone(); js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(" + e + ")");
+            }
+            @Override public void onReadyForSpeech(Bundle b) { beep(); } // o bip só quando já está a ouvir: falas a seguir ao bip
+            @Override public void onBeginningOfSpeech() { heardSpeech = true; }
             @Override public void onRmsChanged(float v) {}
             @Override public void onBufferReceived(byte[] b) {}
             @Override public void onEndOfSpeech() {}
@@ -426,8 +460,18 @@ public class MainActivity extends Activity {
         it.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         it.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-PT");
         it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
-        it.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        it.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        it.putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 1500);
+        it.putExtra("android.speech.extra.SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS", 1500);
+        if (!online()) it.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true); // sem rede: o pacote de língua do telemóvel
+        recStart = System.currentTimeMillis();
         try { sr.startListening(it); } catch (Exception e) { voiceDone(); js("window.RC&&RC.voiceCmd&&RC.voiceCmd.fail(5)"); }
+    }
+    boolean retryOnce() {
+        if (retried || !listening) return false;
+        retried = true;
+        ui.postDelayed(this::recognize, 300);
+        return true;
     }
     void voiceDone() {
         listening = false;
@@ -526,6 +570,17 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void stopSpeech() { if (ttsReady) tts.stop(); }
         @JavascriptInterface public void listen() { ui.post(MainActivity.this::listen); }
+        // rotas sem rede (SemRede.java / semrede/Rota.java)
+        @JavascriptInterface public String offStatus() { return SemRede.estado(MainActivity.this); }
+        @JavascriptInterface public void offDownload(boolean mobile) {
+            SemRede.descarregar(MainActivity.this, mobile, () -> ui.post(() -> js("window.RC&&RC.offRoute&&RC.offRoute._status(" + org.json.JSONObject.quote(SemRede.estado(MainActivity.this)) + ")")));
+        }
+        @JavascriptInterface public void offRoute(String req, String id) {
+            new Thread(() -> {
+                String r = SemRede.calcular(MainActivity.this, req);
+                ui.post(() -> js("window.RC&&RC.offRoute&&RC.offRoute._result(" + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote(r) + ")"));
+            }).start();
+        }
         // link curto do Google Maps → link completo (fora da página, sem as regras do navegador); resposta em RC.gmaps._expanded
         @JavascriptInterface public void expand(String url, String id) {
             new Thread(() -> {

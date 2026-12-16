@@ -22,7 +22,9 @@ public class Teste {
           int hints = g.split("\\],").length;
           System.out.println("OK " + r.length + " pontos, semPortagens=" + (sem == 1) + ": " + Integer.parseInt(len) / 1000.0 + " km, "
             + Integer.parseInt(tm) / 60 + " min, ~" + hints + " linhas, " + (System.currentTimeMillis() - t0) + " ms");
-          if (r.length == 2 && sem == 0 && r[1][0] > 40) System.out.println(g.substring(0, Math.min(1500, g.length())));
+          int vh = g.indexOf("\"voicehints\"");
+          System.out.println("   indicações: " + (vh < 0 ? "NENHUMA" : g.substring(vh, Math.min(g.length(), vh + 400)).replaceAll("\\s+", " ")));
+          if (vh < 0) falhas++;
         } catch (Exception e) {
           falhas++;
           System.out.println("FALHOU " + r.length + " pontos: " + e);
