@@ -29,7 +29,12 @@ O resumo está no CLAUDE.md. Aqui fica o pormenor de cada regra, com os nomes da
   car-vario com avoid_toll/avoid_unpaved, dados .rd5 de Portugal em Releases → "rotas", workflow `rotas-offline.yml`
   que testa o motor com os dados reais antes de publicar). Descarrega sozinha no Wi-Fi (~120 MB). Sem rede ou com os
   servidores em baixo: `requestRoute`, `quickRoute` (recálculos, desvios, Casa) e `routeThrough` usam-no. Sentidos
-  proibidos respeitados; viragens e rotundas sem nomes de ruas.
+  proibidos respeitados; viragens e rotundas sem nomes de ruas. Percursos circulares também (3 direções, uma rota
+  de cada vez no telemóvel; terra com use_offroad).
+- "Andaste sem a app?": `Andou.java` (reconhecimento de atividade do Android, sem GPS) guarda início/fim dos troços
+  de veículo ≥ 5 min; ao abrir, `RC.trips.askRides` pergunta por cada um e guarda no diário só o tempo.
+- Pontos bonitos: também ditos por voz ("… Queres ir?") para responder com a roda do Cardo.
+- Rotunda para trás: rotunda inteira e seta a descer pela linha de entrada.
 - Comandos de voz: só a pedido (botão do assistente do intercomunicador ou manter o dedo no painel), nunca
   microfone sempre ligado; respostas curtas por voz. Com pergunta no ecrã, "sim"/"não" (frases curtas) respondem.
 - Voz: nunca baixar nem cortar a música (o David não quer); só os avisos de estrada cortam outros avisos.
