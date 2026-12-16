@@ -47,6 +47,60 @@
     }
     return false;
   }
+  /* Pedido de rota dito por inteiro: "rota mais rápida sem portagens para o Forum Sintra", "leva-me a Sintra
+     pelas curvas", "faz-me uma volta de terra de uma hora", "rota circular off-road de 50 km".
+     Devolve { loop, mode/style, toll, dest, km, min } ou null. O destino sai do texto original (com acentos). */
+  var NUM = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, meia: 0.5 };
+  function num(s) { s = RC.norm(s); return NUM[s] != null ? NUM[s] : parseFloat(s.replace(",", ".")); }
+  function routeAsk(text) {
+    var t = RC.norm(text);
+    var loop = /\b(circular|voltinha|passeio)\b|\b(uma|faz|faz-me|da|dar|quero) volta\b|\bvolta (de|com|pela|pelas|off|em)\b/.test(t);
+    var dirt = /\b(terra|off ?-?road|fora de estrada|trilhos?|todo o terreno)\b/.test(t);
+    var curvy = /\bcurvas?\b/.test(t), tight = /\b(muitas|mais|apertadas) curvas\b/.test(t);
+    var toll = /\bsem portage(m|ns)\b/.test(t) ? "without" : /\bcom portage(m|ns)\b/.test(t) ? "with" : null;
+    if (loop) {
+      var km = /(\d+(?:[.,]\d+)?)\s*(km|quilometros?)\b/.exec(t), h = /\b(\d+(?:[.,]\d+)?|uma|duas|tres|meia)\s*horas?\b/.exec(t),
+        mi = /\b(\d+)\s*min(utos)?\b/.exec(t), mins = (h ? num(h[1]) * 60 : 0) + (mi ? +mi[1] : 0) + (/\be meia\b/.test(t) ? 30 : 0);
+      return { loop: true, style: dirt ? "dirt" : curvy ? "curvy" : "fast", toll: toll, km: km ? num(km[1]) : 0, min: mins };
+    }
+    if (!/\b(rota|caminho|leva-me|levar-me|leva me|levame|vai para|vamos para|ir para|ir ate|navega|navegar|direcoes|quero ir)\b/.test(t)) return null;
+    // o destino: o que vem depois do último "para"/"até"/"ao"/"à"…, sem os pedidos de estilo e portagens
+    var src = " " + text.replace(/^.*?\b(rota|caminho|leva-me|levar-me|leva me|vai|vamos|ir|navega|navegar|direções|direcoes|quero ir)(?=\s|$)/i, "") + " ";
+    var li = Math.max(src.lastIndexOf(" para "), src.lastIndexOf(" até "), src.lastIndexOf(" ate "));
+    var m = li >= 0 ? [0, src.slice(li).replace(/^\s*\S+\s+/, "")] : /(?:^|\s)(?:ao|à|aos|às|a)\s+(.+)$/i.exec(src);
+    var dest = m ? m[1].replace(/^(o|a|os|as|ao|à)\s+/i, "") : "";
+    dest = dest.replace(/\b(sem|com) portage(m|ns)\b/ig, "").replace(/\b(pel[oa]s?|por|com|de)\s+(estradas? de )?(terra|off ?-?road|curvas|muitas curvas|caminho mais (rápido|curto)|autoestrada)\b/ig, "")
+      .replace(/\b(mais rápid[oa]|mais curt[oa]|rápid[oa]|off ?-?road|fora de estrada)\b/ig, "").replace(/^(para|até|ao|à|a|o)\s+/i, "").replace(/[\s,.]+$/, "").trim();
+    if (!dest) return null;
+    // "leva-me à gasolina", "leva-me a um café", "vai para casa": são os comandos curtos (o mais perto / Casa)
+    if (dest.split(/\s+/).length <= 3 && /^(fuel|cafe|market|home|work)$/.test(match([dest]) || "")) return null;
+    var mode = dirt ? "offroad" : curvy ? (tight ? "curvy_tight" : "curvy") : /\bmais curt[oa]|menos (km|quilometros)\b/.test(t) ? "shortest" : "fast";
+    return { loop: false, mode: mode, toll: toll, dest: dest };
+  }
+  var MODE_SAY = { fast: "mais rápida", curvy: "com curvas", curvy_tight: "com muitas curvas", shortest: "mais curta", offroad: "de terra" };
+  function goRoute(r) {
+    var at = RC.state.lastLatLng;
+    if (!at) { say("Ainda não tenho a tua posição."); return; }
+    if (r.toll) { RC.settings.tollPref = r.toll; RC.saveSettings(); } // "sem portagens" fica escolhido, como nas Definições
+    var tollSay = r.toll === "without" ? ", sem portagens" : r.toll === "with" ? ", com portagens" : "";
+    if (r.loop) {
+      var KMH = { fast: 40, curvy: 34, dirt: 24 }, km = r.km || (r.min ? Math.round(KMH[r.style] * r.min / 60) : 40);
+      say((r.style === "dirt" ? "Volta de terra" : r.style === "curvy" ? "Volta com curvas" : "Volta") + " de " + (r.min && !r.km ? Math.round(r.min) + " minutos" : km + " quilómetros") + tollSay + ". A preparar.");
+      RC.nav.active() && RC.nav.stop(true);
+      RC.requestLoop(at, km, r.style, r.min && !r.km ? r.min * 60 : 0, { auto: true });
+      return;
+    }
+    var d = RC.norm(r.dest);
+    if (/^(casa|minha casa)$/.test(d) || /^(trabalho|escola)$/.test(d)) { var k = /casa/.test(d) ? "home" : "work"; say(k === "home" ? "A caminho de casa." : "A caminho do trabalho."); RC.favorites.goSlot(k); return; }
+    var fav = RC.favorites.list().find(function (f) { return RC.norm(f.name) === d; });
+    (fav ? Promise.resolve({ latlng: [fav.lat, fav.lon], label: fav.name }) : RC.geocodeSmart(r.dest)).then(function (g) {
+      if (!g) { say("Não encontrei " + r.dest + "."); return; }
+      var name = (g.label || r.dest).split(",")[0];
+      say("Rota " + MODE_SAY[r.mode] + tollSay + " para " + name + ".");
+      RC.requestRoute(at, g.latlng, name, r.mode, { auto: true });
+    }).catch(function () { say("Não consegui procurar " + r.dest + "."); });
+  }
+
   function match(list) {
     for (var i = 0; i < list.length; i++) {
       var t = RC.norm(list[i]);
@@ -89,6 +143,7 @@
   function run(list) {
     list = (list || []).filter(Boolean);
     if (answerAsk(list)) return;
+    for (var i = 0; i < list.length; i++) { var ra = routeAsk(list[i]); if (ra) { if (RC.diag) RC.diag.ev("voz", [list[i], "rota"]); return goRoute(ra); } }
     var k = match(list);
     if (RC.diag) RC.diag.ev("voz", [list[0] || "", k || "?"]);
     // o botão e o "OK Google" do Cardo vêm os dois ter aqui: o que não é para a Rota Curva vai para a Google
@@ -152,17 +207,21 @@
   }
 
   RC.voiceCmd = {
-    run: run, fail: fail, listening: listening, listen: listen, _match: match,
+    run: run, fail: fail, listening: listening, listen: listen, _match: match, _route: routeAsk,
     init: function () {
       // manter o dedo no painel dos números (~0,6 s) → ouvir; o toque curto continua a abrir o menu
       var dash = document.querySelector(".hud-bottom"), timer = null, eat = false;
       if (!dash) return;
+      var x0 = 0, y0 = 0;
       dash.addEventListener("pointerdown", function (e) {
-        if (e.target.closest("button")) return;
-        clearTimeout(timer);
+        if (e.target.closest("button") || !e.isPrimary || document.hidden) return;
+        clearTimeout(timer); x0 = e.clientX; y0 = e.clientY;
         timer = setTimeout(function () { timer = null; eat = true; setTimeout(function () { eat = false; }, 1500); if (RC.haptic) RC.haptic(); RC.voiceCmd.listen(); }, 600);
       });
       ["pointerup", "pointercancel", "pointerleave"].forEach(function (ev) { dash.addEventListener(ev, function () { clearTimeout(timer); timer = null; }); });
+      // o dedo mexeu (arrastar o mapa, o telemóvel a abanar no suporte): não é um "manter carregado"
+      dash.addEventListener("pointermove", function (e) { if (timer && Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 14) { clearTimeout(timer); timer = null; } });
+      document.addEventListener("visibilitychange", function () { clearTimeout(timer); timer = null; });
       document.addEventListener("click", function (e) {
         if (eat && dash.contains(e.target)) { eat = false; e.stopPropagation(); e.preventDefault(); }
       }, true);

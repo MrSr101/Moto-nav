@@ -1954,6 +1954,12 @@ with sync_playwright() as pw:
     check("comandos de voz: reconhece as palavras", km == ["fuel", "left", "home", "cafe", "police", "cancel", None], km)
     km = page.evaluate("[['atestei'], ['já abasteci'], ['leva-me ao supermercado'], ['como está o trânsito'], ['quanto tempo de trânsito falta'], ['vamos atestar']].map(l => RC.voiceCmd._match(l))")
     check("comandos de voz: atestei, supermercado e trânsito", km == ["refuel", "refuel", "market", "traffic", "traffic", "fuel"], km)
+    rq = page.evaluate("""[
+      'quero a rota mais rápida sem portagens para o Forum Sintra', 'encontra-me uma rota circular de off-road', 'leva-me a Sintra pelas curvas',
+      'faz-me uma volta com curvas de uma hora e meia', 'Leva-me à gasolina', 'leva-me para casa', 'quero voltar para casa'].map(t => RC.voiceCmd._route(t))""")
+    check("voz: pedido de rota com estilo, portagens e destino", rq[0] == {"loop": False, "mode": "fast", "toll": "without", "dest": "Forum Sintra"} and rq[2]["mode"] == "curvy" and rq[2]["dest"] == "Sintra", rq[:3])
+    check("voz: volta circular de terra / com curvas por tempo", rq[1]["loop"] and rq[1]["style"] == "dirt" and rq[3]["style"] == "curvy" and rq[3]["min"] == 90, rq[1:4])
+    check("voz: 'leva-me à gasolina' e 'para casa' continuam a ser os comandos curtos", rq[4] is None and rq[5] is None and rq[6] is None, rq[4:])
     n0 = len(page.evaluate("window.__spoken"))
     page.evaluate("RC.voiceCmd.run(['atestei']); RC.voiceCmd.run(['trânsito'])")
     sp = page.evaluate("window.__spoken")[n0:]

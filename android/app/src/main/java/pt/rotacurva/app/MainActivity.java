@@ -233,9 +233,14 @@ public class MainActivity extends Activity {
         InstallReceiver.page = this;
         askPermissions();
         watchCalls();
-        web.loadUrl(urlFrom(getIntent()));
+        // aberta pelos recentes (ou recriada pelo Android): o pedido com que a app abriu da última vez (botão do Cardo,
+        // rota partilhada) NÃO se repete. Era isto que a punha a ouvir sozinha ao abrir.
+        Intent first = getIntent();
+        boolean fresh = state == null && first != null && (first.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
+        web.loadUrl(urlFrom(fresh ? first : null));
         voiceInit();
-        if (isVoice(getIntent())) ui.postDelayed(this::listen, 300); // a app abriu pelo botão: o Android só espera uns segundos pelo microfone
+        if (fresh && isVoice(first)) ui.postDelayed(this::listen, 300); // a app abriu pelo botão: o Android só espera uns segundos pelo microfone
+        setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN)); // já foi tratado
     }
 
     /* links abertos ou partilhados para a app */
@@ -250,6 +255,8 @@ public class MainActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN)); // tratado aqui, não se repete
+        if ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
         if (isVoice(i)) { listen(); return; }
         if (Intent.ACTION_VIEW.equals(i.getAction()) || Intent.ACTION_SEND.equals(i.getAction())) web.loadUrl(urlFrom(i));
     }
@@ -374,6 +381,10 @@ public class MainActivity extends Activity {
     boolean listening = false, btVoice = false, voiceAsked = false;
     final Runnable listenTimeout = () -> { if (listening) { voiceDone(); vjs("RC.voiceCmd.fail(6)"); } };
 
+    int installedCode() {
+        try { return (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); }
+        catch (Exception e) { return BuildConfigVersion.CODE; }
+    }
     static boolean isVoice(Intent i) {
         return i != null && (Intent.ACTION_VOICE_COMMAND.equals(i.getAction()) || "android.speech.action.VOICE_SEARCH_HANDS_FREE".equals(i.getAction()));
     }
@@ -588,7 +599,9 @@ public class MainActivity extends Activity {
 
     /* ---------- Ponte com a página (js/android.js) ---------- */
     class Bridge {
-        @JavascriptInterface public int versionCode() { return BuildConfigVersion.CODE; }
+        // a versão vem do próprio pacote instalado (o número escrito à mão ficou atrasado na 2.4/2.5 e a app pedia
+        // sempre para atualizar)
+        @JavascriptInterface public int versionCode() { return installedCode(); }
         @JavascriptInterface public String versionName() { return BuildConfigVersion.NAME; }
         @JavascriptInterface public boolean hasGyro() {
             SensorManager s = (SensorManager) getSystemService(SENSOR_SERVICE);

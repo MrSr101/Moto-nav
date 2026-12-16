@@ -853,13 +853,15 @@
       return out;
     });
   }
-  RC.requestLoop = function (origin, km, style, wantSecs) {
+  RC.requestLoop = function (origin, km, style, wantSecs, opts) {
+    opts = opts || {};
     RC.$("search-label").textContent = "A gerar percursos…";
     if (style !== "fast") RC.toast(style === "dirt" ? "À procura de estradas de terra…" : "À procura das voltas com mais curvas…", 6000);
     (wantSecs ? loopForTime(origin, km, style, wantSecs) : planLoop(origin, km, style)).then(function (list) {
       if (!list.length) return failed("Não foi possível gerar o percurso circular.");
       var target = { dest: null, label: style === "dirt" ? "Volta de terra" : style === "curvy" ? "Volta com curvas" : "Percurso circular", mode: "loop", dirtWanted: style === "dirt" };
-      if (list.length === 1 && !list[0].noFree && !list[0].noPaved && !list[0].littleDirt && !wantSecs) RC.nav.start(list[0], target);
+      // pedida por voz (opts.auto): vai logo pela primeira, com a mesma regra dos avisos
+      if ((list.length === 1 || opts.auto) && !list[0].noFree && !list[0].noPaved && !list[0].littleDirt && (!wantSecs || opts.auto)) RC.nav.start(list[0], target);
       else showChoices(list, target);
     }).catch(function () { failed("Erro ao gerar o percurso. Verifica a ligação à internet."); });
   };
