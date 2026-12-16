@@ -1064,8 +1064,38 @@
     return out;
   };
 
+  /* ---------- "Passar por aqui": acertar a rota tocando no mapa ----------
+     Com as opções à vista (painel em baixo, minimizado), tocar numa estrada pergunta "Passar por aqui?": a rota
+     é refeita a passar nesse ponto (e nos que já tinhas tocado, pela ordem em que a rota passa por eles), com as
+     tuas regras de portagens e terra, e aparece em 1.º lugar. Serve para a pôr igual à do Google Maps. */
+  var choiceCtx = null;
+  RC.routeVia = function (ll) {
+    if (!choiceCtx) return;
+    RC.ask("📍 Passar por aqui?", [["Passar por aqui", function () { addVia(ll); }], ["Não"]], 15000);
+  };
+  function addVia(ll) {
+    var ctx = choiceCtx, base = ctx.list[0], target = ctx.target;
+    var start = base.coords[0], end = target.mode === "loop" || !target.dest ? (target.mode === "loop" ? start : base.coords[base.coords.length - 1]) : target.dest;
+    var cum = base.meta.cum;
+    function alongOf(p) {
+      var best = 0, bd = Infinity;
+      for (var i = 0; i < base.coords.length; i += 2) { var d = RC.fastDist(p, base.coords[i]); if (d < bd) { bd = d; best = cum[i]; } }
+      return best;
+    }
+    var vias = (base.userVias || []).concat([ll]).sort(function (a, b) { return alongOf(a) - alongOf(b); });
+    RC.toast("A refazer a rota por aí…", 3000);
+    RC.quickRoute([start].concat(vias, [end]), freeOpts(target.mode)).then(function (c) {
+      if (!c) { RC.toast("Não consegui fazer a rota a passar por aí.", 4000); return; }
+      c.userVias = vias;
+      c.title = "Por onde escolheste (" + vias.length + (vias.length > 1 ? " pontos)" : " ponto)");
+      c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta) + RC.tollText(c.toll, c.ferry) + RC.surface.text(c.unpavedM);
+      showChoices([c].concat(ctx.list.filter(function (x) { return !x.userVias; }).slice(0, 2)), target);
+    });
+  }
+
   function showChoices(list, target) {
     RC.lastChoices = list; // para tools/sondar.py e testes
+    choiceCtx = { list: list, target: target };
     RC.clearPreview();
     var bounds = null;
     function pick(idx) {
@@ -1086,6 +1116,9 @@
         bounds = bounds ? bounds.extend(pl.getBounds()) : L.latLngBounds(pl.getBounds().getSouthWest(), pl.getBounds().getNorthEast());
       })(k);
     }
+    (list[0].userVias || []).forEach(function (v) {
+      previewLayers.push(L.circleMarker(v, { radius: 9, color: "#fff", weight: 3, fillColor: COLORS[0], fillOpacity: 1, interactive: false }).addTo(RC.map));
+    });
     list.forEach(function (c, idx) {
       roadLabels(c, COLORS[idx], idx === 0 ? 3 : 2).forEach(function (m) { m.addTo(RC.map); previewLayers.push(m); });
       // voltas: setas com o sentido

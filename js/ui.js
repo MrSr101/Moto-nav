@@ -309,7 +309,11 @@
     $("btn-choices-cancel").addEventListener("click", function () { closePanel("route-choices-sheet"); });
     enableDrag(toggleChoices);
     RC.map.on("click", function (e) {
-      if (isOpen("route-choices-sheet")) { toggleChoices(); return; }
+      // opções de rota à vista: com o painel aberto, um toque mostra o mapa; já minimizado, "Passar por aqui?"
+      if (isOpen("route-choices-sheet")) {
+        if (!$("route-choices-sheet").classList.contains("mini")) { toggleChoices(true); return; }
+        RC.routeVia([e.latlng.lat, e.latlng.lng]); return;
+      }
       if (openPanels().length) { closeAll(); return; }
       var ll = [e.latlng.lat, e.latlng.lng];
       chooseDest(ll, "Local selecionado no mapa");

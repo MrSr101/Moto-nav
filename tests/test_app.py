@@ -928,7 +928,14 @@ with sync_playwright() as pw:
     check("escolha de rotas minimiza (▾)", "mini" in page.get_attribute("#route-choices-sheet", "class") and visible_open(page, "#route-choices-sheet"))
     page.screenshot(path=os.path.join(OUT, "escolha_mini.png"))
     page.mouse.click(206, 300); page.wait_for_timeout(400)
-    check("tocar no mapa volta a mostrar as opções (sem cancelar)", "mini" not in page.get_attribute("#route-choices-sheet", "class") and page.evaluate("RC.previewCount()") > 0)
+    ab = page.inner_text("#ask-bar") if page.is_visible("#ask-bar") else ""
+    check("com as opções minimizadas, tocar numa estrada pergunta 'Passar por aqui?'", "Passar por aqui" in ab, ab)
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'Passar por aqui').click()"); page.wait_for_timeout(1800)
+    t0 = page.evaluate("RC.lastChoices[0] && [RC.lastChoices[0].title, (RC.lastChoices[0].userVias || []).length]")
+    check("'Passar por aqui' refaz a rota por esse ponto e põe-na em 1.º", t0 and t0[0].startswith("Por onde escolheste") and t0[1] == 1, t0)
+    page.click("#choices-title"); page.wait_for_timeout(300)
+    page.mouse.click(206, 300); page.wait_for_timeout(400)
+    check("com as opções abertas, tocar no mapa minimiza (para veres o mapa)", "mini" in page.get_attribute("#route-choices-sheet", "class") and page.evaluate("RC.previewCount()") > 0)
     page.click("#btn-choices-cancel"); page.wait_for_timeout(300)
     check("✕ cancela a escolha", not visible_open(page, "#route-choices-sheet") and page.evaluate("RC.previewCount()") == 0)
 

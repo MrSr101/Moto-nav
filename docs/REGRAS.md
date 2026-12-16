@@ -33,6 +33,8 @@ O resumo está no CLAUDE.md. Aqui fica o pormenor de cada regra, com os nomes da
   de cada vez no telemóvel; terra com use_offroad).
 - "Andaste sem a app?": `Andou.java` (reconhecimento de atividade do Android, sem GPS) guarda início/fim dos troços
   de veículo ≥ 5 min; ao abrir, `RC.trips.askRides` pergunta por cada um e guarda no diário só o tempo.
+- "Passar por aqui": nas opções de rota (painel minimizado), tocar numa estrada → `RC.routeVia` refaz a rota por
+  esse ponto (e os anteriores, pela ordem da rota), com as regras de portagens/terra, e põe-na em 1.º.
 - Pontos bonitos: também ditos por voz ("… Queres ir?") para responder com a roda do Cardo.
 - Rotunda para trás: rotunda inteira e seta a descer pela linha de entrada.
 - Comandos de voz: só a pedido (botão do assistente do intercomunicador ou manter o dedo no painel), nunca
