@@ -132,7 +132,7 @@ final class SemRede {
       JSONArray p = o.getJSONArray("pts");
       double[][] pts = new double[p.length()][2];
       for (int i = 0; i < p.length(); i++) { pts[i][0] = p.getJSONArray(i).getDouble(0); pts[i][1] = p.getJSONArray(i).getDouble(1); }
-      String geo = Rota.calcular(perfis(c), seg(c), pts, o.optBoolean("free"), o.optBoolean("paved"), 45000);
+      String geo = Rota.calcular(perfis(c), seg(c), pts, o.optBoolean("free"), o.optBoolean("paved"), o.optBoolean("offroad"), 45000);
       r.put("ok", true); r.put("geo", geo);
     } catch (Throwable e) {
       try { r.put("ok", false); r.put("err", String.valueOf(e.getMessage())); } catch (Exception x) { /* nada */ }

@@ -16,7 +16,7 @@ public class Teste {
       for (int sem = 0; sem < 2; sem++) {
         long t0 = System.currentTimeMillis();
         try {
-          String g = Rota.calcular(perfis, seg, r, sem == 1, true, 60000);
+          String g = Rota.calcular(perfis, seg, r, sem == 1, true, false, 60000);
           String len = g.replaceAll("(?s).*\"track-length\": \"(\\d+)\".*", "$1");
           String tm = g.replaceAll("(?s).*\"total-time\": \"(\\d+)\".*", "$1");
           int hints = g.split("\\],").length;

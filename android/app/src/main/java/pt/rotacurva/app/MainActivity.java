@@ -261,6 +261,12 @@ public class MainActivity extends Activity {
         }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             want.add(Manifest.permission.POST_NOTIFICATIONS);
+        // "andaste sem a app?": pede uma vez
+        android.content.SharedPreferences ap = getSharedPreferences("andou", MODE_PRIVATE);
+        if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED && !ap.getBoolean("pedido", false)) {
+            want.add(Manifest.permission.ACTIVITY_RECOGNITION); ap.edit().putBoolean("pedido", true).apply();
+        }
+        Andou.ligar(this);
         if (!want.isEmpty()) requestPermissions(want.toArray(new String[0]), REQ_PERM);
         else startGps();
     }
@@ -269,6 +275,7 @@ public class MainActivity extends Activity {
         if (code == REQ_MIC) { if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen(); return; }
         startGps();
         watchCalls();
+        Andou.ligar(this);
     }
 
     /* ---------- GPS ---------- */
@@ -572,6 +579,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void listen() { ui.post(MainActivity.this::listen); }
         // rotas sem rede (SemRede.java / semrede/Rota.java)
         @JavascriptInterface public String offStatus() { return SemRede.estado(MainActivity.this); }
+        // "andaste sem a app?" (Andou.java)
+        @JavascriptInterface public String rides() { return Andou.pendentes(MainActivity.this); }
+        @JavascriptInterface public void ridesDone(double ate) { Andou.feito(MainActivity.this, (long) ate); }
         @JavascriptInterface public void offDownload(boolean mobile) {
             SemRede.descarregar(MainActivity.this, mobile, () -> ui.post(() -> js("window.RC&&RC.offRoute&&RC.offRoute._status(" + org.json.JSONObject.quote(SemRede.estado(MainActivity.this)) + ")")));
         }

@@ -37,7 +37,11 @@
   // rotunda desenhada com a saída que vais apanhar: entras por baixo, dás a volta (sentido contrário aos ponteiros,
   // como em Portugal) e sais para o lado certo, com o n.º da saída no meio
   function roundSvg(n, ang) {
-    var cx = 12, cy = 11, r = 5, rad = Math.PI / 180, th = Math.max(-155, Math.min(150, ang)); // inversão de marcha: a seta não fica por cima da entrada
+    var cx = 12, cy = 11, r = 5, rad = Math.PI / 180;
+    // volta para trás (dá a volta toda à rotunda): a rotunda inteira e uma seta a descer pela mesma linha (como no esboço do David)
+    if (Math.abs(ang) >= 150) return '<circle cx="12" cy="8" r="5"/><path d="M12 13V23"/><path d="M8.4 17.6 12 21.2 15.6 17.6"/>' +
+      '<text x="12" y="10.5" text-anchor="middle" stroke="none" fill="currentColor" font-size="7" font-weight="700">' + n + "</text>";
+    var th = Math.max(-149, Math.min(149, ang));
     function P(t, rr) { return [(cx + rr * Math.sin(t * rad)).toFixed(2), (cy - rr * Math.cos(t * rad)).toFixed(2)]; }
     var s = P(180, r), e = P(th, r), o = P(th, r + 6.5), span = 180 - th;
     var ux = Math.sin(th * rad), uy = -Math.cos(th * rad), px = Math.cos(th * rad), py = Math.sin(th * rad);

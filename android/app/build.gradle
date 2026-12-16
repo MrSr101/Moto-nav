@@ -29,6 +29,7 @@ android {
 
 // rotas sem rede: motor BRouter (livre, MIT), compilado pelo JitPack a partir do GitHub do BRouter
 dependencies {
+    implementation "com.google.android.gms:play-services-location:21.3.0" // reconhecimento de atividade (Andou.java)
     ["brouter-core", "brouter-mapaccess", "brouter-util", "brouter-expressions", "brouter-codec"].each {
         implementation "com.github.abrensch.brouter:${it}:v1.7.9"
     }

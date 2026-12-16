@@ -1523,6 +1523,8 @@ with sync_playwright() as pw:
     page.evaluate("RC.sights._reset(); RC.sights.onPosition(%s, 40, 0)" % json.dumps(ll(0, 1200))); page.wait_for_timeout(500)
     t = page.evaluate("document.getElementById('ask-bar').innerText")
     check("a andar: aviso pequeno do castelo à frente, com a distância", "Castelo da Serra" in t and "300 m" in t, t)
+    sp = page.evaluate("window.__spoken || []")
+    check("o ponto bonito também se diz por voz (para responder com sim/não)", any("Castelo da Serra" in x and "Queres ir" in x for x in sp), sp[-3:])
     page.evaluate("RC.sights.onPosition(%s, 40, 0)" % json.dumps(ll(0, 1250))); page.wait_for_timeout(300)
     page.evaluate("RC.nav.stop()"); page.wait_for_timeout(300); page.evaluate("RC.ui.closeAll()")
     page.evaluate("RC.sights.openNearby(%s)" % json.dumps(ll(0, 0))); page.wait_for_timeout(600)
@@ -1558,6 +1560,16 @@ with sync_playwright() as pw:
     bc2 = page.evaluate("(t) => RC.layers._best(t).map(c => [c.lean, c.n])", tr)
     page.evaluate("RC.settings.leanFrom = 0")
     check("recomeçar as minhas curvas: o que veio antes não conta", bc2 == [[42, 1], [33, 1]], bc2)
+    # "andaste sem a app?" (app Android: reconhecimento de atividade): pergunta ao abrir e guarda no diário
+    page.evaluate("""() => { const s = Date.now() - 7200e3; window.__ridesDone = 0;
+      window.RCAndroid = { rides: () => JSON.stringify([{s: s, e: s + 52 * 60e3}]), ridesDone: () => { window.__ridesDone++; } };
+      window.__askP = RC.trips.askRides(); }""")
+    page.wait_for_timeout(500)
+    qtxt = page.inner_text(".dlg.open") if page.is_visible(".dlg.open") else ""
+    answer(page); page.wait_for_timeout(500)
+    saved = page.evaluate("RC.db.all('trips').then(l => l.filter(t => t.kind === 'auto').map(t => Math.round(t.moving / 60)))")
+    check("andaste sem a app: pergunta ao abrir e guarda no diário", "52 min" in qtxt and saved == [52] and page.evaluate("window.__ridesDone") == 1, (qtxt, saved))
+    page.evaluate("delete window.RCAndroid")
     page.evaluate("RC.ui.closeAll()")
     open_menu(page); page.wait_for_timeout(300)
     page.click("#btn-stats"); page.wait_for_timeout(800)

@@ -7,6 +7,7 @@ Tudo em pt-PT: textos, voz e comentários. Sem compilação: ficheiros `js/*.js`
 ## Onde está o quê (ler só o que for preciso)
 - `docs/MODULOS.md` — uma linha por ficheiro JS (o que faz, funções principais, números escolhidos).
 - `docs/REGRAS.md` — o pormenor das regras abaixo, o ecrã e o aspeto.
+- `docs/IDEIAS.md` — cofre de ideias em espera (discutir com o David antes de fazer).
 - `docs/DADOS.md` — formato de `data/`, gerador (`tools/build_data.py`) e fontes oficiais (portagens, radares).
 - Procurar código: `grep -n "function nome\|nome:" js/*.js`. Os ficheiros grandes são `routing.js` (planear rotas),
   `nav.js` (navegar), `ui.js` (painéis), `tests/test_app.py`.

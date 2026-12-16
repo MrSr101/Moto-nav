@@ -265,8 +265,37 @@
     }).catch(function () { el.innerHTML = '<div class="search-hint">Este telemóvel não deixou guardar as voltas.</div>'; });
   }
 
+  /* ---------- "Andaste sem a app?" ----------
+     A app Android sabe (pelo reconhecimento de atividade do Android, sem GPS) quando andaste num veículo com a
+     app fechada. Ao abrir, pergunta por cada troço (o Android não distingue a mota do carro): "sim" guarda-o no
+     diário (só o tempo: sem GPS não há trajeto nem km). Troços que coincidem com voltas já gravadas não contam. */
+  function askRides() {
+    var A = window.RCAndroid;
+    if (!A || !A.rides) return Promise.resolve();
+    var list;
+    try { list = JSON.parse(A.rides() || "[]"); } catch (e) { return Promise.resolve(); }
+    if (!list.length) return Promise.resolve();
+    var last = Math.max.apply(null, list.map(function (r) { return r.e; }));
+    return RC.db.all("trips").then(function (trips) {
+      var todo = list.filter(function (r) {
+        return !trips.some(function (t) { return t.start < r.e && (t.end || t.start) > r.s; }); // a app já gravou
+      }).slice(-3);
+      function next(i) {
+        if (i >= todo.length) { try { A.ridesDone(last); } catch (e) {} return Promise.resolve(); }
+        var r = todo[i], min = Math.round((r.e - r.s) / 60000), d = new Date(r.s);
+        var day = d.toDateString() === new Date().toDateString() ? "hoje" : d.toLocaleDateString("pt-PT", { day: "numeric", month: "short" });
+        return RC.confirm("Andaste de mota " + day + " das " + hhmm(r.s) + " às " + hhmm(r.e) + " (" + min + " min)? A app estava fechada.", { ok: "Sim, andei", cancel: "Não" }).then(function (ok) {
+          if (!ok) return next(i + 1);
+          var t = { id: "a" + r.s, kind: "auto", start: r.s, end: r.e, pts: [], km: 0, moving: Math.round((r.e - r.s) / 1000), vmax: 0, leanL: 0, leanR: 0, auto: true, dest: "Sem a app" };
+          return RC.db.set("trips", t.id, t).then(function () { RC.toast("⏺ Guardado no diário: " + min + " min (sem trajeto).", 3500); return next(i + 1); });
+        });
+      }
+      return next(0);
+    }).catch(function () {});
+  }
+
   RC.trips = {
-    onPosition: onPosition, renderList: renderList, renderNavs: renderNavs, detail: detail,
+    onPosition: onPosition, askRides: askRides, renderList: renderList, renderNavs: renderNavs, detail: detail,
     saveNav: function (t) { if (t.km >= 1 || t.done) return RC.db.set("trips", t.id, t).catch(function () {}); }, importGPX: importGPX, exportRoute: exportRoute, toGPX: toGPX, parseGPX: parseGPX,
     clearView: function () { if (viewLayer) { RC.map.removeLayer(viewLayer); viewLayer = null; } },
     current: function () { return cur; },
@@ -274,6 +303,7 @@
     showLine: function (pts, title, from) { showTrip({ pts: pts, start: Date.now(), title: title }, from); },
     _finish: function () { finish(); },
     init: function () {
+      setTimeout(askRides, 6000); // "andaste sem a app?" — depois de a app abrir e o GPS assentar
       // volta que ficou a meio (app fechada): continua se foi há pouco, senão guarda-a
       RC.db.get("kv", "currentTrip").then(function (t) {
         if (!t) return;

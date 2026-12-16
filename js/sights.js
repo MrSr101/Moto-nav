@@ -28,6 +28,7 @@
     var names = list.map(function (s) { return s.name + " (+" + RC.fmtDist(Math.max(200, s.detour)) + ")"; }).join(" e ");
     setTimeout(function () {
       if (!RC.nav.active()) return;
+      say(list.map(function (s) { return s.name; }).join(" e ") + (list.length > 1 ? " ficam" : " fica") + " perto da rota. Queres passar lá?");
       RC.ask("📍 " + names + (list.length > 1 ? " ficam" : " fica") + " perto. Passar lá?", [
         ["Sim", function () {
           planned = list.slice();
@@ -48,6 +49,7 @@
     if (!s) return;
     routeSights.splice(routeSights.indexOf(s), 1);
     lastPop = Date.now();
+    say(s.name + ", mais " + RC.sayDist(Math.round(Math.max(200, s.detour) / 100) * 100) + " de desvio. Queres ir?");
     RC.ask(s.emoji + " " + s.name + " · +" + RC.fmtDist(Math.max(200, s.detour)) + " de desvio", [["Ir", function () { RC.nav.detour([s.lat, s.lon], s.name); }], ["Não"]], 20000);
   }
   function goPlanned(latlng) {
@@ -59,6 +61,8 @@
   }
   var FOOD = { "amenity=cafe": "☕", "shop=bakery": "🥐", "shop=pastry": "🥐", "amenity=restaurant": "🍽️", "amenity=fast_food": "🍔" };
 
+  // os pontos bonitos também se dizem (responde com a roda do Cardo: "sim" ou "não")
+  function say(t) { RC.speak(t); }
   function side(rel) { return Math.abs(rel) < 20 ? "em frente" : rel > 0 ? "à direita" : "à esquerda"; }
 
   function lookAhead(latlng, heading) {
@@ -80,6 +84,7 @@
       if (!best || Date.now() - lastPop < 60000) return;
       seen[best.key] = true; lastPop = Date.now();
       var s = best;
+      say(s.name + " " + side(s.rel) + ", a " + RC.sayDist(Math.round(s.d / 100) * 100) + ". Queres ir?");
       RC.ask(s.emoji + " " + s.name + " · " + RC.fmtDist(Math.round(s.d / 100) * 100) + " " + side(s.rel), [["Ir", function () { RC.nav.detour([s.lat, s.lon], s.name); }], ["Não"]], 15000);
     }).catch(function () {});
   }

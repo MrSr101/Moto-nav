@@ -661,6 +661,11 @@
   function planLoop(origin, targetKm, style) {
     style = style || "fast";
     var b0 = Math.random() * 360, dirt = style === "dirt";
+    // sem rede: as voltas são calculadas no telemóvel (BRouter), menos direções porque cada uma demora uns segundos
+    var noNet = !navigator.onLine && offAvailable();
+    function offLoop(pts) {
+      return offlineRoute(pts, { free: S.tollPref === "without", paved: !dirt && RC.surface.avoid(), offroad: dirt }).then(function (c) { return c ? [c.raw] : []; });
+    }
     function circle(dir, km) {
       var rho = km / (2 * Math.PI * 1.3); // estradas ~30% mais compridas do que a linha reta
       var c = RC.destPoint(origin, rho, dir);
@@ -678,8 +683,9 @@
         mid0 = mid;
         // terra: a OSRM (carro) não anda em caminhos de terra, por isso a volta vai pelo Valhalla de mota a
         // preferir terra (use_trails); a OSRM fica de reserva
+        if (noNet) return offLoop([origin].concat(mid, [origin]));
         if (dirt) return safe(valhallaRoutes([origin].concat(mid, [origin]), { trails: 1 })).then(function (rs) { return rs.length ? rs : safe(osrmRoutes([origin].concat(mid, [origin]))); });
-        return safe(osrmRoutes([origin].concat(mid, [origin])));
+        return safe(osrmRoutes([origin].concat(mid, [origin]))).then(function (rs) { return rs.length || !offAvailable() ? rs : offLoop([origin].concat(mid, [origin])); });
       }).then(function (rs) {
         if (!rs.length) return null;
         var ratio = rs[0].distance / 1000 / targetKm;
@@ -693,7 +699,7 @@
       }).then(function (c) {
         // "Rápida" e "Curvas" são só alcatrão: se esta volta tem terra, pede a mesma volta ao Valhalla
         // a fugir à terra (exclude_unpaved) e fica com a que tiver menos
-        if (!c || dirt || c.unpavedM < 50 || !mid0 || c.paved) return c;
+        if (!c || dirt || c.unpavedM < 50 || !mid0 || c.paved || noNet) return c;
         return collect([valhallaRoutes([origin].concat(mid0, [origin]), { paved: true })]).then(function (l) {
           var v = l.filter(function (x) { return x.unpavedM < c.unpavedM && x.distance < c.distance * 1.5 && x.duration < c.duration * 1.5; })[0];
           if (!v) return c;
@@ -751,14 +757,14 @@
       });
       return out;
     }
-    var first = style === "fast" ? [0, 120, 240] : [0, 60, 120, 180, 240, 300];
+    var first = style === "fast" || noNet ? [0, 120, 240] : [0, 60, 120, 180, 240, 300];
     return Promise.all(first.map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (res) {
       if (dirt || res.filter(clean).length >= 3) {
         var out = finish(res);
         if (out.length >= 2) return out;
       }
       // faltam voltas (sem terra, sem repetir estrada…): experimenta mais direções (entre as que já foram)
-      var more = style === "fast" ? [60, 180, 300] : [30, 90, 150, 210, 270, 330];
+      var more = style === "fast" || noNet ? [60, 180, 300] : [30, 90, 150, 210, 270, 330];
       return Promise.all(more.map(function (d) { return one(b0 + d, targetKm, 0); })).then(function (r2) { return finish(res.concat(r2)); });
     });
   }
@@ -947,17 +953,25 @@
     return { distance: +p["track-length"] || 0, duration: +p["total-time"] || 0, engine: "brouter", vias: points.slice(1, -1),
       geometry: { coordinates: c.map(function (x) { return [x[0], x[1]]; }) }, legs: [{ steps: steps }] };
   }
+  var offQueue = Promise.resolve();
   function offlineRoute(points, opts) {
     var A = window.RCAndroid;
     if (!A || !A.offRoute || !offAvailable()) return Promise.resolve(null);
     opts = opts || {};
+    // uma de cada vez: o telemóvel tem pouca memória para várias ao mesmo tempo (as voltas pedem várias)
+    var mine = offQueue.then(function () { return offlineOne(points, opts); });
+    offQueue = mine.catch(function () {});
+    return mine;
+  }
+  function offlineOne(points, opts) {
+    var A = window.RCAndroid;
     return new Promise(function (ok) {
       var id = "o" + (++offN), timer = setTimeout(function () { delete offCb[id]; ok(null); }, 70000);
       offCb[id] = function (json) {
         clearTimeout(timer);
         try { var r = JSON.parse(json); ok(r.ok ? brouterToRaw(r.geo, points) : null); } catch (e) { ok(null); }
       };
-      try { A.offRoute(JSON.stringify({ pts: points.map(function (q) { return [+q[0].toFixed(6), +q[1].toFixed(6)]; }), free: !!opts.free, paved: !!opts.paved }), id); }
+      try { A.offRoute(JSON.stringify({ pts: points.map(function (q) { return [+q[0].toFixed(6), +q[1].toFixed(6)]; }), free: !!opts.free, paved: !!opts.paved, offroad: !!opts.offroad }), id); }
       catch (e) { clearTimeout(timer); delete offCb[id]; ok(null); }
     }).then(function (raw) {
       if (!raw || raw.geometry.coordinates.length < 2) return null;
@@ -999,7 +1013,7 @@
         s.ready ? "Rotas sem rede: prontas (" + d + ")" : "Descarregar rotas sem rede" + (s.err ? " (falhou)" : ""));
     }
   };
-  function freeOpts(mode) { return { free: S.tollPref === "without", paved: RC.surface.avoid() && mode !== "offroad" }; }
+  function freeOpts(mode) { return { free: S.tollPref === "without", paved: RC.surface.avoid() && mode !== "offroad", offroad: mode === "offroad" }; }
 
   function failed(msg) {
     RC.toast(msg || "Não foi possível calcular a rota.");

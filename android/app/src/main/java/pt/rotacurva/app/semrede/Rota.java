@@ -22,12 +22,13 @@ import btools.router.RoutingEngine;
 public final class Rota {
   private Rota() {}
 
-  public static String calcular(File perfis, File segmentos, double[][] pts, boolean semPortagens, boolean soAlcatrao, long maxMs) {
+  public static String calcular(File perfis, File segmentos, double[][] pts, boolean semPortagens, boolean soAlcatrao, boolean terra, long maxMs) {
     RoutingContext rc = new RoutingContext();
     rc.localFunction = new File(perfis, "car-vario.brf").getAbsolutePath();
     Map<String, String> kv = new HashMap<>();
     kv.put("avoid_toll", semPortagens ? "1" : "0");
     kv.put("avoid_unpaved", soAlcatrao ? "1" : "0");
+    kv.put("use_offroad", terra ? "1" : "0"); // voltas de terra: deixa entrar nos caminhos (tracks)
     kv.put("turnInstructionMode", "3"); // 1 = "automático" não gera indicações aqui; 3 = como o OsmAnd (viragens e rotundas)
     kv.put("vmax", "100");
     rc.keyValues = kv;
