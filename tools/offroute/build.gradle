@@ -1,0 +1,21 @@
+// Testa as rotas sem rede (android/.../semrede/Rota.java) com o BRouter e os dados reais de Portugal,
+// no GitHub Actions (workflow rotas-offline.yml). Não faz parte da app.
+plugins { id "application" }
+repositories { mavenCentral(); maven { url "https://jitpack.io" } }
+def BR = "v1.7.9"
+dependencies {
+    ["brouter-core", "brouter-mapaccess", "brouter-util", "brouter-expressions", "brouter-codec"].each {
+        implementation "com.github.abrensch.brouter:${it}:${BR}"
+    }
+}
+sourceSets {
+    main {
+        java {
+            srcDir "src"
+            srcDir "../../android/app/src/main/java"
+            include "Teste.java", "pt/rotacurva/app/semrede/**"
+        }
+    }
+}
+java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
+application { mainClass = "Teste" }

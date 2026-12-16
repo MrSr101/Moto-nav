@@ -1,0 +1,44 @@
+name: Rotas sem rede
+
+# Dados de rotas para a app calcular caminhos SEM REDE (motor BRouter, na app Android):
+# descarrega do brouter.de os ficheiros .rd5 que cobrem Portugal continental (W10_N35 e W10_N40, 5×5 graus),
+# testa o motor com eles (tools/offroute: Lisboa→Sintra, Lisboa→Coimbra, Mafra→Ericeira, com paragem, com e
+# sem portagens) e só então põe-nos em Releases → "rotas" (a app descarrega-os de lá, uma vez, no Wi-Fi).
+on:
+  workflow_dispatch:
+  schedule: [{ cron: "17 4 3 * *" }]   # dia 3 de cada mês: estradas novas do OpenStreetMap
+  push:
+    branches: [main]
+    paths: ["tools/offroute/**", "android/app/src/main/java/pt/rotacurva/app/semrede/**", "android/app/src/main/assets/brouter/**", ".github/workflows/rotas-offline.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  rd5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Descarregar os dados de Portugal
+        run: |
+          mkdir -p seg
+          for f in W10_N35 W10_N40; do curl -fsSL --retry 3 -o seg/$f.rd5 "https://brouter.de/brouter/segments4/$f.rd5"; done
+          ls -la seg
+      - name: Testar o motor com os dados reais
+        run: gradle -p tools/offroute run --no-daemon --args="$GITHUB_WORKSPACE/android/app/src/main/assets/brouter $GITHUB_WORKSPACE/seg"
+      - name: Publicar em Releases → rotas
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          D=$(date -u +%Y-%m-%d)
+          python3 -c "import json,os; print(json.dumps({'date': '$D', 'files': [{'n': f, 'b': os.path.getsize('seg/' + f)} for f in ['W10_N35.rd5', 'W10_N40.rd5']]}))" > seg/rotas.json
+          cat seg/rotas.json
+          gh release view rotas >/dev/null 2>&1 || gh release create rotas --title "Rotas sem rede" --latest=false \
+            --notes "Dados do BRouter (OpenStreetMap, ODbL) para a app calcular rotas sem rede em Portugal continental. A app descarrega-os sozinha."
+          gh release upload rotas seg/W10_N35.rd5 seg/W10_N40.rd5 seg/rotas.json --clobber
