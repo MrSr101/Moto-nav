@@ -1950,6 +1950,11 @@ with sync_playwright() as pw:
     page.evaluate("RC.voiceCmd.run(['quanto falta']); RC.voiceCmd.run(['banana'])")
     sp = page.evaluate("window.__spoken")[n0:]
     check("comandos de voz: responde sempre por voz (sem rota / não percebi)", any("Não há nenhuma rota" in x for x in sp) and any("Não percebi" in x for x in sp), sp)
+    page.evaluate("window.__asst = 0; window.RCAndroid = { assistant: () => window.__asst++ }; RC.voiceCmd.run(['liga à minha mãe']); RC.voiceCmd.run(['Ok Google'])")
+    page.wait_for_timeout(1900)
+    sp = page.evaluate("window.__spoken")[n0:]
+    check("comandos de voz: o que não é para a Rota Curva (ou 'Google') passa ao assistente da Google", page.evaluate("window.__asst") == 2 and any("Passo ao Google" in x for x in sp), (page.evaluate("window.__asst"), sp))
+    page.evaluate("delete window.RCAndroid")
     np0 = len(page.evaluate("RC.police.list()"))
     page.evaluate("RC.state.lastLatLng = %s; RC.voiceCmd.run(['polícia aqui'])" % json.dumps(ll(6000, 6000)))
     check("comando de voz 'polícia' marca polícia", len(page.evaluate("RC.police.list()")) == np0 + 1)

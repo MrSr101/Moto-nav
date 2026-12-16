@@ -7,12 +7,14 @@
      casa / trabalho → Casa ou Trabalho/Escola                          repete → a próxima indicação outra vez
      quanto falta → km, tempo e hora de chegada                         polícia → marca polícia aqui
      tempo / chuva → a meteorologia do caminho                         cancelar / terminar → acaba a viagem
+     google / assistente, ou qualquer outra coisa → passa ao assistente da Google (na app Android)
    Com uma pergunta no ecrã (ponto bonito, "abasteceste?"…): "sim"/"ir" aceita e "não" recusa.
    Responde sempre por voz (curta), para saberes o que fez sem olhar. */
 "use strict";
 (function (RC) {
   function say(t) { RC.speak(t, { urgent: true, cmd: true }); }
   var CMDS = [
+    { k: "google", re: /\b(google|assistente)\b/ },
     { k: "fuel", re: /\b(gasolina|gasoleo|bomba|bombas|combustivel|abastecer|atestar|posto)\b/ },
     { k: "cafe", re: /\b(cafe|pausa|pastelaria|comer|lanche)\b/ },
     { k: "home", re: /\b(casa)\b/ },
@@ -84,7 +86,15 @@
     if (answerAsk(list)) return;
     var k = match(list);
     if (RC.diag) RC.diag.ev("voz", [list[0] || "", k || "?"]);
+    // o botão e o "OK Google" do Cardo vêm os dois ter aqui: o que não é para a Rota Curva vai para a Google
+    var android = window.RCAndroid && window.RCAndroid.assistant;
+    if (android && (k === "google" || !k)) {
+      say("Passo ao Google. Diz outra vez.");
+      setTimeout(function () { window.RCAndroid.assistant(); }, 1600);
+      return;
+    }
     switch (k) {
+      case "google": return say("O assistente da Google só se chama na app Android.");
       case "fuel": return goNearest("fuel", "uma bomba");
       case "cafe": return goNearest("cafe", "um café");
       case "home": case "work":
@@ -112,7 +122,8 @@
       code === 9 ? "Falta a licença do microfone." :
       code === 1 || code === 2 ? "Sem rede para perceber a voz. Instala o português sem rede no reconhecimento de voz da Google." :
       code === 12 || code === 13 ? "O reconhecimento de voz não tem português de Portugal instalado." :
-      code === 3 ? "Não consegui abrir o microfone." : "Não consegui ouvir.";
+      code === 3 ? "Não consegui abrir o microfone." :
+      code === -2 ? "Não consegui abrir o assistente da Google." : "Não consegui ouvir.";
     say(t);
     RC.toast("🎙️ " + t + (code != null ? " (código " + code + ")" : ""), 5000);
   }

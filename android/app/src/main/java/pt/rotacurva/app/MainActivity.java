@@ -540,8 +540,11 @@ public class MainActivity extends Activity {
     void voiceDone() {
         listening = false; session++;
         ui.removeCallbacks(listenTimeout);
-        try { if (sr != null) sr.cancel(); } catch (Exception e) { /* nada */ }
-        try { if (btVoice && headset != null && btDev != null) headset.stopVoiceRecognition(btDev); } catch (SecurityException e) { /* sem licença */ }
+        // larga tudo: o reconhecedor (enquanto existe, a Google não volta a ouvir o "OK Google") e o pedido de voz ao
+        // capacete, mesmo que o Android tenha dito que não o abriu (senão o Cardo fica preso e não chama mais ninguém)
+        try { if (sr != null) { sr.cancel(); sr.destroy(); } } catch (Exception e) { /* nada */ }
+        sr = null;
+        try { if (headset != null && btDev != null) headset.stopVoiceRecognition(btDev); } catch (Exception e) { /* sem licença */ }
         btVoice = false;
         forceSco(false);
         vjs("RC.voiceCmd.listening(false)");
@@ -636,6 +639,20 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void stopSpeech() { if (ttsReady) tts.stop(); }
         @JavascriptInterface public void listen() { ui.post(MainActivity.this::listen); }
+        // passa ao assistente da Google (o botão e o "OK Google" do Cardo chegam os dois à Rota Curva)
+        @JavascriptInterface public void assistant() {
+            ui.post(() -> {
+                if (listening) voiceDone();
+                ui.postDelayed(() -> {
+                    String[] acts = { Intent.ACTION_VOICE_COMMAND, "android.intent.action.VOICE_ASSIST", Intent.ACTION_ASSIST };
+                    for (String a : acts) {
+                        try { startActivity(new Intent(a).setPackage("com.google.android.googlequicksearchbox").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; }
+                        catch (Exception e) { /* tenta a seguinte */ }
+                    }
+                    vjs("RC.voiceCmd.fail(-2)");
+                }, 700); // o microfone do capacete fica livre para a Google
+            });
+        }
         // rotas sem rede (SemRede.java / semrede/Rota.java)
         @JavascriptInterface public String offStatus() { return SemRede.estado(MainActivity.this); }
         // "andaste sem a app?" (Andou.java)
