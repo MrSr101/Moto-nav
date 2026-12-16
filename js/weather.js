@@ -126,7 +126,7 @@
     }).catch(function () { if (my === seq) RC.toast("Não consegui obter a meteorologia (sem rede?).", 3500); return null; });
   }
 
-  function clear() { seq++; last = null; if (layer) layer.clearLayers(); RC.$("wx-chip").classList.remove("show"); }
+  function clear() { seq++; last = null; zones = []; rainSeq++; if (layer) layer.clearLayers(); RC.$("wx-chip").classList.remove("show"); }
 
   /* Em viagens longas: de 30 em 30 minutos volta a ver o tempo no caminho que falta e avisa
      se vier chuva na próxima hora (só uma vez por cada aviso). */
@@ -144,20 +144,87 @@
       pts.forEach(function (s, i) { s.w = atHour(list[i].hourly, s.eta); });
       var res = { points: pts, day: dayOf(list[list.length - 1].daily, pts[pts.length - 1].eta) };
       last = res; render(res, p.target.label, p.target.mode === "loop");
-      var now = Date.now() / 1000;
-      var wet = pts.find(function (s) { return s.w.prob >= 50 && s.eta - now < 3600; });
-      if (wet && !alerted[wet.w.t]) {
-        alerted[wet.w.t] = true;
-        var mins = Math.max(5, Math.round((wet.eta - now) / 300) * 5);
-        RC.speak("Atenção, " + (wet.w.code >= 95 ? "trovoada" : "chuva") + " provável daqui a cerca de " + mins + " minutos, " + wet.w.prob + " por cento.");
-      }
+      var now = Date.now() / 1000; // a chuva tem aviso próprio, em km (rain abaixo)
       var gust = pts.find(function (s) { return s.w.gust >= 60 && s.eta - now < 3600; });
       if (gust && !alerted["g" + gust.w.t]) { alerted["g" + gust.w.t] = true; RC.speak("Cuidado, rajadas de vento até " + Math.round(gust.w.gust) + " quilómetros por hora na próxima hora."); }
     }).catch(function () {});
   }
 
+  /* ---------- chuva à frente, em quilómetros ----------
+     De 10 em 10 min (e 20 s depois de arrancar) vê o caminho que falta (até 90 km / 80 min), de 3 em 3 km, à hora
+     a que lá passas: precipitação de 15 em 15 min do Open-Meteo (e a probabilidade horária). Os troços seguidos
+     com chuva são uma "zona". Diz uma vez quando a encontra ("Chuva à frente, daqui a cerca de 20 quilómetros") e
+     outra ao chegar perto (~2 min antes, mín. 3 km). Se já estás a apanhar chuva, não insiste. */
+  var zones = [], rainSaid = {}, rainSeq = 0, rainLast = 0;
+  function rainCheck() {
+    var p = RC.nav.progress();
+    if (!p || !navigator.onLine) return;
+    rainLast = Date.now();
+    var k = 0; while (k < p.cum.length - 1 && p.cum[k] < p.along) k++;
+    var base = p.cum[k], coords = p.coords.slice(k), cum = RC.cumDist(coords), total = cum[cum.length - 1];
+    if (total < 3000) return;
+    var spd = p.info.duration > 0 ? p.total / p.info.duration : 15; // m/s médios da rota
+    var span = Math.min(total, 90000, spd * 80 * 60), pts = [], j = 0, now = Date.now() / 1000;
+    for (var a = 0; a <= span; a += 3000) {
+      while (j < cum.length - 1 && cum[j] < a) j++;
+      pts.push({ p: coords[j], along: base + a, eta: now + a / Math.max(3, spd) });
+    }
+    var my = ++rainSeq;
+    var url = "https://api.open-meteo.com/v1/forecast?latitude=" + pts.map(function (s) { return s.p[0].toFixed(3); }).join(",") +
+      "&longitude=" + pts.map(function (s) { return s.p[1].toFixed(3); }).join(",") +
+      "&minutely_15=precipitation&hourly=precipitation_probability,precipitation&forecast_hours=4&forecast_minutely_15=12&timezone=auto&timeformat=unixtime";
+    RC.fetchJson(url, null, 12000).then(function (d) {
+      if (my !== rainSeq) return;
+      var list = Array.isArray(d) ? d : [d];
+      pts.forEach(function (s, i) {
+        var r = list[i] || {}, m = r.minutely_15, h = r.hourly, wet = false;
+        if (m && m.time && m.precipitation) {
+          var bi = 0; m.time.forEach(function (t, q) { if (Math.abs(t - s.eta) < Math.abs(m.time[bi] - s.eta)) bi = q; });
+          wet = Math.abs(m.time[bi] - s.eta) <= 1800 && (m.precipitation[bi] || 0) >= 0.2;
+        }
+        if (!wet && h && h.time) {
+          var hi = 0; h.time.forEach(function (t, q) { if (Math.abs(t - s.eta) < Math.abs(h.time[hi] - s.eta)) hi = q; });
+          wet = (h.precipitation_probability[hi] || 0) >= 70 && (h.precipitation[hi] || 0) >= 0.3;
+        }
+        s.wet = wet;
+      });
+      zones = [];
+      pts.forEach(function (s, i) {
+        if (!s.wet) return;
+        var z = zones[zones.length - 1];
+        if (z && pts[i - 1] && pts[i - 1].wet) z.to = s.along + 1500;
+        else zones.push({ from: Math.max(p.along, s.along - 1500), to: s.along + 1500, now: i === 0 });
+      });
+      var here = (RC.nav.progress() || p).along;
+      zones.forEach(function (z) {
+        var d = z.from - here, id = "r" + Math.round(z.from / 5000);
+        if (z.now || d < rainLead() || rainSaid[id]) return;
+        rainSaid[id] = true;
+        RC.speak("Chuva à frente, daqui a cerca de " + RC.sayDist(Math.round(d / 1000) * 1000) + ".");
+        RC.toast("🌧️ Chuva daqui a ~" + RC.fmtDist(Math.round(d / 1000) * 1000), 6000);
+      });
+    }).catch(function () {});
+  }
+  function rainLead() { return Math.max(3000, (RC.state.lastSpeedKmh || 0) / 3.6 * 120); }
+  function onPosition() {
+    var p = RC.nav.progress();
+    if (!p) return;
+    if (Date.now() - rainLast > 10 * 60000) rainCheck();
+    zones.forEach(function (z) {
+      var d = z.from - p.along, id = "n" + Math.round(z.from / 5000);
+      if (z.now || rainSaid[id] || d < 200 || d > rainLead()) return;
+      rainSaid[id] = true;
+      RC.speak("Chuva daqui a " + RC.sayDist(Math.round(d / 500) * 500) + ".", { urgent: true });
+    });
+  }
+  function rainBegin(silent) {
+    zones = []; rainSeq++;
+    if (!silent) rainSaid = {};
+    rainLast = Date.now() - 10 * 60000 + 20000; // primeira vista 20 s depois de arrancar (ou do recálculo)
+  }
+
   RC.weather = {
-    forRoute: forRoute, clear: clear, refresh: refresh,
+    forRoute: forRoute, clear: clear, refresh: refresh, onPosition: onPosition, rainBegin: rainBegin, _zones: function () { return zones; }, _rainCheck: rainCheck,
     init: function () {
       setInterval(refresh, 30 * 60000);
       layer = L.layerGroup().addTo(RC.map);

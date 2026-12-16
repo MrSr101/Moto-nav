@@ -40,6 +40,8 @@
     if (RC.manut) RC.manut.onPosition(latlng, st.lastSpeedKmh || 0, st.lastAccuracy);
     if (RC.segments) RC.segments.onPosition(latlng, st.lastSpeedKmh || 0, st.lastGoodHeading);
     if (RC.incidents) RC.incidents.onPosition();
+    if (RC.traffic) RC.traffic.onPosition();
+    if (RC.weather.onPosition) RC.weather.onPosition();
     if (RC.police) RC.police.onPosition(latlng, st.lastSpeedKmh || 0, st.lastGoodHeading);
     if (RC.sights) RC.sights.onPosition(latlng, st.lastSpeedKmh || 0, st.lastGoodHeading);
     RC.trips.onPosition(latlng, st.lastSpeedKmh, st.lastAccuracy);

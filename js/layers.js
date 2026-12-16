@@ -51,6 +51,56 @@
     return hit / res.length;
   }
 
+  /* ---------- 📐 As minhas curvas ----------
+     As curvas onde mais inclinaste, tiradas de todas as voltas e viagens gravadas (cada ponto gravado tem a
+     inclinação daquele momento). Uma curva = pontos seguidos a ≥ 20° para o mesmo lado (a ≥ 20 km/h); fica o
+     ponto de maior inclinação. Passagens pela mesma curva (≤ 40 m) juntam-se: fica a melhor e conta-se quantas
+     vezes lá passaste. Mostra as 40 melhores, com a cor pela inclinação; tocar dá o lado, a velocidade e o dia. */
+  var leanLayer = null;
+  function leanColor(l) { return l >= 48 ? "#DC2626" : l >= 40 ? "#F97316" : l >= 30 ? "#EAB308" : "#16A34A"; }
+  function bestCurves(list) {
+    var ev = [];
+    list.forEach(function (t) {
+      var run = null;
+      (t.pts || []).forEach(function (p) {
+        var ln = p[4];
+        if (ln != null && Math.abs(ln) >= 20 && (p[3] || 0) >= 20) {
+          var dir = ln > 0 ? 1 : -1;
+          if (run && run.dir !== dir) { ev.push(run); run = null; }
+          if (!run) run = { dir: dir, lean: 0 };
+          if (Math.abs(ln) > run.lean) { run.lean = Math.abs(ln); run.p = [p[0], p[1]]; run.kmh = p[3]; run.t = p[2]; }
+        } else if (run) { ev.push(run); run = null; }
+      });
+      if (run) ev.push(run);
+    });
+    ev.sort(function (a, b) { return b.lean - a.lean; });
+    var out = [];
+    ev.forEach(function (e) {
+      var m = null;
+      for (var i = 0; i < out.length && !m; i++) if (RC.fastDist(out[i].p, e.p) < 40) m = out[i];
+      if (m) m.n++; else { e.n = 1; out.push(e); }
+    });
+    return out.slice(0, 40);
+  }
+  function setLean(on) {
+    S.layerLean = on; RC.saveSettings(); mark("btn-layer-lean", on);
+    if (leanLayer) { RC.map.removeLayer(leanLayer); leanLayer = null; }
+    if (!on) return Promise.resolve();
+    leanLayer = L.layerGroup().addTo(RC.map);
+    return RC.db.all("trips").then(function (list) {
+      if (!leanLayer) return;
+      var best = bestCurves(list);
+      best.forEach(function (c, i) {
+        var icon = L.divIcon({ className: "lean-pin", iconSize: null,
+          html: '<span style="background:' + leanColor(c.lean) + '">' + Math.round(c.lean) + "°</span>" });
+        var d = new Date(c.t * 1000);
+        L.marker(c.p, { icon: icon, zIndexOffset: 400 - i }).bindPopup("<b>" + (i + 1) + ".ª · " + Math.round(c.lean) + "° à " + (c.dir > 0 ? "direita" : "esquerda") +
+          "</b><br>" + c.kmh + " km/h · " + d.getDate() + "/" + (d.getMonth() + 1) + "/" + d.getFullYear() + (c.n > 1 ? "<br>Passaste aqui " + c.n + " vezes" : "")).addTo(leanLayer);
+      });
+      if (!best.length) RC.toast("Ainda não há curvas com inclinação gravada (≥ 20°).", 3500);
+    }).catch(function () {});
+  }
+
   /* ---------- 🟤 Estradas de terra ----------
      Desenhada em quadrados de imagem (L.GridLayer): cada quadrado do mapa pinta só os caminhos que lhe tocam,
      sem criar um objeto por caminho. Assim aguenta o país à vista desde o zoom 10 (~60 km de largura no
@@ -127,14 +177,16 @@
   }
 
   RC.layers = {
-    doneFraction: doneFraction, setRidden: setRidden, setDirt: setDirt,
+    doneFraction: doneFraction, setRidden: setRidden, setDirt: setDirt, setLean: setLean, _best: bestCurves,
     init: function () {
       RC.$("btn-layers").addEventListener("click", function () { RC.ui.open("layers-sheet"); });
       RC.$("btn-layer-ridden").addEventListener("click", function () { setRidden(!S.layerRidden); });
       RC.$("btn-layer-dirt").addEventListener("click", function () { setDirt(!S.layerDirt); });
+      RC.$("btn-layer-lean").addEventListener("click", function () { setLean(!S.layerLean); });
       RC.map.on("moveend", refreshDirt);
       if (S.layerRidden) setRidden(true);
       if (S.layerDirt) setDirt(true);
+      if (S.layerLean) setLean(true);
     }
   };
 })(window.RC);

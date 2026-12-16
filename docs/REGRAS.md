@@ -18,6 +18,11 @@ O resumo está no CLAUDE.md. Aqui fica o pormenor de cada regra, com os nomes da
   quase sempre por causa dos sinais). A voz não fala em idas e voltas corrigidas.
 - Curvas: aviso por voz ~10 s antes (mín. 180 m); a menos de 20 m já não se diz. Avisos de estrada cortam o que
   estiver a ser dito. O desenho da curva mostra sempre a PRÓXIMA (a que já começou sai).
+- Trânsito: cada fila (≥ 200 m) diz-se ao chegar perto (~1,5 min antes, mín. 1,5 km), mesmo que de mota se perca
+  pouco ("fila parada de 800 metros"); as grandes e longe (≥ 2 min de mota) dizem-se logo.
+- Chuva: de 10 em 10 min vê os próximos ~90 km de 3 em 3 km (precipitação de 15 em 15 min, Open-Meteo); diz
+  "Chuva à frente, daqui a cerca de X quilómetros" e outra vez ~2 min antes (mín. 3 km).
+- Voz: nunca baixar nem cortar a música (o David não quer); só os avisos de estrada cortam outros avisos.
 - Perguntas no ecrã (`RC.ask`): letra 19 px, botões ≥ 64 px a repartir a largura; "Não" em vez de "✕".
 - Off-road A→B: terra boa que faça sentido, NUNCA idas e voltas (`RC.revisit` < 4%; um ida-e-volta já cortado por `trimSpikes` não conta), no máx.
   1,6× o tempo da mais rápida + 10 min; ordem = terra boa por minuto a mais (1 km = 4 min); se só houver uma com terra

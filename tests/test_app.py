@@ -195,6 +195,9 @@ def weather_body(url):
                                "visibility": [400 if last else 20000 for _ in hours]},
                     "daily": {"time": [now // 86400 * 86400 + d * 86400 for d in range(3)], "weather_code": [61, 3, 0], "temperature_2m_max": [17, 16, 18],
                               "temperature_2m_min": [9, 8, 10], "precipitation_probability_max": [80, 20, 0], "wind_gusts_10m_max": [45, 30, 20]}})
+        if "minutely_15" in url:  # chuva de 15 em 15 min: só no último ponto
+            q15 = int(_time.time()) // 900 * 900
+            out[-1]["minutely_15"] = {"time": [q15 + k * 900 for k in range(16)], "precipitation": [0.6 if last else 0 for _ in range(16)]}
     return out if len(out) > 1 else out[0]
 RADAR_ON = ll(0, 450); RADAR_OFF = ll(3000, 3000)
 _sa, _sb = ll(5000, 1000), ll(5000, 3000)
@@ -591,6 +594,16 @@ with sync_playwright() as pw:
     page.screenshot(path=os.path.join(OUT, "terra.png"))
     page.click("#wx-chip"); page.wait_for_timeout(400)
     check("painel do tempo abre ao tocar no ícone", visible_open(page, "#weather-sheet") and page.locator(".wx-row").count() >= 2)
+    # chuva à frente: o último ponto do caminho tem chuva (15 em 15 min) → aviso em km ao chegar perto
+    n2 = len(page.evaluate("window.__spoken"))
+    page.evaluate("""(c) => { const cum = RC.cumDist(c), keep = RC.nav.progress; window.__keepProg = keep;
+      RC.nav.progress = () => ({ along: 0, total: cum[cum.length - 1], cum: cum, coords: c, info: { duration: 900 }, target: { label: 'x' } });
+      RC.weather.rainBegin(false); RC.weather._rainCheck(); }""", [ll(0, y) for y in range(0, 12001, 100)])
+    page.wait_for_timeout(800)
+    page.evaluate("RC.weather.onPosition(); RC.weather.onPosition(); RC.nav.progress = window.__keepProg")
+    zr = page.evaluate("RC.weather._zones()")
+    sr = [x for x in page.evaluate("window.__spoken")[n2:] if "Chuva" in x]
+    check("chuva à frente: encontra a zona e diz a distância em km (uma vez)", bool(zr) and len(sr) == 1, (zr, sr))
     page.screenshot(path=os.path.join(OUT, "tempo.png"))
     page.go_back(); page.wait_for_timeout(300)
     page.evaluate("RC.nav.clear()")
@@ -1502,6 +1515,16 @@ with sync_playwright() as pw:
     check("terra vê-se sem aproximar muito (zoom 10, ~60 km de largura)", page.evaluate(painted))
     page.click("#btn-layer-ridden"); page.click("#btn-layer-dirt"); page.wait_for_timeout(200)
     check("camadas desligam-se", page.evaluate("Object.values(RC.map._layers).filter(l => l.options && ['#A78BFA'].includes(l.options.color)).length") == 0 and not page.evaluate(painted))
+    # "As minhas curvas": a mesma curva em duas voltas junta-se (fica a melhor, 2 passagens); a mais inclinada primeiro
+    A, B, C = ll(0, 100), ll(0, 110), ll(5000, 5000)
+    tr = [{"pts": [[A[0], A[1], 1, 50, 5], [A[0], A[1], 2, 50, 25], [B[0], B[1], 3, 52, 38], [B[0], B[1], 4, 50, 30], [B[0], B[1], 5, 50, 4]]},
+          {"pts": [[B[0], B[1], 9, 48, 33], [B[0], B[1], 10, 48, 2], [C[0], C[1], 11, 60, -42], [C[0], C[1], 12, 60, -10]]}]
+    bc = page.evaluate("(t) => RC.layers._best(t).map(c => [c.lean, c.dir, c.n])", tr)
+    check("as minhas curvas: a mais inclinada primeiro e passagens pela mesma curva juntas", bc == [[42, -1, 1], [38, 1, 2]], bc)
+    page.click("#btn-layer-lean"); page.wait_for_timeout(600)
+    nl = page.evaluate("document.querySelectorAll('.lean-pin').length")
+    page.click("#btn-layer-lean"); page.wait_for_timeout(200)
+    check("camada 'As minhas curvas' liga e desliga", page.evaluate("document.querySelectorAll('.lean-pin').length") == 0, nl)
     page.evaluate("RC.ui.closeAll()")
     open_menu(page); page.wait_for_timeout(300)
     page.click("#btn-stats"); page.wait_for_timeout(800)
@@ -1795,6 +1818,12 @@ with sync_playwright() as pw:
         state["tt_jam"] = 2400; state["tt_fast"] = 300  # 40 min de carro → de mota conta ~40%
         n0 = len(page.evaluate("window.__spoken"))
         page.evaluate("RC.traffic.begin(false)"); page.wait_for_timeout(4500)
+        jm = page.evaluate("RC.traffic._jams()")
+        if jm:
+            n1 = len(page.evaluate("window.__spoken"))
+            page.evaluate("(f) => { const keep = RC.nav.progress; RC.nav.progress = () => Object.assign(keep(), {along: f - 1000}); RC.traffic.onPosition(); RC.traffic.onPosition(); RC.nav.progress = keep; }", jm[0]["from"])
+            sj = [x for x in page.evaluate("window.__spoken")[n1:] if "Trânsito daqui" in x]
+            check("trânsito: ao chegar perto da fila avisa (uma vez) com a distância e o tamanho", len(sj) == 1 and "fila" in sj[0], sj)
         ab = page.inner_text("#ask-bar")
         check("trânsito: fila grande → pergunta 'Caminho X min mais rápido'", "mais rápido" in ab and "Ir" in ab, ab)
         if "Ir" in ab:

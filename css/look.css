@@ -116,6 +116,11 @@ body.following .compass { bottom: calc(var(--dash-h, 90px) + 14px); }
 .ask-bar button { flex: 1 1 0; min-width: 0; min-height: 64px; padding: 0 10px; border-radius: 18px; border: 0; font-size: 20px; font-weight: 700; color: var(--on-accent); }
 .ask-bar button + button { background: var(--surface-2); border: 0; color: var(--text); }
 
+/* camada "As minhas curvas": inclinação num rótulo grande, com a cor da inclinação */
+.lean-pin { background: none; border: 0; }
+.lean-pin span { display: inline-block; transform: translate(-50%, -50%); padding: 3px 8px; border-radius: 10px; border: 2px solid #fff;
+  font: 700 17px 'Barlow Condensed', sans-serif; color: #111; box-shadow: 0 2px 8px rgba(0,0,0,.4); white-space: nowrap; }
+
 /* ---------- painéis que sobem ---------- */
 .sheet { background: var(--dash); border: 0; border-radius: 28px 28px 0 0; box-shadow: 0 -14px 44px var(--shadow); }
 .sheet h3 { font-size: 21px; font-weight: 700; letter-spacing: -.005em; }

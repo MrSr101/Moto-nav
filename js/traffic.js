@@ -100,12 +100,33 @@
         if (seg.length > 1) layers.push(L.polyline(seg, { color: "#E5484D", weight: 9, opacity: 0.85, lineCap: "round", interactive: false }).addTo(RC.map));
         var id = Math.round(j.from / 500);
         var ed = effDelay(j, j.from, j.to, now.c && now.c.eta); // de mota
-        if (ed >= 120 && !said[id] && j.from > now.along) {
+        // filas grandes e longe: diz já (para decidires); as perto dizem-se ao chegar (onPosition)
+        if (ed >= 120 && !said[id] && j.from - now.along > lead()) {
           said[id] = true;
           RC.speak("Trânsito daqui a " + RC.sayDist(Math.round((j.from - now.along) / 100) * 100) + ": cerca de " + min(ed) + " minutos de atraso.");
         }
       });
       if (delayAhead(now.along, now.c && now.c.eta) >= 300) faster(now);
+    });
+  }
+
+  /* ---------- aviso ao chegar perto de uma fila ----------
+     ~1,5 min antes (no mínimo 1,5 km): "Trânsito daqui a 1 quilómetro: fila parada de 800 metros".
+     Avisa mesmo que de mota se perca pouco tempo: carros parados à frente é coisa que se quer saber antes. */
+  var near = {};
+  function lead() { return Math.max(1500, (RC.state.lastSpeedKmh || 0) / 3.6 * 90); }
+  function onPosition() {
+    if (!jams.length) return;
+    var p = RC.nav.progress();
+    if (!p) return;
+    jams.forEach(function (j) {
+      var d = j.from - p.along, id = Math.round(j.from / 500), len = j.to - j.from;
+      if (near[id] || d < 120 || d > lead() || len < 200) return;
+      near[id] = true;
+      var kind = j.kmh != null && j.kmh < 15 ? "fila parada" : j.kmh != null && j.kmh >= 35 ? "trânsito lento" : "fila";
+      var ed = effDelay(j, j.from, j.to, p.c && p.c.eta);
+      RC.speak("Trânsito daqui a " + RC.sayDist(Math.round(d / 100) * 100) + ": " + kind + " de " + RC.sayDist(len) +
+        (ed >= 90 ? ", perdes uns " + min(ed) + " minutos" : "") + ".", { urgent: true });
     });
   }
 
@@ -167,12 +188,12 @@
     }, 0);
   }
   // nova rota (ou recálculo): as filas antigas já não servem; num recálculo só pergunta outra vez passado 1 min
-  function begin(silent) { jams = []; ourTime = null; if (!silent) { said = {}; fasterAsked = 0; } clearDraw(); if (!silent || Date.now() - last > 60000) setTimeout(refresh, 3000); }
+  function begin(silent) { jams = []; ourTime = null; if (!silent) { said = {}; near = {}; fasterAsked = 0; } clearDraw(); if (!silent || Date.now() - last > 60000) setTimeout(refresh, 3000); }
   function end() { jams = []; clearDraw(); }
 
   RC.tomtom = { get: get, on: function () { return !!key(); }, used: function () { return budget().n; } };
   RC.traffic = {
-    line: line, check: check, delayAhead: delayAhead, begin: begin, end: end, on: function () { return !!key(); }, _faster: faster,
+    line: line, check: check, delayAhead: delayAhead, begin: begin, end: end, onPosition: onPosition, _jams: function () { return jams; }, on: function () { return !!key(); }, _faster: faster,
     init: function () {
       clearInterval(timer);
       timer = setInterval(function () { if (RC.nav.active() && Date.now() - last > 5 * 60000) refresh(); }, 30000);
