@@ -437,6 +437,42 @@ public class MainActivity extends Activity {
         js("window.RC&&RC.voiceCmd&&RC.voiceCmd.listening(false)");
     }
 
+    /* segue os redirecionamentos de um link curto (até 8) sem abrir as páginas; na página de consentimento da
+       Google o link verdadeiro vem em "continue"; se acabar numa página, procura nela o link do Maps */
+    static String expandUrl(String u) {
+        try {
+            for (int i = 0; i < 8; i++) {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(7000); c.setReadTimeout(7000);
+                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
+                c.setRequestProperty("Accept-Language", "pt-PT,pt;q=0.9");
+                int code = c.getResponseCode();
+                String loc = c.getHeaderField("Location");
+                if (code >= 300 && code < 400 && loc != null) {
+                    c.disconnect();
+                    u = new java.net.URL(new java.net.URL(u), loc).toString();
+                    Uri q = Uri.parse(u);
+                    if (q.getHost() != null && q.getHost().startsWith("consent.") && q.getQueryParameter("continue") != null) u = q.getQueryParameter("continue");
+                    if (u.contains("/maps/dir/") || u.contains("/maps/place/") || u.contains("destination=")) return u;
+                    continue;
+                }
+                if (code == 200 && !(u.contains("/maps/dir/") || u.contains("/maps/place/"))) {
+                    java.io.InputStream in = c.getInputStream();
+                    byte[] buf = new byte[300000]; int n = 0, k;
+                    while (n < buf.length && (k = in.read(buf, n, buf.length - n)) > 0) n += k;
+                    in.close();
+                    String html = new String(buf, 0, n, StandardCharsets.UTF_8).replace("\\u003d", "=").replace("\\u0026", "&").replace("&amp;", "&");
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("https://www\\.google\\.[a-z.]+/maps/(?:dir|place)/[^\"'\\s<>]+").matcher(html);
+                    if (m.find()) return m.group();
+                }
+                c.disconnect();
+                return u;
+            }
+        } catch (Exception e) { /* sem rede */ }
+        return u;
+    }
+
     /* ---------- Ponte com a página (js/android.js) ---------- */
     class Bridge {
         @JavascriptInterface public int versionCode() { return BuildConfigVersion.CODE; }
@@ -490,6 +526,13 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void stopSpeech() { if (ttsReady) tts.stop(); }
         @JavascriptInterface public void listen() { ui.post(MainActivity.this::listen); }
+        // link curto do Google Maps → link completo (fora da página, sem as regras do navegador); resposta em RC.gmaps._expanded
+        @JavascriptInterface public void expand(String url, String id) {
+            new Thread(() -> {
+                String r = expandUrl(url);
+                ui.post(() -> js("window.RC&&RC.gmaps&&RC.gmaps._expanded(" + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote(r == null ? "" : r) + ")"));
+            }).start();
+        }
         @JavascriptInterface public boolean canPhone() { return checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED; }
         @JavascriptInterface public void askPhone() { ui.post(() -> requestPermissions(new String[]{Manifest.permission.READ_PHONE_STATE}, REQ_PERM)); }
         @JavascriptInterface public boolean canOverlay() { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this); }

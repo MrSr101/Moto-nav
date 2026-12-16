@@ -7,6 +7,7 @@
      casa / trabalho → Casa ou Trabalho/Escola                          repete → a próxima indicação outra vez
      quanto falta → km, tempo e hora de chegada                         polícia → marca polícia aqui
      tempo / chuva → a meteorologia do caminho                         cancelar / terminar → acaba a viagem
+   Com uma pergunta no ecrã (ponto bonito, "abasteceste?"…): "sim"/"ir" aceita e "não" recusa.
    Responde sempre por voz (curta), para saberes o que fez sem olhar. */
 "use strict";
 (function (RC) {
@@ -22,6 +23,23 @@
     { k: "weather", re: /\b(tempo|chuva|meteorologia)\b/ },
     { k: "cancel", re: /\b(cancelar|cancela|terminar|termina|acabar|acaba)\b/ }
   ];
+  // pergunta no ecrã (ponto bonito, abasteceste?, estrada cortada…): "sim"/"ir" carrega no 1.º botão, "não" no de recusar
+  var YES = /\b(sim|ir|vamos|aceito|aceitar|bora|pode ser|claro|quero)\b/, NO = /\b(nao|recuso|recusar|ignora|ignorar|deixa|dispenso|continuar)\b/;
+  function answerAsk(list) {
+    var bar = RC.$("ask-bar");
+    if (!bar || !bar.classList.contains("show")) return false;
+    var btns = [].slice.call(bar.querySelectorAll("button"));
+    if (!btns.length) return false;
+    for (var i = 0; i < list.length; i++) {
+      var t = RC.norm(list[i]), short = t.trim().split(/\s+/).length <= 3, yes = short && YES.test(t), no = short && NO.test(t); // frases curtas: "vai para casa" não é um "sim"
+      if (no) {
+        var b = btns.find(function (x) { return /^(Não|Continuar|✕)$/.test(x.textContent.trim()); }) || btns[btns.length - 1];
+        b.click(); say("Está bem."); return true;
+      }
+      if (yes) { var first = btns[0], lbl = first.textContent.trim(); first.click(); if (!/^Ir$/.test(lbl)) say("Está bem: " + lbl + "."); return true; }
+    }
+    return false;
+  }
   function match(list) {
     for (var i = 0; i < list.length; i++) {
       var t = RC.norm(list[i]);
@@ -63,6 +81,7 @@
 
   function run(list) {
     list = (list || []).filter(Boolean);
+    if (answerAsk(list)) return;
     var k = match(list);
     if (RC.diag) RC.diag.ev("voz", [list[0] || "", k || "?"]);
     switch (k) {
@@ -84,7 +103,7 @@
         if (!RC.nav.active()) return say("Não há nenhuma rota.");
         RC.nav.stop(true); return say("Viagem terminada.");
     }
-    say("Não percebi" + (list[0] ? " " + list[0] : "") + ". Podes dizer gasolina, café, casa, trabalho, repete, quanto falta, polícia, tempo ou cancelar.");
+    say("Não percebi" + (list[0] ? " " + list[0] : "") + ". Podes dizer sim, não, gasolina, café, casa, trabalho, repete, quanto falta, polícia, tempo ou cancelar.");
   }
   function fail(code) {
     say(code === 6 || code === 7 ? "Não ouvi nada." : code === -1 ? "Este telemóvel não tem reconhecimento de voz." :

@@ -34,20 +34,34 @@
     "↶": '<path d="M16 21V10a5 5 0 0 0-10 0v5"/><path d="M3 12l3 3 3-3"/>',
     flag: '<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>'
   };
-  function turnSvg(icon) {
+  // rotunda desenhada com a saída que vais apanhar: entras por baixo, dás a volta (sentido contrário aos ponteiros,
+  // como em Portugal) e sais para o lado certo, com o n.º da saída no meio
+  function roundSvg(n, ang) {
+    var cx = 12, cy = 11, r = 5, rad = Math.PI / 180, th = Math.max(-155, Math.min(150, ang)); // inversão de marcha: a seta não fica por cima da entrada
+    function P(t, rr) { return [(cx + rr * Math.sin(t * rad)).toFixed(2), (cy - rr * Math.cos(t * rad)).toFixed(2)]; }
+    var s = P(180, r), e = P(th, r), o = P(th, r + 6.5), span = 180 - th;
+    var ux = Math.sin(th * rad), uy = -Math.cos(th * rad), px = Math.cos(th * rad), py = Math.sin(th * rad);
+    var h1 = [(+o[0] - 3.4 * ux + 2.8 * px).toFixed(2), (+o[1] - 3.4 * uy + 2.8 * py).toFixed(2)], h2 = [(+o[0] - 3.4 * ux - 2.8 * px).toFixed(2), (+o[1] - 3.4 * uy - 2.8 * py).toFixed(2)];
+    return '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" stroke-width="1.4" opacity=".4"/>' +
+      '<path d="M12 23V' + s[1] + "A" + r + " " + r + " 0 " + (span > 180 ? 1 : 0) + " 0 " + e[0] + " " + e[1] + "L" + o[0] + " " + o[1] + '"/>' +
+      '<path d="M' + h1[0] + " " + h1[1] + "L" + o[0] + " " + o[1] + "L" + h2[0] + " " + h2[1] + '"/>' +
+      '<text x="' + cx + '" y="' + (cy + 2.6) + '" text-anchor="middle" stroke="none" fill="currentColor" font-size="7" font-weight="700">' + n + "</text>";
+  }
+  function turnSvg(icon, ang) {
     var m = /^⟳(\d+)/.exec(icon || "");
+    if (m && ang != null) return roundSvg(m[1], ang);
     if (m) return '<circle cx="10.5" cy="12.5" r="5.5"/><path d="M10.5 22v-4M14.5 8.5 19 4M14.5 4H19v4.5"/><text x="10.5" y="15.6" text-anchor="middle" stroke="none" fill="currentColor" font-size="8.5" font-weight="700">' + m[1] + "</text>";
     return ARROWS[icon] || ARROWS["↑"];
   }
   function turnBox(next, alongNow) {
     var icon, dist, name;
-    if (next) { icon = next.tn.icon; dist = Math.max(0, next.ahead); name = RC.shortRoad ? RC.shortRoad(next.tn.name || "") : (next.tn.name || ""); }
+    if (next) { icon = next.tn.icon + (next.tn.ang != null ? "@" + next.tn.ang : ""); dist = Math.max(0, next.ahead); name = RC.shortRoad ? RC.shortRoad(next.tn.name || "") : (next.tn.name || ""); }
     else { icon = "flag"; dist = Math.max(0, R.meta.total - (alongNow || 0)); name = R.target.label || ""; }
     var key = icon + "|" + RC.fmtDist(dist) + "|" + name;
     var box = RC.$("turn-box");
     if (!box || box._key === key) return;
     box._key = key;
-    if (box._icon !== icon) { box._icon = icon; RC.$("turn-ic").innerHTML = turnSvg(icon); }
+    if (box._icon !== icon) { box._icon = icon; RC.$("turn-ic").innerHTML = turnSvg(icon.split("@")[0], next && next.tn.ang); }
     RC.$("turn-dist").innerHTML = units(RC.fmtDist(dist));
     RC.setText(RC.$("turn-name"), name || (next && next.tn.exit ? "Saída" : ""));
   }

@@ -44,6 +44,29 @@
   }
 
   /* raw: rota da OSRM; coords: geometria ORIGINAL (antes de cortar); cuts: troços cortados [{from,to}] (metros na original) */
+  /* Rotunda: para onde sais, medido na própria rota (graus, + = direita, 0 = em frente). O rumo antes de entrar
+     comparado com o rumo depois de sair; a saída é onde a estrada deixa de curvar (25 m quase direitos). */
+  function idxAt(cum, d) { var lo = 0, hi = cum.length - 1; while (lo < hi) { var m = (lo + hi) >> 1; if (cum[m] < d) lo = m + 1; else hi = m; } return lo; }
+  function bearAt(coords, cum, d0, d1) {
+    var i = idxAt(cum, d0), j = idxAt(cum, d1);
+    if (j <= i) j = Math.min(i + 1, coords.length - 1);
+    return i === j ? null : RC.bearingOf(coords[i], coords[j]);
+  }
+  function exitAngle(coords, cum, k) {
+    var a = cum[k], end = cum[cum.length - 1];
+    if (a < 20 || a > end - 60) return null;
+    var before = bearAt(coords, cum, a - 35, a);
+    for (var d = a + 15; d < a + 300 && d < end - 40; d += 5) {
+      var b1 = bearAt(coords, cum, d, d + 12), b2 = bearAt(coords, cum, d + 12, d + 25);
+      if (b1 == null || b2 == null) continue;
+      if (Math.abs(RC.angleDiff(b1, b2)) < 12) {
+        var after = bearAt(coords, cum, d, d + 30);
+        return before == null || after == null ? null : Math.round(RC.angleDiff(before, after));
+      }
+    }
+    return null;
+  }
+
   function build(raw, coords, cuts) {
     if (!raw || !raw.legs) return [];
     cuts = cuts || [];
@@ -67,7 +90,7 @@
         if (!ph) return;
         var shift = cuts.reduce(function (s, c) { return c.to < a ? s + (c.to - c.from) : s; }, 0);
         // exit: saída de autoestrada / bifurcação (o zoom aproxima antes, para se perceber qual é a saída)
-        out.push({ along: a - shift, say: ph.say, icon: ph.icon, name: (st.ref || st.name || "").split(";")[0], exit: /^(off ramp|fork)$/.test(st.maneuver.type) });
+        out.push({ along: a - shift, say: ph.say, icon: ph.icon, ang: /^⟳/.test(ph.icon) ? exitAngle(coords, cum, best) : undefined, name: (st.ref || st.name || "").split(";")[0], exit: /^(off ramp|fork)$/.test(st.maneuver.type) });
       });
     });
     return out;

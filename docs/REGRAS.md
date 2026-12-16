@@ -22,8 +22,11 @@ O resumo está no CLAUDE.md. Aqui fica o pormenor de cada regra, com os nomes da
   pouco ("fila parada de 800 metros"); as grandes e longe (≥ 2 min de mota) dizem-se logo.
 - Chuva: de 10 em 10 min vê os próximos ~90 km de 3 em 3 km (precipitação de 15 em 15 min, Open-Meteo); diz
   "Chuva à frente, daqui a cerca de X quilómetros" e outra vez ~2 min antes (mín. 3 km).
+- Rotunda no bloco da viragem: desenhada com a saída real (ângulo medido na rota, `turns.exitAngle`), n.º no meio.
+- Google Maps: links curtos abertos pela app Android (`RCAndroid.expand`); rota partilhada = sai de onde estás,
+  passa pelas paragens do link pela ordem (com as tuas regras de portagens/terra) e vai ao destino.
 - Comandos de voz: só a pedido (botão do assistente do intercomunicador ou manter o dedo no painel), nunca
-  microfone sempre ligado; respostas curtas por voz.
+  microfone sempre ligado; respostas curtas por voz. Com pergunta no ecrã, "sim"/"não" (frases curtas) respondem.
 - Voz: nunca baixar nem cortar a música (o David não quer); só os avisos de estrada cortam outros avisos.
 - Perguntas no ecrã (`RC.ask`): letra 19 px, botões ≥ 64 px a repartir a largura; "Não" em vez de "✕".
 - Off-road A→B: terra boa que faça sentido, NUNCA idas e voltas (`RC.revisit` < 4%; um ida-e-volta já cortado por `trimSpikes` não conta), no máx.

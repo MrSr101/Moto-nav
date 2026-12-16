@@ -118,25 +118,52 @@
   // um ponto de "Direções": coordenadas ou texto para procurar
   function resolvePoint(t) { return geocodeSmart(t); }
 
+  /* Link de "Direções" do Google Maps → todos os pontos, por ordem: [{ text, latlng?, here? }].
+     /maps/dir/<origem>/<paragem>/…/<destino>/@…/data=…!1d<lon>!2d<lat>… : os sítios com nome têm as coordenadas
+     exatas no "data" (pela mesma ordem); um ponto vazio ou "A sua localização" é onde estás. */
+  var HERE = /^(a sua localiza|minha localiza|your location|my location|localiza[cç][aã]o atual)/i;
+  function dirPoints(text) {
+    var m = text.match(/\/maps\/dir\/([^?\s]*)/);
+    if (m) {
+      var path = m[1], cut = path.search(/\/(@|data=|am=)/);
+      if (cut >= 0) path = path.slice(0, cut);
+      var segs = path.split("/").map(dec);
+      while (segs.length && !segs[segs.length - 1]) segs.pop();
+      var pairs = [], re = /!1d(-?\d+\.\d+)!2d(-?\d+\.\d+)/g, x;
+      while ((x = re.exec(text))) pairs.push([+x[2], +x[1]]);
+      var k = 0, pts = segs.map(function (s) {
+        if (!s || HERE.test(s)) return { here: true, text: "" };
+        var c = coordsIn(s);
+        return c ? { text: s, latlng: c } : { text: s, latlng: pairs[k++] || null };
+      });
+      return pts.length >= 2 ? pts : null;
+    }
+    var api = text.match(/[?&]destination=([^&\s]+)/);
+    if (!api) return null;
+    var o = text.match(/[?&]origin=([^&\s]+)/), w = text.match(/[?&]waypoints=([^&\s]+)/);
+    var list = [o ? dec(o[1]) : ""].concat(w ? dec(w[1]).split("|") : [], [dec(api[1])]);
+    return list.map(function (s) { var c = coordsIn(s); return !s || HERE.test(s) ? { here: true, text: "" } : { text: s, latlng: c }; });
+  }
+
   /* Analisa o texto partilhado/colado. Devolve
-     { kind: "route", from, to } | { kind: "place", name, latlng?, address? } | { kind: "short" } | null */
+     { kind: "route", points, from, to } | { kind: "place", name, latlng?, address? } | { kind: "short", url } | null */
   function parse(text) {
     text = String(text || "").trim();
     if (!text) return null;
-    var dir = text.match(/\/maps\/dir\/([^\/@?]+)\/([^\/@?]+)/);
-    if (dir) return { kind: "route", from: dec(dir[1]), to: dec(dir[2]) };
-    var api = text.match(/[?&]origin=([^&]+)/), apid = text.match(/[?&]destination=([^&]+)/);
-    if (api && apid) return { kind: "route", from: dec(api[1]), to: dec(apid[1]) };
+    var pts = dirPoints(text);
+    if (pts) return { kind: "route", points: pts, from: pts[0].text, to: pts[pts.length - 1].text };
 
     var lines = text.split(/\n+/).map(function (l) { return l.trim(); }).filter(function (l, i, a) { return l && a.indexOf(l) === i; });
     var words = lines.filter(function (l) { return !/https?:\/\//.test(l); });
     var url = (text.match(/https?:\/\/\S+/) || [""])[0];
+    // partilha de uma rota ("Itinerário partilhado" + link curto): não é um sítio com esse nome
+    if (/goo\.gl|g\.co/.test(url) && /^(itiner|rota\b|percurso|dire[cç]|route|directions|trajeto)/i.test(words[0] || "")) return { kind: "short", url: url };
     var place = url.match(/\/place\/([^\/@?]+)/);
     var name = place ? dec(place[1]) : (words[0] || "");
     var latlng = coordsIn(text) || dmsIn(text);
     var address = words.slice(place ? 0 : 1).join(", ");
     if (latlng || name || address) return { kind: "place", name: name || "Favorito", latlng: latlng, address: address };
-    if (/goo\.gl|g\.co/.test(url)) return { kind: "short" };
+    if (/goo\.gl|g\.co/.test(url)) return { kind: "short", url: url };
     return null;
   }
 
@@ -156,13 +183,31 @@
 
   var SHORT_MSG = "Esse link curto não traz a localização. No Google Maps toca em Partilhar e escolhe \"Rota Curva\", ou copia o texto completo da partilha (com o nome e a morada).";
 
+  /* A rota que fizeste no Google Maps: sai de onde estás (ou da origem do link, sem GPS), passa pelas paragens
+     pela ordem e vai ao destino. Sem paragens: as opções normais até lá (com as tuas regras de portagens e terra). */
   function importRoute(p) {
-    RC.toast("A importar rota…", 5000);
-    return Promise.all([resolvePoint(p.from), resolvePoint(p.to)]).then(function (res) {
-      if (!res[0] || !res[1]) { RC.toast('Não consegui localizar "' + (res[0] ? p.to : p.from) + '". Tenta um nome mais específico.', 6000); return false; }
+    RC.toast("A importar a rota do Google Maps…", 5000);
+    var pts = p.points || [{ text: p.from }, { text: p.to }];
+    return Promise.all(pts.map(function (pt) {
+      if (pt.here) return Promise.resolve(RC.state.lastLatLng ? { latlng: RC.state.lastLatLng, label: "Aqui" } : null);
+      if (pt.latlng) return Promise.resolve({ latlng: pt.latlng, label: pt.text });
+      return resolvePoint(pt.text);
+    })).then(function (res) {
+      for (var i = 0; i < res.length; i++) if (!res[i] && !(i === 0 && pts[0].here)) {
+        RC.toast('Não consegui localizar "' + pts[i].text + '". Tenta um nome mais específico.', 6000); return false;
+      }
+      var start = RC.state.lastLatLng || (res[0] && res[0].latlng);
+      if (!start) { RC.toast("Espera pela localização GPS.", 4000); return false; }
+      var dest = res[res.length - 1], stops = res.slice(1, -1).map(function (r) { return r.latlng; });
+      var name = (pts[pts.length - 1].text || dest.label || "Destino").split(",")[0];
       RC.ui.closeAll();
-      RC.requestRoute(res[0].latlng, res[1].latlng, res[1].label.split(",")[0], "fast");
-      return true;
+      if (!stops.length) { RC.requestRoute(start, dest.latlng, name, RC.settings.lastMode || "fast"); return true; }
+      var free = RC.settings.tollPref === "without", paved = RC.surface.avoid();
+      return RC.quickRoute([start].concat(stops, [dest.latlng]), { free: free, paved: paved }).then(function (c) {
+        if (!c) { RC.toast("Não consegui calcular a rota com as paragens.", 5000); return false; }
+        RC.nav.start(c, { dest: dest.latlng, label: name, mode: "fast" }, "Rota do Google Maps, com " + stops.length + (stops.length === 1 ? " paragem." : " paragens."));
+        return true;
+      });
     });
   }
   function importPlace(p, ask) {
@@ -183,7 +228,25 @@
   }
 
   // texto partilhado ou colado: decide sozinho se é rota ou sítio
-  function importText(text, ask) {
+  /* Links curtos (maps.app.goo.gl): o navegador não os consegue abrir por dentro, mas a app Android consegue
+     (segue os redirecionamentos fora da página) → o link completo, com a rota ou o sítio exatos. */
+  var expandCb = {}, expandN = 0;
+  function expand(url) {
+    var A = window.RCAndroid;
+    if (!A || !A.expand) return Promise.resolve("");
+    return new Promise(function (ok) {
+      var id = "x" + (++expandN);
+      expandCb[id] = ok;
+      setTimeout(function () { if (expandCb[id]) { delete expandCb[id]; ok(""); } }, 15000);
+      try { A.expand(url, id); } catch (e) { delete expandCb[id]; ok(""); }
+    });
+  }
+  function importText(text, ask, expanded) {
+    var short = !expanded && String(text || "").match(/https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs)\/\S+/);
+    if (short && window.RCAndroid && window.RCAndroid.expand) {
+      RC.toast("A abrir o link do Google Maps…", 4000);
+      return expand(short[0]).then(function (long) { return importText(long ? long + "\n" + text : text, ask, true); });
+    }
     var p = parse(text);
     if (!p) { RC.toast("Não reconheci nenhum sítio do Google Maps nesse texto.", 5000); return Promise.resolve(false); }
     if (p.kind === "short") { RC.toast(SHORT_MSG, 9000); return Promise.resolve(false); }
@@ -192,6 +255,7 @@
 
   RC.gmaps = {
     parse: parse, importText: importText, geocode: geocodeSmart,
+    _expanded: function (id, url) { var f = expandCb[id]; if (f) { delete expandCb[id]; f(url || ""); } },
     // coordenadas, graus/minutos ou Plus Code escritos na pesquisa
     special: function (q) {
       var c = coordsIn(q) || dmsIn(q);

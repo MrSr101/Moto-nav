@@ -63,6 +63,7 @@
     list.forEach(function (t) {
       var run = null;
       (t.pts || []).forEach(function (p) {
+        if (p[2] < (S.leanFrom || 0)) return; // antes de "Recomeçar" (ex.: testes de carro)
         var ln = p[4];
         if (ln != null && Math.abs(ln) >= 20 && (p[3] || 0) >= 20) {
           var dir = ln > 0 ? 1 : -1;
@@ -183,6 +184,14 @@
       RC.$("btn-layer-ridden").addEventListener("click", function () { setRidden(!S.layerRidden); });
       RC.$("btn-layer-dirt").addEventListener("click", function () { setDirt(!S.layerDirt); });
       RC.$("btn-layer-lean").addEventListener("click", function () { setLean(!S.layerLean); });
+      RC.$("btn-lean-reset").addEventListener("click", function () {
+        RC.confirm("Apagar as curvas guardadas até agora? As voltas gravadas ficam.", { ok: "Apagar", danger: true }).then(function (ok) {
+          if (!ok) return;
+          S.leanFrom = Math.round(Date.now() / 1000); RC.saveSettings();
+          if (S.layerLean) setLean(true);
+          RC.toast("As minhas curvas recomeçam a partir de agora.", 3500);
+        });
+      });
       RC.map.on("moveend", refreshDirt);
       if (S.layerRidden) setRidden(true);
       if (S.layerDirt) setDirt(true);
