@@ -72,22 +72,26 @@
     var m = li >= 0 ? [0, src.slice(li).replace(/^\s*\S+\s+/, "")] : (/(?:^|\s)(?:ao|à|aos|às|a)\s+(.+)$/i.exec(src) || (/\bdestino\b/i.test(text) ? [0, src.trim()] : null));
     var dest = m ? m[1].replace(/^(o|a|os|as|ao|à)\s+/i, "") : "";
     dest = dest.replace(/\b(sem|com) portage(m|ns)\b/ig, "").replace(/\b(pel[oa]s?|por|com|de)\s+(estradas? de )?(terra|off ?-?road|curvas|muitas curvas|caminho mais (rápido|curto)|autoestrada)\b/ig, "")
-      .replace(/\b(mais rápid[oa]|mais curt[oa]|rápid[oa]|off ?-?road|fora de estrada)\b/ig, "").replace(/^(para|até|ao|à|a|o)\s+/i, "").replace(/[\s,.]+$/, "").trim();
+      .replace(/(\bo )?\b(mais rápid[oa]|mais depressa|depressa|mais curt[oa]|rápid[oa]|off ?-?road|fora de estrada)( possível)?/ig, "").replace(/^(para|até|ao|à|a|o)\s+/i, "").replace(/[\s,.]+$/, "").trim();
     if (!dest) return null;
     // "leva-me à gasolina", "leva-me a um café", "vai para casa": são os comandos curtos (o mais perto / Casa)
     if (dest.split(/\s+/).length <= 3 && /^(fuel|cafe|market|home|work)$/.test(match([dest]) || "")) return null;
-    var mode = dirt ? "offroad" : curvy ? (tight ? "curvy_tight" : "curvy") : /\bmais curt[oa]|menos (km|quilometros)\b/.test(t) ? "shortest" : "fast";
+    var mode = dirt ? "offroad" : curvy ? (tight ? "curvy_tight" : "curvy") : /\bmais curt[oa]|menos (km|quilometros)\b/.test(t) ? "shortest" : "fast"; // "mais rápido/rápida", "depressa" ou nada → a mais rápida
     return { loop: false, mode: mode, toll: toll, dest: dest };
   }
   var MODE_SAY = { fast: "mais rápida", curvy: "com curvas", curvy_tight: "com muitas curvas", shortest: "mais curta", offroad: "de terra" };
   function goRoute(r) {
     var at = RC.state.lastLatLng;
     if (!at) { say("Ainda não tenho a tua posição."); return; }
-    if (r.toll) { RC.settings.tollPref = r.toll; RC.saveSettings(); } // "sem portagens" fica escolhido, como nas Definições
-    var tollSay = r.toll === "without" ? ", sem portagens" : r.toll === "with" ? ", com portagens" : "";
+    // por voz é SEMPRE sem portagens, a não ser que digas "com portagens"; vale só para esta viagem
+    // (também nos recálculos) e no fim volta o que tens nas Definições (nav.js, clear)
+    var want = r.toll || "without", S = RC.settings;
+    if (RC.tollAfterTrip) { S.tollPref = RC.tollAfterTrip; RC.tollAfterTrip = null; }
+    if (S.tollPref !== want) { RC.tollAfterTrip = S.tollPref; S.tollPref = want; }
+    var tollSay = want === "with" ? ", com portagens" : ", sem portagens";
     if (r.loop) {
       var KMH = { fast: 40, curvy: 34, dirt: 24 }, km = r.km || (r.min ? Math.round(KMH[r.style] * r.min / 60) : 20);
-      say((r.style === "dirt" ? "Volta de terra" : r.style === "curvy" ? "Volta com curvas" : "Volta") + " de " + (r.min && !r.km ? Math.round(r.min) + " minutos" : km + " quilómetros") + tollSay + ". A preparar.");
+      say((r.style === "dirt" ? "Volta de terra" : r.style === "curvy" ? "Volta com curvas" : "Volta") + " de " + (r.min && !r.km ? Math.round(r.min) + " minutos" : km + " quilómetros") + (want === "with" ? tollSay : "") + ". A preparar.");
       RC.nav.active() && RC.nav.stop(true);
       RC.requestLoop(at, km, r.style, r.min && !r.km ? r.min * 60 : 0, { auto: true });
       return;

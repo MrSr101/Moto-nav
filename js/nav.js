@@ -335,6 +335,8 @@
     if (!keepVoice) RC.stopSpeech(); // cancelaste: cala logo o que estava a dizer
     layers.forEach(function (l) { RC.map.removeLayer(l); }); layers = []; passedLayer = null;
     R = null; ride = null; RC.northLock = false; // sem viagem: norte para cima (RC.recenter, no fim)
+    // portagens escolhidas só para esta viagem (pedido por voz): volta o que tens nas Definições
+    if (RC.tollAfterTrip) { RC.settings.tollPref = RC.tollAfterTrip; RC.tollAfterTrip = null; RC.saveSettings(); }
     signKey = null; rv.t = 0; rv.at = null;
     var rs = RC.$("road-sign"); if (rs) rs.classList.remove("show");
     RC.clearPreview();
