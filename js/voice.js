@@ -42,7 +42,7 @@
     return voices[0] || null;
   }
 
-  /* opts.urgent: avisos de estrada (curvas, radares) interrompem um resumo comprido que esteja a ser lido */
+  /* opts.urgent: avisos de estrada (curvas, viragens, radares) cortam o que estiver a ser dito (no Android também: QUEUE_FLUSH) */
   // calar já (cancelar a rota, ou sair da app quando NÃO há viagem a decorrer)
   RC.stopSpeech = function () {
     speakingLong = false;
@@ -57,7 +57,7 @@
     if (!RC.settings.voiceOn || !("speechSynthesis" in window) || !text) return;
     opts = opts || {};
     var synth = window.speechSynthesis;
-    if (opts.urgent && speakingLong && synth.cancel) synth.cancel();
+    if (opts.urgent && synth.cancel && (speakingLong || synth.speaking || synth.pending)) synth.cancel(); // um aviso de estrada corta o anterior
     var u = new SpeechSynthesisUtterance(text);
     var v = chosenVoice();
     u.lang = v ? v.lang : "pt-PT";

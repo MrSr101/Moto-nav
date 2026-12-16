@@ -16,6 +16,7 @@ Tudo em pt-PT: textos, voz e comentários. Sem compilação: ficheiros `js/*.js`
   textos de explicação; nomes de estradas curtos (`RC.shortRoad`); o telemóvel vai no guiador, longe → números grandes.
 - "Sem portagens" é SEMPRE sem portagens (todos os modos); "Só alcatrão" é SEMPRE sem terra; "Com portagens" mostra
   opções com e sem. Sempre que possível dar alternativas; uma opção com aviso nunca arranca sozinha.
+- Sinais primeiro: nunca mandar contra um sentido proibido (não cortar idas e voltas do servidor).
 - Off-road: terra boa, sem idas e voltas. Voltas: com setas de sentido, sem repetir estrada, de terra a sério.
 - Radares só no teu sentido, a voz diz sempre o limite. Limite de velocidade SEM voz.
 - A app nunca recarrega a meio de uma viagem. GPS recompõe-se sozinho.

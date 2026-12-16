@@ -12,6 +12,13 @@ O resumo está no CLAUDE.md. Aqui fica o pormenor de cada regra, com os nomes da
   (abrir com a localização desligada e ligá-la depois tem de funcionar sem reabrir a app).
 - Radares: na rota só os do teu sentido (fora os com `dir` oposto e os da faixa do outro lado, > 12 m à esquerda).
 - Linhas das opções finas (2,5–3,5 px com contorno leve) para se verem os nomes das estradas; toque numa linha larga invisível.
+- SINAIS PRIMEIRO: nunca alterar a geometria que o servidor devolveu de forma que passe contra um sentido
+  proibido ou uma viragem proibida. `trimSpikes` só corta idas e voltas que passam por um ponto de passagem
+  posto pela app (vias das voltas/"pelos lados"/desvios) e com as pontas a ≤ 50 m; as do servidor ficam (são
+  quase sempre por causa dos sinais). A voz não fala em idas e voltas corrigidas.
+- Curvas: aviso por voz ~10 s antes (mín. 180 m); a menos de 20 m já não se diz. Avisos de estrada cortam o que
+  estiver a ser dito. O desenho da curva mostra sempre a PRÓXIMA (a que já começou sai).
+- Perguntas no ecrã (`RC.ask`): letra 19 px, botões ≥ 64 px a repartir a largura; "Não" em vez de "✕".
 - Off-road A→B: terra boa que faça sentido, NUNCA idas e voltas (`RC.revisit` < 4%; um ida-e-volta já cortado por `trimSpikes` não conta), no máx.
   1,6× o tempo da mais rápida + 10 min; ordem = terra boa por minuto a mais (1 km = 4 min); se só houver uma com terra
   junta a normal sem terra. Volta de terra: Valhalla de mota `use_trails: 1` pelos `dirtSpot` (a OSRM de carro não anda
@@ -49,7 +56,7 @@ de cartões a flutuar. Em pé: barra de cima (pesquisa, ou com rota o bloco lil�
 e ✕) e painel em baixo (velocidade à esquerda, três números, ☰ à direita). Deitado (`orientation: landscape` e altura
 ≤ 560 px): coluna de instrumentos à esquerda (`--side`, 206 px + recorte da câmara) com viragem, destino, desenho da próxima curva
 (`#curve-box`: forma da estrada com a cor da gravidade, virada para onde vais), velocidade e números; o `#map` começa
-a seguir a ela. Cancelar (✕) largo (108×56) e centrar grande (104×96) para as luvas. Sem botão de tema (está nas Definições). Definições: em pé redondo ao lado da bússola, deitado ao lado do ☰.
+a seguir a ela. Cancelar (✕) largo (108×56) e centrar grande (104×96) para as luvas. Sem botão de tema (está nas Definições). Definições: em pé redondo encostado à direita (bússola à esquerda dele), deitado ao lado do ☰.
 Com rota, ☰ e Definições só aparecem parado há ≥ 5 s (`body.halted`, main.js); a andar, tocar no painel dos números
 (ou no desenho da curva) abre o menu. Inclinómetro, tempo e placa da estrada por cima do mapa;
 painéis como painel à esquerda. O botão de centrar só aparece quando deixas de seguir (`body.following`).

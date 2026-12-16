@@ -61,7 +61,7 @@
     if (!box) return;
     var ev = R.meta.events, cum = R.meta.cum, c = R.coords, e = null;
     for (var i = 0; i < ev.length; i++) {
-      if (cum[ev[i].endIdx] < along) continue;
+      if (ev[i].distAlong < along + 5) continue; // a curva em que já estás sai: interessa a que vem a seguir
       if (ev[i].distAlong - along > 1500) break;
       if (RC.curveBand(ev[i].angle) === RC.CURVE_BANDS[0]) continue;
       e = ev[i]; break;
@@ -71,7 +71,7 @@
     if (box._key === key) return;
     var first = !box._key || box._key.split("|")[0] !== String(e.startIdx);
     box._key = key;
-    RC.$("curve-dist").innerHTML = ahead < 15 ? "agora" : units(RC.fmtDist(ahead));
+    RC.$("curve-dist").innerHTML = units(RC.fmtDist(Math.max(10, ahead)));
     box.classList.add("show");
     if (!first && ahead > 120) return; // longe da curva o desenho é sempre o mesmo: só muda a distância
     var d0 = Math.max(along, e.distAlong - 120), d1 = Math.min(cum[cum.length - 1], cum[e.endIdx] + 120);
@@ -232,7 +232,6 @@
       from: RC.state.lastLatLng || c.coords[0], routeF: c.routeF || 1, stopped: 0, stopAt: 0 };
     var msg = (intro ? intro + " " : "") + (target.mode === "loop" ? "Percurso circular de " : "Vamos lá. São ") +
       RC.sayDist(c.distance) + ", mais ou menos " + RC.sayDur(c.duration) + ".";
-    if (c.fixed) msg += c.fixed === 1 ? " Corrigi um troço de ida e volta." : " Corrigi " + c.fixed + " troços de ida e volta.";
     if (R.spikes.length) msg += " Há um sítio em que a rota volta para trás. Aviso-te quando lá chegares.";
     if (c.unpavedM >= 50) msg += RC.surface.avoid() && !target.dirtWanted
       ? " Não deu para evitar " + RC.sayDist(c.unpavedM) + " de estrada de terra. Aviso-te antes."
@@ -717,8 +716,8 @@
       if (R.target.rejoinPush && along - (R.firstOn == null ? (R.firstOn = along) : R.firstOn) > 2000) R.target.rejoinPush = 0;
     }
 
-    // ~8 segundos antes (mínimo 150 m). As curvas leves não se anunciam.
-    var warnDist = Math.max(150, (st.lastSpeedKmh || 0) / 3.6 * 8);
+    // ~10 segundos antes (mínimo 180 m), para saberes da curva ANTES dela. As curvas leves não se anunciam.
+    var warnDist = Math.max(180, (st.lastSpeedKmh || 0) / 3.6 * 10);
     var spoken = false;
     R.spikes.forEach(function (s, i) {
       var ahead = s.from - along;
@@ -773,7 +772,7 @@
     for (var i = 0; i < ev.length && !spoken; i++) {
       if (R.announced[i]) continue;
       var ahead = ev[i].distAlong - along;
-      if (ahead < -10) { R.announced[i] = true; continue; }
+      if (ahead < 20) { R.announced[i] = true; continue; } // já lá estás: dizer agora só baralhava
       if (ahead > warnDist) break;
       R.announced[i] = true;
       if (RC.curveBand(ev[i].angle) === RC.CURVE_BANDS[0]) continue;

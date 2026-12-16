@@ -48,7 +48,7 @@
     if (!s) return;
     routeSights.splice(routeSights.indexOf(s), 1);
     lastPop = Date.now();
-    RC.ask(s.emoji + " " + s.name + " · +" + RC.fmtDist(Math.max(200, s.detour)) + " de desvio", [["Ir", function () { RC.nav.detour([s.lat, s.lon], s.name); }], ["✕"]], 20000);
+    RC.ask(s.emoji + " " + s.name + " · +" + RC.fmtDist(Math.max(200, s.detour)) + " de desvio", [["Ir", function () { RC.nav.detour([s.lat, s.lon], s.name); }], ["Não"]], 20000);
   }
   function goPlanned(latlng) {
     if (!planned.length || !RC.nav.active() || RC.nav.onDetour()) return;
@@ -80,7 +80,7 @@
       if (!best || Date.now() - lastPop < 60000) return;
       seen[best.key] = true; lastPop = Date.now();
       var s = best;
-      RC.ask(s.emoji + " " + s.name + " · " + RC.fmtDist(Math.round(s.d / 100) * 100) + " " + side(s.rel), [["Ir", function () { RC.nav.detour([s.lat, s.lon], s.name); }], ["✕"]], 15000);
+      RC.ask(s.emoji + " " + s.name + " · " + RC.fmtDist(Math.round(s.d / 100) * 100) + " " + side(s.rel), [["Ir", function () { RC.nav.detour([s.lat, s.lon], s.name); }], ["Não"]], 15000);
     }).catch(function () {});
   }
 
@@ -99,7 +99,7 @@
       if (ride && now - stoppedSince > 120000) {
         ride = false;
         if (RC.myRoutes) RC.myRoutes.park(latlng);
-        if (S.sights !== false) RC.ask("☕ Pausa? Há sítios bons aqui perto", [["Ver", function () { openNearby(latlng); }], ["✕"]], 30000);
+        if (S.sights !== false) RC.ask("☕ Pausa? Há sítios bons aqui perto", [["Ver", function () { openNearby(latlng); }], ["Não"]], 30000);
       }
     }
   }

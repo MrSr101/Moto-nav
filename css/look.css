@@ -107,9 +107,14 @@ body.following .compass { bottom: calc(var(--dash-h, 90px) + 14px); }
 .viewer-bar { top: calc(var(--top-h, 80px) + 10px); }
 
 /* avisos curtos: escuro sobre claro (ao contrário do resto), para se notarem */
-.toast { bottom: calc(var(--dash-h, 90px) + 84px); background: var(--text); color: var(--bg); border: 0; border-radius: 14px; font-weight: 600; box-shadow: 0 8px 26px var(--shadow); }
-.ask-bar { bottom: calc(var(--dash-h, 90px) + 140px); border-radius: 20px; padding: 12px 14px; }
-.ask-bar button { border-radius: 14px; color: var(--on-accent); }
+.toast { bottom: auto; top: calc(var(--top-h, 80px) + 78px); background: var(--text); color: var(--bg); border: 0; border-radius: 14px; font-weight: 600; box-shadow: 0 8px 26px var(--shadow); }
+.ask-bar { top: auto; bottom: calc(var(--dash-h, 90px) + 84px); left: 10px; right: 10px; border-radius: 22px; padding: 14px; gap: 10px; }
+
+/* perguntas no ecrã (pontos bonitos, abasteceste?, estrada cortada…): letra grande e botões grandes para as
+   luvas; o texto numa linha própria e os botões repartem a largura toda por baixo */
+.ask-bar span { flex: 1 1 100%; font-size: 19px; font-weight: 700; line-height: 1.25; color: var(--text); }
+.ask-bar button { flex: 1 1 0; min-width: 0; min-height: 64px; padding: 0 10px; border-radius: 18px; border: 0; font-size: 20px; font-weight: 700; color: var(--on-accent); }
+.ask-bar button + button { background: var(--surface-2); border: 0; color: var(--text); }
 
 /* ---------- painéis que sobem ---------- */
 .sheet { background: var(--dash); border: 0; border-radius: 28px 28px 0 0; box-shadow: 0 -14px 44px var(--shadow); }
@@ -167,11 +172,16 @@ html[data-theme="light"] .field-group .seg, html[data-theme="light"] .field-grou
 /* tema e definições não estão no ecrã (as Definições abrem-se no menu; o tema está lá dentro);
    a andar também não há ☰: tocar no painel dos números abre o menu */
 #btn-theme { display: none !important; }
-/* definições: em pé, redondo ao lado da bússola; deitado, ao lado do ☰. Com rota só aparecem parado (≥ 5 s, body.halted) */
-#btn-settings { position: fixed; z-index: 20; right: 80px; bottom: calc(var(--dash-h, 90px) + 14px); width: 58px; height: 58px; border-radius: 50%;
+/* definições: em pé, redondo encostado à direita com a bússola à esquerda dele; deitado, ao lado do ☰.
+   Com rota só aparecem parado (≥ 5 s, body.halted); sem elas, a bússola volta para a direita */
+#btn-settings { position: fixed; z-index: 20; right: 12px; bottom: calc(var(--dash-h, 90px) + 14px); width: 58px; height: 58px; border-radius: 50%;
   background: var(--dash); color: var(--text); box-shadow: 0 6px 22px var(--shadow); }
 body:not(.following) #btn-settings { bottom: calc(var(--dash-h, 90px) + 110px); }
 body.routing:not(.halted) #btn-plan-trip, body.routing:not(.halted) #btn-settings { display: none; }
+@media (orientation: portrait), (min-height: 561px) {
+  .compass { right: 80px; }
+  body.routing:not(.halted) .compass { right: 12px; }
+}
 .hud-bottom { cursor: pointer; }
 .curve-box { display: none; }
 
@@ -235,9 +245,11 @@ body.routing:not(.halted) #btn-plan-trip, body.routing:not(.halted) #btn-setting
   .road-sign b { font-size: 14px; }
   .road-sign span { font-size: 13px; }
   .viewer-bar { left: calc(var(--side) + 12px); top: max(10px, env(safe-area-inset-top)); }
-  .toast { left: calc(var(--side) + 12px); bottom: max(12px, env(safe-area-inset-bottom)); transform: none; max-width: min(360px, calc(100vw - var(--side) - 100px)); text-align: left; }
-  .ask-bar { top: calc(max(10px, env(safe-area-inset-top)) + 46px); bottom: auto; left: auto; right: calc(max(10px, env(safe-area-inset-right)) + 70px);
-    width: min(380px, calc(100vw - var(--side) - 100px)); font-size: 14px; }
+  .toast { left: calc(var(--side) + 12px); top: calc(max(10px, env(safe-area-inset-top)) + 64px); bottom: auto; transform: none; max-width: min(360px, calc(100vw - var(--side) - 100px)); text-align: left; }
+  .ask-bar { top: auto; bottom: max(12px, env(safe-area-inset-bottom)); left: calc(var(--side) + 10px); right: calc(max(12px, env(safe-area-inset-right)) + 116px); width: auto; }
+  .ask-bar span { flex: 1 1 180px; font-size: 18px; }
+  .ask-bar button { min-width: 100px; }
+  .ask-bar button { flex: 0 0 auto; }
 
   /* painéis: à esquerda, por cima da coluna; o mapa continua à vista à direita */
   .sheet { right: auto; width: min(430px, 52vw); max-height: 100vh; border-radius: 0 26px 26px 0;

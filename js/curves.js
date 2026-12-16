@@ -201,19 +201,35 @@
     return spikes;
   };
 
-  /* Corta os "ida e volta" que ficam no meio da rota (a rota passa a seguir em frente).
+  /* Corta os "ida e volta" que ficam no meio da rota (a rota passa a seguir em frente), MAS SÓ os que
+     passam por um ponto de passagem que a própria app pôs (vias: voltas, "pelos lados", desvios): esses
+     são lixo nosso. Um ida e volta que o servidor escolheu sozinho é quase sempre por causa dos sinais
+     (sentido proibido, proibido virar à esquerda → vai à rotunda e volta): cortá-lo mandava-te contra o
+     sinal. Esses ficam como estão (a voz diz as viragens normalmente).
      Os do início ou do fim não se cortam (podes mesmo precisar de inverter a marcha) — ficam para aviso.
      Devolve { coords, removedM, fixed, remaining }. */
-  RC.trimSpikes = function (coords) {
+  RC.trimSpikes = function (coords, vias) {
     var spikes = RC.findSpikes(coords);
     if (!spikes.length) return { coords: coords, removedM: 0, fixed: 0, remaining: [], cuts: [] };
     var cum = RC.cumDist(coords), total = cum[cum.length - 1];
     var out = [], removed = 0, fixed = 0, remaining = [], idx = 0, cuts = [];
+    function hasVia(s) {
+      if (!vias || !vias.length) return false;
+      for (var k = 0; k < coords.length; k++) {
+        if (cum[k] < s.from - 30) continue;
+        if (cum[k] > s.to + 30) break;
+        for (var v = 0; v < vias.length; v++) if (RC.fastDist(coords[k], vias[v]) < 60) return true;
+      }
+      return false;
+    }
     spikes.forEach(function (s) {
-      // os laços cortam-se sempre (não obrigam a inverter a marcha); as idas e voltas no início/fim ficam
+      // as idas e voltas no início/fim ficam (para aviso); no meio só se corta o que é nosso
       if (!s.pocket && (s.from < 150 || s.to > total - 150)) { remaining.push(s); return; }
+      if (!hasVia(s)) return;
       var a = idx; while (a < cum.length - 1 && cum[a + 1] <= s.from) a++;
       var b = a; while (b < cum.length - 1 && cum[b] < s.to) b++;
+      // as duas pontas têm de ficar juntas (o corte é uma linha reta entre elas)
+      if (RC.fastDist(coords[a], coords[b]) > 50) return;
       for (var k = idx; k <= a; k++) out.push(coords[k]);
       idx = b;
       removed += cum[b] - cum[a];

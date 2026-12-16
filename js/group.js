@@ -41,7 +41,7 @@
       var key = d.id + d.t;
       if (seenRoutes[key] || Date.now() / 1000 - (d.t || 0) > 1800) return;
       seenRoutes[key] = true;
-      RC.ask("🧭 " + d.n + " enviou a rota" + (d.label ? " para " + d.label : ""), [["Seguir", function () { follow(d); }], ["✕"]], 60000);
+      RC.ask("🧭 " + d.n + " enviou a rota" + (d.label ? " para " + d.label : ""), [["Seguir", function () { follow(d); }], ["Não"]], 60000);
     }
   }
   function connect() {

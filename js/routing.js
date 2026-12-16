@@ -113,9 +113,10 @@
     27: ["exit roundabout", "right"], 28: ["notification", "straight"], 37: ["merge", "right"], 38: ["merge", "left"] };
   var REF = /^(A|IC|IP|N|EN|R|ER|M|EM|VR|VRI)\s?-?\d/i;
   function vToOsrm(trip) {
-    var coords = [], steps = [];
+    var coords = [], steps = [], vias = [];
     trip.legs.forEach(function (leg, li) {
       var pts = decode6(leg.shape);
+      if (li) vias.push(pts[0]);
       (li ? pts.slice(1) : pts).forEach(function (p) { coords.push(p); });
       (leg.maneuvers || []).forEach(function (m) {
         var t = VT[m.type];
@@ -130,7 +131,7 @@
           intersections: [{ classes: m.toll ? ["toll"] : [] }] });
       });
     });
-    return { distance: trip.summary.length * 1000, duration: trip.summary.time, engine: "valhalla",
+    return { distance: trip.summary.length * 1000, duration: trip.summary.time, engine: "valhalla", vias: vias,
       geometry: { coordinates: coords.map(function (p) { return [p[1], p[0]]; }) }, legs: [{ steps: steps }] };
   }
   /* opts: tolls (0 evita … 1 indiferente), trails (0 evita terra … 1 procura terra), shortest, alternates,
@@ -209,9 +210,19 @@
 
   /* ---------- Candidatos ----------
      Cada caminho devolvido pela OSRM é limpo (corta "ida e volta") e analisado (curvas). */
+  // pontos de passagem que a app pediu (fim de cada perna menos a última): só aí se cortam idas e voltas
+  function viaPts(raw) {
+    if (raw.vias) return raw.vias;
+    var legs = raw.legs || [], out = [];
+    for (var i = 0; i < legs.length - 1; i++) {
+      var st = legs[i].steps || [], last = st[st.length - 1];
+      if (last && last.maneuver && last.maneuver.location) out.push([last.maneuver.location[1], last.maneuver.location[0]]);
+    }
+    return out;
+  }
   function candidate(raw) {
     var coords = raw.geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
-    var t = RC.trimSpikes(coords);
+    var t = RC.trimSpikes(coords, viaPts(raw));
     var meta = RC.analyseCurves(t.coords, raw);
     var ratio = raw.distance > 0 ? Math.max(0.3, (raw.distance - t.removedM) / raw.distance) : 1;
     return RC.eta.adjust({

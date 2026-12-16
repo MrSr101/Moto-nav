@@ -440,8 +440,11 @@ with sync_playwright() as pw:
     # ---------- análise de geometria (unitários) ----------
     spikes_base = page.evaluate("(c) => RC.findSpikes(c).length", [[p[1], p[0]] for p in R1["geometry"]["coordinates"]])
     check("gancho de serra NÃO é tratado como ida e volta", spikes_base == 0, spikes_base)
-    t = page.evaluate("(c) => { const r = RC.trimSpikes(c); return {fixed: r.fixed, removed: r.removedM, n: r.coords.length} }", [[p[1], p[0]] for p in R_SPIKY["geometry"]["coordinates"]])
-    check("ida e volta no meio é cortada (~400 m)", t["fixed"] == 1 and 330 < t["removed"] < 470, t)
+    # cortar só se o troço passa por um ponto de passagem nosso (aqui: todos os pontos contam como "via")
+    t = page.evaluate("(c) => { const r = RC.trimSpikes(c, c); return {fixed: r.fixed, removed: r.removedM, n: r.coords.length} }", [[p[1], p[0]] for p in R_SPIKY["geometry"]["coordinates"]])
+    check("ida e volta no meio, por um ponto de passagem nosso, é cortada (~400 m)", t["fixed"] == 1 and 330 < t["removed"] < 470, t)
+    t0 = page.evaluate("(c) => RC.trimSpikes(c).fixed", [[p[1], p[0]] for p in R_SPIKY["geometry"]["coordinates"]])
+    check("ida e volta escolhida pelo servidor (sinais: sentido proibido, proibido virar) NÃO é cortada", t0 == 0, t0)
     loop = Path().straight(800); loop.h = 90; loop.straight(800); loop.h = 180; loop.straight(800); loop.h = 270; loop.straight(800)
     check("percurso circular não é cortado", page.evaluate("(c) => RC.findSpikes(c).length", [ll(x, y) for x, y in loop.pts]) == 0)
     lean = page.evaluate("RC.leanFromRate(20, 20)")
@@ -550,16 +553,16 @@ with sync_playwright() as pw:
     check("sinuosa sem desvios: rejeita caminhos >5% mais longos", len(opts) == 2, opts)
     page.go_back(); page.wait_for_timeout(300)
 
-    # ---------- rota com ida e volta: corrige e avisa ----------
+    # ---------- rota com ida e volta do servidor: fica como está (pode ser por causa dos sinais) ----------
     state["mode"] = "spiky"
     page.evaluate("window.__spoken = []")
     page.evaluate("RC.ui.chooseDest(%s, 'Teste')" % json.dumps(ll(0, 2000)))
     page.click('#route-sheet .sheet-opt[data-mode="fast"]')
     page.click("#btn-confirm-route"); page.wait_for_timeout(1500)
     spoken = page.evaluate("window.__spoken")
-    check("corrige o troço de ida e volta e diz por voz", any("Corrigi um troço" in s for s in spoken), spoken)
+    check("não fala em idas e voltas corrigidas", not any("ida e volta" in s for s in spoken), spoken)
     n = page.evaluate("RC.nav.coords().length")
-    check("rota corrigida já não tem o desvio", n < len(R_SPIKY["geometry"]["coordinates"]) - 30, n)
+    check("a rota do servidor fica inteira (não corta contra os sinais)", n >= len(R_SPIKY["geometry"]["coordinates"]) - 2, n)
     page.evaluate("RC.nav.clear()")
 
     # ---------- estradas de terra ----------
@@ -1363,14 +1366,14 @@ with sync_playwright() as pw:
 
     # avenida para norte; aos 500 m vira, dá a volta (300 x 400) e volta à avenida 400 m atrás, seguindo outra vez para norte
     pk = Path(0, 0).straight(500, step=10); pk.h = 90; pk.straight(300, step=10); pk.h = 180; pk.straight(400, step=10); pk.h = 270; pk.straight(300, step=10); pk.h = 0; pk.straight(5000, step=20)
-    r = page.evaluate("(c) => { const t = RC.trimSpikes(c); return [t.fixed, Math.round(t.removedM), t.remaining.length]; }", [ll(x, y) for x, y in pk.pts])
+    r = page.evaluate("(c) => { const t = RC.trimSpikes(c, c); return [t.fixed, Math.round(t.removedM), t.remaining.length]; }", [ll(x, y) for x, y in pk.pts])
     if not QUIET: print("laço", r)
-    check("laço: a rota que dá a volta a um quarteirão e volta ao mesmo sítio é cortada", r[0] == 1 and 1300 <= r[1] <= 1500, r)
+    check("laço por um ponto de passagem nosso (volta a um quarteirão e volta ao mesmo sítio) é cortado", r[0] == 1 and 1300 <= r[1] <= 1500, r)
     e8 = Path(0, 0).straight(500, step=10).arc(270, 150).straight(800, step=10)
-    r8 = page.evaluate("(c) => RC.trimSpikes(c).fixed", [ll(x, y) for x, y in e8.pts])
+    r8 = page.evaluate("(c) => RC.trimSpikes(c, c).fixed", [ll(x, y) for x, y in e8.pts])
     check("laço: um cruzamento (o caminho passa por cima de si mesmo noutro sentido) não é cortado", r8 == 0, r8)
     big = Path(0, 0).straight(500, step=10); big.h = 90; big.straight(1500, step=20); big.h = 180; big.straight(900, step=20); big.h = 270; big.straight(1500, step=20); big.h = 0; big.straight(1000, step=20)
-    rb = page.evaluate("(c) => RC.trimSpikes(c).fixed", [ll(x, y) for x, y in big.pts])
+    rb = page.evaluate("(c) => RC.trimSpikes(c, c).fixed", [ll(x, y) for x, y in big.pts])
     check("laço: uma volta grande que passa duas vezes no mesmo sítio (mais de 25% da rota) não é cortada", rb == 0, rb)
 
     # ---------- ✕ longe mas depois de andar ≥ 1 km: conta como viagem (pasta Viagens) ----------
