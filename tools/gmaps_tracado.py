@@ -34,9 +34,18 @@ with sync_playwright() as p:
         n = page.evaluate("window.__rcT ? window.__rcT.texts.length : -1")
         print(nome, "| respostas apanhadas:", n, "| url final:", page.url[:90])
         if not res and "--dump" in sys.argv:
+            import re
             tx = page.evaluate("window.__rcT.texts.concat([document.documentElement.innerHTML])")
+            urls = page.evaluate("performance.getEntriesByType('resource').map(e => e.name).filter(u => /maps\\/(preview|rpc)|direction/.test(u)).slice(0, 12)")
+            print("   pedidos:", [u[:110] for u in urls])
             for k, t in enumerate(tx):
-                Path("dump_%d_%d.txt" % (falhas, k)).write_text(t)
+                longs = re.findall(r'"((?:[^"\\]|\\.){60,})"', t)
+                print("   texto %d: %d car., %d textos longos; início: %r" % (k, len(t), len(longs), t[:160]))
+                for key in ["%.2f" % z[0], "%.2f" % a[0], str(int(z[0] * 1e7))[:5]]:
+                    i = t.find(key)
+                    if i >= 0: print("      perto de %s: %r" % (key, t[max(0, i - 120):i + 200]))
+                for L in sorted(longs, key=len, reverse=True)[:2]:
+                    print("      longo (%d): %r" % (len(L), L[:150]))
         if not res:
             falhas += 1
             print("   NADA ENCONTRADO", round(time.time() - t0, 1), "s")
