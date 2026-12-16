@@ -238,6 +238,7 @@ public class MainActivity extends Activity {
         Intent first = getIntent();
         boolean fresh = state == null && first != null && (first.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
         web.loadUrl(urlFrom(fresh ? first : null));
+        openedByVoice = fresh && isVoice(first);
         voiceInit();
         if (fresh && isVoice(first)) { vlog("pedido do Cardo (app fechada)"); ui.postDelayed(this::listen, 300); } // a app abriu pelo botão: o Android só espera uns segundos pelo microfone
         setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN)); // já foi tratado
@@ -350,6 +351,7 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         lm.removeUpdates(gps); netOn(false); ui.removeCallbacks(netWatch);
         if (tts != null) tts.shutdown();
+        if (listening) voiceDone(); // não deixa o Cardo preso
         if (sr != null) sr.destroy();
         stopService(new Intent(this, RideService.class));
         super.onDestroy();
@@ -394,7 +396,15 @@ public class MainActivity extends Activity {
             BluetoothManager bm = (BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
             BluetoothAdapter a = bm == null ? null : bm.getAdapter();
             if (a != null) a.getProfileProxy(this, new BluetoothProfile.ServiceListener() {
-                @Override public void onServiceConnected(int p, BluetoothProfile prox) { headset = (BluetoothHeadset) prox; }
+                @Override public void onServiceConnected(int p, BluetoothProfile prox) {
+                    headset = (BluetoothHeadset) prox;
+                    // a app pode ter sido fechada (ex.: ao atualizar) com o pedido de voz ao Cardo aberto: o telemóvel
+                    // fica a julgar que ainda está a ouvir e o botão do Cardo deixa de fazer efeito. Fecha-o ao abrir
+                    // (só se a app não abriu precisamente pelo botão).
+                    if (!openedByVoice && !listening) try {
+                        for (BluetoothDevice d : headset.getConnectedDevices()) { boolean was = headset.stopVoiceRecognition(d); if (was) vlog("pedido de voz preso no Cardo: fechado"); }
+                    } catch (Exception e) { /* sem licença */ }
+                }
                 @Override public void onServiceDisconnected(int p) { headset = null; }
             }, BluetoothProfile.HEADSET);
         } catch (Exception e) { /* sem Bluetooth */ }
@@ -407,6 +417,7 @@ public class MainActivity extends Activity {
     long recStart = 0; boolean heardSpeech = false, srReady = false, useDefault = false, preferOffline = false, scoForced = false;
     int tries = 0, session = 0;
     long listenAt = 0;
+    boolean openedByVoice = false;
     // registo da voz (Definições → relatório): para se perceber, depois de uma volta, porque é que não ouviu
     void vlog(String what) { vjs("RC.diag && RC.diag.voz(" + org.json.JSONObject.quote(what) + ")"); }
     // fala com a página só quando ela já carregou (a app pode ter aberto agora pelo botão do Cardo)

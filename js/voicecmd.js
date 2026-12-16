@@ -228,7 +228,7 @@
       });
       ["pointerup", "pointercancel", "pointerleave"].forEach(function (ev) { dash.addEventListener(ev, function () { clearTimeout(timer); timer = null; }); });
       // o dedo mexeu (arrastar o mapa, o telemóvel a abanar no suporte): não é um "manter carregado"
-      dash.addEventListener("pointermove", function (e) { if (timer && Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 14) { clearTimeout(timer); timer = null; } });
+      dash.addEventListener("pointermove", function (e) { if (timer && Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 40) { clearTimeout(timer); timer = null; } });
       document.addEventListener("visibilitychange", function () { clearTimeout(timer); timer = null; });
       document.addEventListener("click", function (e) {
         if (eat && dash.contains(e.target)) { eat = false; e.stopPropagation(); e.preventDefault(); }
