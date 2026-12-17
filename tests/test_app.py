@@ -915,7 +915,7 @@ with sync_playwright() as pw:
     page.evaluate("() => { window.RCAndroid = { lockdownState: () => 'sem' }; }")
     page.click("#btn-close-drawer"); page.wait_for_timeout(200); open_settings(page); page.wait_for_timeout(200)
     check("LOCK Down: sem o LOCK Down neste telemóvel mostra 'Não ligado' e o botão para ligar a outro",
-          page.inner_text("#lockdown-state") == "Não ligado" and page.locator("#btn-ld-qr").is_visible() and not page.locator("#lockdown-seg").is_visible())
+          page.inner_text("#lockdown-state") == "Não ligado" and page.locator("#lockdown-dev").is_visible() and page.locator("#btn-ld-qr").is_visible() and not page.locator("#lockdown-seg").is_visible())
     page.click("#btn-close-drawer"); page.wait_for_timeout(200)
     page.evaluate("delete window.RCAndroid")
 
@@ -947,6 +947,8 @@ with sync_playwright() as pw:
     r = page.evaluate("({ fila: RC.ldlink.queue().length, st: RC.settings.ldState, last: RC.settings.ldLast })")
     check("LOCK Down relé: resposta do LOCK Down tira da fila e fica 'ligada'", r == {"fila": 0, "st": "ligada", "last": "m1"}, r)
     open_settings(page); page.wait_for_timeout(200)
+    page.evaluate("document.getElementById('lockdown-group').open = true; document.getElementById('lockdown-group').scrollIntoView()"); page.wait_for_timeout(200)
+    page.screenshot(path=os.path.join(OUT, "ligacoes.png"))
     check("LOCK Down relé: Definições mostram 'Ligado ✓' e o botão para desligar", page.inner_text("#lockdown-state") == "Ligado ✓" and page.locator("#btn-ld-unpair").is_visible() and page.locator("#btn-ld-test").is_visible())
     page.click("#btn-close-drawer"); page.wait_for_timeout(200)
     page.evaluate("() => { RC.ldlink.unpair(); window.fetch = __fetch0; RC.settings.lockdownOn = false; delete RC.settings.lockdownSince; RC.saveSettings(); }")

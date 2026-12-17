@@ -350,6 +350,7 @@
         : linked ? { espera: "À espera do LOCK Down", ligada: "Ligado ✓", desligada: "Desligado no LOCK Down" }[S.ldState] || "À espera do LOCK Down"
         : "Não ligado";
       $("lockdown-state").textContent = txt;
+      $("lockdown-dev").textContent = RC.ldlink.name().replace("Rota Curva · ", "") + (here ? " · neste telemóvel" : linked ? " · por código" : "");
       paintLd();
       $("lockdown-seg").closest(".set-row").style.display = here || linked ? "" : "none";
       $("ld-off").style.display = here || linked ? "none" : "";

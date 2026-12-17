@@ -186,7 +186,7 @@
 
   RC.ldlink = {
     parse: parse, seal: seal, open: open, pair: pair, unpair: unpair, test: test, scan: scan, local: local, flush: flush, replies: replies,
-    linked: function () { return !!cur(); },
+    linked: function () { return !!cur(); }, name: disp,
     queue: fila,
     // há para onde mandar as viagens? (LOCK Down neste telemóvel, ou código de outro)
     can: function () { var A = window.RCAndroid; return !!cur() || !!(A && A.lockdown); },
