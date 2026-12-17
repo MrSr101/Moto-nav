@@ -75,6 +75,9 @@ with sync_playwright() as pw:
     t0 = time.time()
     page.goto(SITE)
     page.wait_for_function("!!(window.RC && RC.ldlink && RC.ntfyPost)", timeout=30000)
+    # à 1.ª visita o service worker instala-se e a página recarrega sozinha: esperar por isso antes de começar
+    page.evaluate("navigator.serviceWorker.ready.then(() => 1)"); page.wait_for_timeout(8000)
+    page.reload(); page.wait_for_function("!!(window.RC && RC.ldlink && RC.ntfyPost)", timeout=30000); page.wait_for_timeout(2000)
     print("site aberto em %.1f s" % (time.time() - t0))
     nav = page.evaluate("RC.ntfyPost('https://ntfy.sh/' + %s + 'x', 'teste').then(() => 'ok', e => String(e && e.message))" % json.dumps(canal))
     print("  publicar direto do navegador:", nav, "(o ntfy.sh recusa publicações com Origin)")
