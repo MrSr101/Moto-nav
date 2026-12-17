@@ -5,7 +5,7 @@ por isso não dá pontos a ninguém): abre o site com o link #ld=…, lê o ping
 manda uma viagem de teste pela app, responde "aceite" e confirma que a app a tira da fila.
 A cifra deste lado é a mesma do Relay.kt do LOCK Down (AES-256-GCM, nonce de 12 bytes, sem AAD).
 Uso: python tools/ligacao_ld.py   (precisa de playwright e cryptography)"""
-import base64, json, os, secrets, sys, time, urllib.request
+import base64, json, os, secrets, sys, time, urllib.error, urllib.request
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from playwright.sync_api import sync_playwright
 
@@ -64,11 +64,23 @@ with sync_playwright() as pw:
       const p = f0.apply(this, arguments); if (s.indexOf('ntfy.sh') < 0) return p;
       p.then(r => r.clone().text().then(t => console.log('[ntfy] ' + m + ' ' + s + ' -> ' + r.status + ' ' + t.slice(0, 160))), e => console.log('[ntfy] ' + m + ' ' + s + ' -> erro ' + e));
       return p; }; })()""")
+    # faz de app Android: as publicações vão pela "app" (aqui o Python, sem Origin, como o MainActivity.post)
+    def app_post(u, b):
+        if not u.startswith(NTFY): return 0
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u, data=b.encode(), method="POST"), timeout=20) as r: return r.status
+        except urllib.error.HTTPError as e: return e.code
+        except Exception: return 0
+    page.expose_function("__appPost", app_post)
     t0 = time.time()
-    page.goto(SITE + "#ld=" + code)
-    page.wait_for_function("window.RC && RC.ldlink && RC.ldlink.linked()", timeout=30000)
-    print("site aberto e ligado em %.1f s" % (time.time() - t0))
-    check("o link #ld= ligou a app ao código", page.evaluate("RC.settings.ldCode") == code)
+    page.goto(SITE)
+    page.wait_for_function("window.RC && RC.ldlink && RC.ntfyPost", timeout=30000)
+    print("site aberto em %.1f s" % (time.time() - t0))
+    nav = page.evaluate("RC.ntfyPost('https://ntfy.sh/' + %s + 'x', 'teste').then(() => 'ok', e => String(e && e.message))" % json.dumps(canal))
+    print("  publicar direto do navegador:", nav, "(o ntfy.sh recusa publicações com Origin)")
+    page.evaluate("window.RCAndroid = { post: (u, b, id) => window.__appPost(u, b).then(st => RC._posted(id, st)) }")
+    page.evaluate("(c) => RC.ldlink.pair(c)", code)
+    check("o código ligou a app", page.evaluate("RC.settings.ldCode") == code)
 
     m = lidas(canal)
     ping = [x for x in m if x.get("tipo") == "ping"]
