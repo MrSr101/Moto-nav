@@ -1,0 +1,260 @@
+/* conta.js — conta da Rota Curva: os mesmos dados em vários aparelhos do David (diário de viagens, favoritos,
+   radares marcados, rotas guardadas, segmentos e definições).
+   - Guardados num Gist SECRETO do GitHub do próprio, cifrados no aparelho (gzip + AES-256-GCM). O GitHub só vê
+     texto ilegível. Cada pessoa tem a sua conta (o seu GitHub e a sua chave): nunca se misturam.
+   - Código da conta: "rc1:<gist>:<token>:<chave>". Criar no 1.º aparelho (pede um token do GitHub só com "gist");
+     nos outros, ler o QR ou colar o código. O código fica só em localStorage (nunca vai nas definições).
+   - Juntar a três: o que mudou aqui desde a última vez ganha; o resto vem da conta. Apagar num aparelho apaga
+     nos outros (compara com o que estava na última sincronização).
+   - Se vierem dados novos da conta, a app recarrega para os mostrar, mas NUNCA a meio de uma viagem.
+   Fica de fora o que é deste aparelho: LOCK Down, partilha ao vivo, grupo e a própria conta. */
+"use strict";
+(function (RC) {
+  var S = RC.settings, API = "https://api.github.com/gists", FILE = "rota-curva.txt";
+  var CODE = "motonav_conta", BASE = "motonav_conta_base", INFO = "motonav_conta_info";
+  var LISTS = { favs: "motonav_favorites_v1", radars: "motonav_radars_v1", routes: "motonav_myroutes_v1", segs: "motonav_segments_v1" };
+  var RE = /rc1:([0-9a-f]{20,64}):([A-Za-z0-9_]{20,255}):([A-Za-z0-9_-]{43})/;
+  var busy = null, timer = null;
+
+  function own(k) { return /^(ld|lockdown|live|group|conta)/.test(k); } // definições só deste aparelho
+  function parse(txt) { var m = RE.exec(String(txt || "")); return m ? { code: m[0], gist: m[1], token: m[2], chave: m[3] } : null; }
+  function cur() { return parse(RC.load(CODE, "")); }
+  function info(o) { if (o) RC.save(INFO, Object.assign(RC.load(INFO, {}), o)); return RC.load(INFO, {}); }
+
+  /* ---------- cifra ---------- */
+  function b64u(u8) {
+    var s = "";
+    for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function unb64u(s) {
+    s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "=";
+    var b = atob(s), out = new Uint8Array(b.length);
+    for (var i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+    return out;
+  }
+  function pipe(u8, T) { return new Response(new Blob([u8]).stream().pipeThrough(new T("gzip"))).arrayBuffer().then(function (b) { return new Uint8Array(b); }); }
+  function key(c) { return crypto.subtle.importKey("raw", unb64u(c.chave), "AES-GCM", false, ["encrypt", "decrypt"]); }
+  function seal(c, obj) {
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    return pipe(new TextEncoder().encode(JSON.stringify(obj)), CompressionStream).then(function (z) {
+      return key(c).then(function (k) { return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k, z); });
+    }).then(function (ct) { var all = new Uint8Array(12 + ct.byteLength); all.set(iv); all.set(new Uint8Array(ct), 12); return b64u(all); });
+  }
+  function open(c, txt) {
+    var all = unb64u(String(txt).trim());
+    return key(c).then(function (k) { return crypto.subtle.decrypt({ name: "AES-GCM", iv: all.slice(0, 12) }, k, all.slice(12)); })
+      .then(function (z) { return pipe(new Uint8Array(z), DecompressionStream); })
+      .then(function (u8) { return JSON.parse(new TextDecoder().decode(u8)); });
+  }
+
+  /* ---------- GitHub ---------- */
+  function gh(c, method, url, body) {
+    return fetch(url, { method: method, headers: { Authorization: "Bearer " + c.token, Accept: "application/vnd.github+json" }, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) {
+        if (r.status === 401 || r.status === 403) throw new Error("token");
+        if (r.status === 404) throw new Error("gist");
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      });
+  }
+  function pull(c) {
+    return gh(c, "GET", API + "/" + c.gist).then(function (g) {
+      var f = g.files && g.files[FILE];
+      if (!f) return null;
+      var txt = f.truncated ? fetch(f.raw_url).then(function (r) { return r.text(); }) : Promise.resolve(f.content);
+      return txt.then(function (t) { return t && t.trim() ? open(c, t) : null; });
+    });
+  }
+  function push(c, doc) {
+    return seal(c, doc).then(function (t) { var files = {}; files[FILE] = { content: t }; return gh(c, "PATCH", API + "/" + c.gist, { files: files }); });
+  }
+
+  /* ---------- dados deste aparelho ---------- */
+  function idOf(x) { return x && x.id ? String(x.id) : JSON.stringify(x); }
+  function local() {
+    var d = { v: 1, settings: {}, trips: [] };
+    Object.keys(S).forEach(function (k) { if (!own(k)) d.settings[k] = S[k]; });
+    Object.keys(LISTS).forEach(function (n) { d[n] = RC.load(LISTS[n], []); });
+    return RC.db.all("trips").then(function (t) { d.trips = t || []; return d; }, function () { return d; });
+  }
+
+  /* junta a três: base = o que estava na última sincronização. Mudou aqui → fica o daqui; apagado aqui → sai;
+     novo ou mudado na conta → vem da conta. */
+  function mergeList(base, mine, theirs) {
+    var b = {}, m = {}, out = [], seen = {};
+    (base || []).forEach(function (id) { b[id] = 1; });
+    mine.forEach(function (x) { m[idOf(x)] = x; });
+    var t = {}; (theirs || []).forEach(function (x) { t[idOf(x)] = x; });
+    mine.forEach(function (x) {
+      var id = idOf(x); seen[id] = 1;
+      if (b[id] && !t[id]) return; // apagado noutro aparelho
+      out.push(x);
+    });
+    (theirs || []).forEach(function (x) {
+      var id = idOf(x); if (seen[id]) return;
+      if (b[id] && !m[id]) return; // apagado aqui
+      out.push(x);
+    });
+    return out;
+  }
+  function merge(base, mine, theirs) {
+    if (!theirs) return mine;
+    var out = { v: 1, settings: {} }, bs = base.settings || {};
+    Object.keys(LISTS).concat(["trips"]).forEach(function (n) { out[n] = mergeList(base.keys && base.keys[n], mine[n] || [], theirs[n]); });
+    var ks = {}; Object.keys(mine.settings).concat(Object.keys(theirs.settings || {})).forEach(function (k) { ks[k] = 1; });
+    Object.keys(ks).forEach(function (k) {
+      if (own(k)) return;
+      var changedHere = JSON.stringify(mine.settings[k]) !== JSON.stringify(bs[k]);
+      var v = changedHere || !(k in (theirs.settings || {})) ? mine.settings[k] : theirs.settings[k];
+      if (v !== undefined) out.settings[k] = v;
+    });
+    return out;
+  }
+  function snapshot(doc) {
+    var keys = {};
+    Object.keys(LISTS).concat(["trips"]).forEach(function (n) { keys[n] = (doc[n] || []).map(idOf); });
+    RC.save(BASE, { settings: doc.settings, keys: keys });
+  }
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+  // escreve neste aparelho o que mudou; devolve true se mudou alguma coisa
+  function apply(mine, doc) {
+    var changed = false, jobs = [];
+    Object.keys(LISTS).forEach(function (n) { if (!same(mine[n], doc[n])) { RC.save(LISTS[n], doc[n]); changed = true; } });
+    if (!same(mine.settings, doc.settings)) {
+      Object.keys(S).forEach(function (k) { if (!own(k) && !(k in doc.settings)) delete S[k]; });
+      Object.assign(S, doc.settings); RC.saveSettings(); changed = true;
+    }
+    var had = {}; mine.trips.forEach(function (t) { had[t.id] = t; });
+    var keep = {};
+    doc.trips.forEach(function (t) { keep[t.id] = 1; if (!had[t.id] || !same(had[t.id], t)) { jobs.push(RC.db.set("trips", t.id, t)); changed = true; } });
+    mine.trips.forEach(function (t) { if (!keep[t.id]) { jobs.push(RC.db.del("trips", t.id)); changed = true; } });
+    return Promise.all(jobs).then(function () { return changed; });
+  }
+
+  // mostrar os dados novos: recarrega a app, mas nunca a meio de uma viagem
+  function refresh() {
+    if (RC.nav && RC.nav.active && RC.nav.active()) { setTimeout(refresh, 60e3); return; }
+    try { sessionStorage.setItem("motonav_conta_msg", "1"); } catch (e) { /* nada */ }
+    RC.conta._reload();
+  }
+
+  function sync() {
+    var c = cur();
+    if (!c || !navigator.onLine) return Promise.resolve(false);
+    if (busy) return busy;
+    // a meio de uma viagem não mexe em nada (as funções guardam a sua cópia na memória): fica para depois
+    if (RC.nav && RC.nav.active && RC.nav.active()) { later(60e3); return Promise.resolve(false); }
+    info({ state: "sync" }); status();
+    busy = Promise.all([pull(c), local()]).then(function (r) {
+      var theirs = r[0], mine = r[1], base = RC.load(BASE, {});
+      var doc = merge(base, mine, theirs);
+      var write = !same(doc, theirs) ? push(c, doc) : Promise.resolve();
+      return write.then(function () { return apply(mine, doc); }).then(function (changed) {
+        snapshot(doc);
+        info({ state: "ok", at: Date.now(), err: "" });
+        if (changed) refresh();
+        return changed;
+      });
+    }).catch(function (e) {
+      info({ state: "erro", err: e && e.message === "token" ? "token" : e && e.message === "gist" ? "gist" : "rede" });
+      return false;
+    }).then(function (v) { busy = null; status(); later(15 * 60e3); return v; });
+    return busy;
+  }
+  function later(ms) { clearTimeout(timer); if (cur()) timer = setTimeout(sync, ms); }
+
+  /* ---------- criar, entrar, sair ---------- */
+  function create(token) {
+    token = String(token || "").trim();
+    if (!/^[A-Za-z0-9_]{20,255}$/.test(token)) { RC.toast("Esse token não parece do GitHub."); return Promise.resolve(false); }
+    var chave = b64u(crypto.getRandomValues(new Uint8Array(32)));
+    var c0 = { token: token, chave: chave };
+    return local().then(function (mine) {
+      return seal(c0, mine).then(function (t) {
+        var files = {}; files[FILE] = { content: t };
+        return gh(c0, "POST", API, { description: "Rota Curva (cifrado)", public: false, files: files });
+      }).then(function (g) {
+        var code = "rc1:" + g.id + ":" + token + ":" + chave;
+        RC.save(CODE, code); snapshot(mine); info({ state: "ok", at: Date.now(), err: "" });
+        RC.toast("✓ Conta criada", 3000); status(); later(15 * 60e3);
+        return true;
+      });
+    }).catch(function (e) { RC.toast(e && e.message === "token" ? "O GitHub recusou o token (precisa de \"gist\")." : "Sem ligação ao GitHub."); return false; });
+  }
+  function join(txt) {
+    var c = parse(txt);
+    if (!c) { RC.toast("Esse código não é de uma conta Rota Curva."); return Promise.resolve(false); }
+    // a 1.ª vez neste aparelho: junta tudo (nada é apagado), daí a base vazia
+    RC.save(CODE, c.code); RC.save(BASE, {}); info({ state: "sync", err: "" });
+    return sync().then(function () { RC.toast("✓ Conta ligada", 3000); status(); return true; });
+  }
+  function leave() {
+    localStorage.removeItem(CODE); localStorage.removeItem(BASE); localStorage.removeItem(INFO); clearTimeout(timer); status();
+  }
+
+  /* ---------- QR para mostrar o código ---------- */
+  var QRLIB = "https://unpkg.com/qrcode-generator@1.4.4/qrcode.js";
+  function showCode() {
+    var c = cur(); if (!c) return;
+    new Promise(function (ok, no) {
+      if (window.qrcode) return ok();
+      var sc = document.createElement("script"); sc.src = QRLIB; sc.onload = function () { ok(); }; sc.onerror = no;
+      document.head.appendChild(sc);
+    }).then(function () {
+      var q = window.qrcode(0, "L"); q.addData(c.code); q.make();
+      var box = document.createElement("div");
+      box.className = "ld-scan conta-qr";
+      box.innerHTML = '<div class="conta-qr-card"><img alt="QR da conta"><div class="conta-qr-btns"><button class="btn-secondary thin conta-copy">Copiar código</button>' +
+        '<button class="btn-secondary thin conta-x">Fechar</button></div></div>';
+      box.querySelector("img").src = q.createDataURL(6, 12);
+      document.body.appendChild(box);
+      box.querySelector(".conta-x").addEventListener("click", function () { box.remove(); });
+      box.querySelector(".conta-copy").addEventListener("click", function () { box.remove(); RC.showText("Código da conta", c.code); });
+    }).catch(function () { RC.showText("Código da conta", c.code); });
+  }
+
+  /* ---------- Definições › Conta ---------- */
+  function status() {
+    var el = RC.$("conta-state"); if (!el) return;
+    var c = cur(), i = info(), t = i.at ? new Date(i.at).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }) : "";
+    el.textContent = !c ? "Sem conta" : i.state === "sync" ? "A sincronizar…"
+      : i.state === "erro" ? { token: "Token recusado", gist: "Conta apagada no GitHub", rede: "Sem rede" }[i.err] || "Erro"
+      : "Sincronizado " + t + " ✓";
+    RC.$("conta-off").style.display = c ? "none" : "";
+    RC.$("conta-on").style.display = c ? "" : "none";
+  }
+  var TOKEN_URL = "https://github.com/settings/tokens/new?scopes=gist&description=Rota%20Curva";
+  function askToken() {
+    RC.confirm("Precisas de um token do GitHub só com \"gist\". Abrir o GitHub?", { ok: "Abrir", cancel: "Já tenho" }).then(function (go) {
+      if (go) { if (RC.native) location.href = TOKEN_URL; else window.open(TOKEN_URL, "_blank"); }
+      return RC.prompt("Token do GitHub", "", { ok: "Criar conta", placeholder: "ghp_…" });
+    }).then(function (v) { if (v) create(v); });
+  }
+  function pasteCode() { RC.prompt("Código da conta", "", { ok: "Entrar", placeholder: "rc1:…" }).then(function (v) { if (v) join(v); }); }
+
+  RC.conta = {
+    parse: parse, merge: merge, seal: seal, open: open, sync: sync, create: create, join: join, leave: leave, status: status,
+    linked: function () { return !!cur(); },
+    _reload: function () { location.reload(); },
+    init: function () {
+      RC.$("btn-conta-new").addEventListener("click", askToken);
+      RC.$("btn-conta-qr").addEventListener("click", function () {
+        RC.ldlink.scan(parse).then(function (v) { if (v) join(v); else if (v === false) pasteCode(); });
+      });
+      RC.$("btn-conta-paste").addEventListener("click", pasteCode);
+      RC.$("btn-conta-show").addEventListener("click", showCode);
+      RC.$("btn-conta-sync").addEventListener("click", function () { sync(); });
+      RC.$("btn-conta-out").addEventListener("click", function () {
+        RC.confirm("Sair da conta neste aparelho? Os dados ficam cá e na conta.", { ok: "Sair", danger: true }).then(function (ok) { if (ok) leave(); });
+      });
+      status();
+      try { if (sessionStorage.getItem("motonav_conta_msg")) { sessionStorage.removeItem("motonav_conta_msg"); RC.toast("☁ Dados da conta atualizados", 3500); } } catch (e) { /* nada */ }
+      // ao sair da app (ou desligar o ecrã) manda o que mudou; ao voltar, vai buscar
+      document.addEventListener("visibilitychange", function () { if (cur()) later(document.hidden ? 500 : 3000); });
+      window.addEventListener("online", function () { if (cur()) later(2000); });
+      if (cur()) later(4000);
+    }
+  };
+})(window.RC);

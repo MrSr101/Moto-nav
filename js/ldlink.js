@@ -146,8 +146,9 @@
       };
     });
   }
-  // abre a câmara por cima de tudo; devolve o código lido, null (cancelado) ou false (sem câmara)
-  function scan() {
+  // abre a câmara por cima de tudo (pf = que códigos aceita; por omissão os do LOCK Down); devolve o código lido, null (cancelado) ou false (sem câmara)
+  function scan(pf) {
+    pf = pf || parse;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.resolve(false);
     var box = document.createElement("div"), stream = null, done = false, finish;
     box.className = "ld-scan";
@@ -168,7 +169,7 @@
         (function loop() {
           if (done) return;
           read(video).then(function (vals) {
-            var hit = vals.map(parse).filter(Boolean)[0];
+            var hit = vals.map(pf).filter(Boolean)[0];
             if (hit) end(hit.code); else setTimeout(loop, 150);
           }, function () { setTimeout(loop, 300); });
         })();

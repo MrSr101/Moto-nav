@@ -953,6 +953,46 @@ with sync_playwright() as pw:
     page.click("#btn-close-drawer"); page.wait_for_timeout(200)
     page.evaluate("() => { RC.ldlink.unpair(); window.fetch = __fetch0; RC.settings.lockdownOn = false; delete RC.settings.lockdownSince; RC.saveSettings(); }")
 
+    # conta Rota Curva: mesmos dados em vários aparelhos (Gist secreto, cifrado)
+    m = page.evaluate("""() => { const f = (id, n) => ({ id: id, name: n });
+      const base = { keys: { favs: ['a', 'b', 'c'] }, settings: { theme: 'dark', x: 1 } };
+      const mine = { settings: { theme: 'light', x: 1, ldCode: 'meu' }, favs: [f('a', 'A2'), f('b', 'B'), f('d', 'D')], trips: [] };
+      const theirs = { settings: { theme: 'dark', x: 2, ldCode: 'outro' }, favs: [f('a', 'A'), f('c', 'C'), f('e', 'E')], trips: [] };
+      const r = RC.conta.merge(base, mine, theirs);
+      return { favs: r.favs.map(x => x.id + x.name).sort(), s: r.settings }; }""")
+    check("conta: juntar a três (novo dos dois lados fica, apagado num lado sai, mudado aqui ganha, definições deste aparelho não vão)",
+          m["favs"] == ["aA2", "dD", "eE"] and m["s"] == {"theme": "light", "x": 2}, m)
+    page.evaluate("""() => { window.__gist = null; window.__ghAuth = []; window.__fetch1 = window.fetch; window.__reloads = 0;
+      RC.conta._reload = () => { __reloads++; };
+      window.fetch = (u, o) => { u = String(u); if (u.indexOf('https://api.github.com/gists') !== 0) return __fetch1(u, o);
+        o = o || {}; __ghAuth.push(o.headers && o.headers.Authorization);
+        const files = () => ({ 'rota-curva.txt': { content: __gist, truncated: false } });
+        if (o.method === 'POST') { __gist = JSON.parse(o.body).files['rota-curva.txt'].content; return Promise.resolve(new Response(JSON.stringify({ id: 'abcdef0123456789abcdef', files: files() }))); }
+        if (o.method === 'PATCH') { __gist = JSON.parse(o.body).files['rota-curva.txt'].content; return Promise.resolve(new Response('{}')); }
+        return Promise.resolve(new Response(JSON.stringify({ id: 'abcdef0123456789abcdef', files: files() }))); }; }""")
+    page.evaluate("RC.favorites.add('Casa do teste', [38.7, -9.1])")
+    ok = page.evaluate("RC.conta.create('ghp_' + 'x'.repeat(36))")
+    st = page.evaluate("""async () => { const c = RC.conta.parse(localStorage.getItem('motonav_conta').replace(/"/g, ''));
+      const doc = await RC.conta.open(c, __gist);
+      return { code: !!c, plain: __gist.indexOf('Casa') >= 0, favs: doc.favs.map(f => f.name), ld: 'ldCode' in doc.settings, auth: __ghAuth[0] }; }""")
+    check("conta: criar guarda os dados cifrados no Gist (o GitHub não lê nada)", ok and st["code"] and not st["plain"] and "Casa do teste" in st["favs"] and not st["ld"] and st["auth"] == "Bearer ghp_" + "x" * 36, st)
+    open_settings(page); page.wait_for_timeout(200)
+    check("conta: Definições mostram 'Sincronizado' e os botões da conta", "Sincronizado" in page.inner_text("#conta-state") and page.locator("#btn-conta-show").is_visible() and not page.locator("#btn-conta-new").is_visible())
+    page.click("#btn-close-drawer"); page.wait_for_timeout(200)
+    # outro aparelho juntou uma viagem e um favorito: este vai buscá-los e recarrega
+    page.evaluate("""async () => { const c = RC.conta.parse(RC.load('motonav_conta', ''));
+      const doc = await RC.conta.open(c, __gist);
+      doc.trips.push({ id: 'tOutro', start: 1, end: 2, km: 5, moving: 600, pts: [] });
+      doc.favs.push({ id: 'fOutro', name: 'Do tablet', lat: 39, lon: -8 });
+      __gist = await RC.conta.seal(c, doc); }""")
+    r = page.evaluate("""async () => { await RC.conta.sync(); const t = await RC.db.get('trips', 'tOutro');
+      return { trip: !!t, fav: RC.load('motonav_favorites_v1', []).some(f => f.name === 'Do tablet'), reloads: __reloads }; }""")
+    check("conta: dados de outro aparelho chegam (viagem e favorito) e a app recarrega para os mostrar", r == {"trip": True, "fav": True, "reloads": 1}, r)
+    r = page.evaluate("""async () => { await RC.db.del('trips', 'tOutro'); await RC.conta.sync(); const c = RC.conta.parse(RC.load('motonav_conta', ''));
+      const doc = await RC.conta.open(c, __gist); return { gone: !doc.trips.some(t => t.id === 'tOutro'), reloads: __reloads }; }""")
+    check("conta: apagar aqui apaga na conta (e não recarrega sem precisar)", r == {"gone": True, "reloads": 1}, r)
+    page.evaluate("() => { RC.conta.leave(); window.fetch = __fetch1; }")
+
     # cópia de segurança por link
     page.evaluate("localStorage.removeItem('motonav_favorites_v1')")
     code = page.evaluate("RC.backup.encode(JSON.stringify([['Casa da Avó', 3870000, -914000]]))")

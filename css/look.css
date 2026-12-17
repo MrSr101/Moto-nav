@@ -336,3 +336,8 @@ html[data-theme="light"] .set-sec .seg, html[data-theme="light"] .set-sec .selec
 .ld-scan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .ld-scan-frame { position: relative; width: min(70vw, 300px); aspect-ratio: 1; border: 4px solid #fff; border-radius: 18px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); }
 .ld-scan-x { position: absolute; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); transform: translateX(-50%); min-width: 160px; }
+.conta-qr { background: rgba(0,0,0,.75); }
+.conta-qr-card { background: #fff; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.conta-qr-card img { width: min(78vw, 360px); height: auto; image-rendering: pixelated; }
+.conta-qr-btns { display: flex; gap: 8px; width: 100%; }
+.conta-qr-btns button { flex: 1; }
