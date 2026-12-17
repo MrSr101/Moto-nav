@@ -622,7 +622,7 @@
     RC.$("arrival-title").textContent = "🏁 " + (partial ? "Viagem para " + ride.label + " (terminada antes)" : ride.loop ? "Volta concluída" : "Chegaste a " + ride.label);
     // fica guardada na pasta Viagens (menu ☰ Viagem), onde também se pode apagar
     if (RC.trips && RC.trips.saveNav) RC.trips.saveNav({ id: "n" + ride.t0, kind: "nav", start: ride.t0, end: Date.now(), dest: ride.label, loop: ride.loop,
-      done: !partial, km: ride.km, moving: secs, vmax: ride.vmax, leanL: ride.leanL, leanR: ride.leanR, plan: ride.plan, left: partial ? left : 0, pts: ride.pts.slice() });
+      done: !partial, km: ride.km, moving: secs, stopped: ride.stopped + (ride.stopAt && Date.now() - ride.stopAt > 180000 ? Date.now() - ride.stopAt : 0), vmax: ride.vmax, leanL: ride.leanL, leanR: ride.leanR, plan: ride.plan, left: partial ? left : 0, pts: ride.pts.slice() });
     var cells = [
       ["Distância", ride.km.toFixed(1).replace(".", ",") + " km"],
       ["Tempo", RC.fmtDur(secs)],

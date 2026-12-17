@@ -15,7 +15,19 @@
     RC.$("rec-dot").classList.remove("show");
     RC.db.del("kv", "currentTrip").catch(function () {});
     if (!t || t.km < 1) return;
-    RC.db.set("trips", t.id, t).then(function () { RC.toast("⏺ Volta gravada: " + t.km.toFixed(1).replace(".", ",") + " km", 3500); }).catch(function () {});
+    RC.db.set("trips", t.id, t).then(function () { toLockDown(t); RC.toast("⏺ Volta gravada: " + t.km.toFixed(1).replace(".", ",") + " km", 3500); }).catch(function () {});
+  }
+
+  /* LOCK Down (outra app do David): cada viagem de mota guardada no diário dá pontos lá (o LOCK Down decide:
+     300 por hora em andamento). Só na app Android e só com "LOCK Down" ligado nas Definições, porque o
+     telemóvel não distingue a mota do carro. Só contam viagens que começaram depois de ligar (S.lockdownSince). */
+  function toLockDown(t) {
+    var A = window.RCAndroid;
+    if (!A || !A.lockdown || !S.lockdownOn || !t || !t.end || t.moving < 60 || t.start < (S.lockdownSince || Infinity)) return;
+    var o = { id: t.id, inicio: t.start, fim: t.end, minutos: Math.floor((t.moving - (t.stopped || 0) / 1000) / 60) }; // viagens com rota: sem as paragens longas
+    if (o.minutos < 1) return;
+    if (t.km >= 1) o.km = +t.km.toFixed(2); // as viagens "sem a app" não têm km
+    try { A.lockdown(JSON.stringify(o)); } catch (e) { /* app antiga */ }
   }
 
   function onPosition(latlng, kmh, acc) {
@@ -287,7 +299,7 @@
         return RC.confirm("Andaste de mota " + day + " das " + hhmm(r.s) + " às " + hhmm(r.e) + " (" + min + " min)? A app estava fechada.", { ok: "Sim, andei", cancel: "Não" }).then(function (ok) {
           if (!ok) return next(i + 1);
           var t = { id: "a" + r.s, kind: "auto", start: r.s, end: r.e, pts: [], km: 0, moving: Math.round((r.e - r.s) / 1000), vmax: 0, leanL: 0, leanR: 0, auto: true, dest: "Sem a app" };
-          return RC.db.set("trips", t.id, t).then(function () { RC.toast("⏺ Guardado no diário: " + min + " min (sem trajeto).", 3500); return next(i + 1); });
+          return RC.db.set("trips", t.id, t).then(function () { toLockDown(t); RC.toast("⏺ Guardado no diário: " + min + " min (sem trajeto).", 3500); return next(i + 1); });
         });
       }
       return next(0);
@@ -296,7 +308,7 @@
 
   RC.trips = {
     onPosition: onPosition, askRides: askRides, renderList: renderList, renderNavs: renderNavs, detail: detail,
-    saveNav: function (t) { if (t.km >= 1 || t.done) return RC.db.set("trips", t.id, t).catch(function () {}); }, importGPX: importGPX, exportRoute: exportRoute, toGPX: toGPX, parseGPX: parseGPX,
+    saveNav: function (t) { if (t.km >= 1 || t.done) return RC.db.set("trips", t.id, t).then(function () { toLockDown(t); }).catch(function () {}); }, toLockDown: toLockDown, importGPX: importGPX, exportRoute: exportRoute, toGPX: toGPX, parseGPX: parseGPX,
     clearView: function () { if (viewLayer) { RC.map.removeLayer(viewLayer); viewLayer = null; } },
     current: function () { return cur; },
     tag: function (label) { if (cur) cur.dest = label; },

@@ -339,6 +339,7 @@ public class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart(); visible = true; RideService.setAppVisible(true); startGps(); if (motionWanted) motion(true);
         if (web != null) web.evaluateJavascript("window.RC&&(RC.appHidden=false)", null);
+        LockDown.tentar(this); // manda o que ficou na fila (LOCK Down instalado entretanto)
     }
     @Override protected void onStop() {
         super.onStop();
@@ -694,6 +695,9 @@ public class MainActivity extends Activity {
         // "andaste sem a app?" (Andou.java)
         @JavascriptInterface public String rides() { return Andou.pendentes(MainActivity.this); }
         @JavascriptInterface public void ridesDone(double ate) { Andou.feito(MainActivity.this, (long) ate); }
+        // LOCK Down: viagens de mota dão pontos lá (LockDown.java)
+        @JavascriptInterface public void lockdown(String json) { LockDown.enviar(MainActivity.this, json); }
+        @JavascriptInterface public String lockdownState() { return LockDown.estado(MainActivity.this); }
         @JavascriptInterface public void offDownload(boolean mobile) {
             SemRede.descarregar(MainActivity.this, mobile, () -> ui.post(() -> js("window.RC&&RC.offRoute&&RC.offRoute._status(" + org.json.JSONObject.quote(SemRede.estado(MainActivity.this)) + ")")));
         }

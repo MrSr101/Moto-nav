@@ -102,3 +102,11 @@ multiply no claro) e largura que acompanha o zoom: o David quer que pareça part
   arredondado. Emojis só no mapa (locais, bombas, polícia…) e nas mensagens.
 - Etiquetas em letra normal (nada de MAIÚSCULAS pequenas). Toque: o botão encolhe (`scale(.96)`) e, na app
   Android, vibra de leve (`RC.haptic`). Barras do telemóvel com a cor do tema (`RCAndroid.bars`).
+
+## LOCK Down (dez. 2026)
+- Cada viagem guardada no diário (volta gravada, viagem com rota, "andaste sem a app?" confirmado) vai para o LOCK
+  Down do mesmo telemóvel, que dá 300 pontos por hora em andamento (proporcional, 6 min = 30). Os pontos e as
+  repetidas são decididos lá. Nada vai pela internet, nunca para o telemóvel de outra pessoa.
+- Definições › Ligações: "Dar pontos" vem desligado, porque o Android não distingue a mota do carro. Só contam as
+  viagens que começam depois de ligar (sem horas antigas). A linha só aparece com o LOCK Down instalado.
+- Viagens com rota mandam os minutos sem as paragens longas (> 3 min).

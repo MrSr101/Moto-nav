@@ -288,6 +288,12 @@
     $("btn-gpx-import").addEventListener("click", function () { RC.trips.importGPX(); });
     $("btn-gpx-export").addEventListener("click", function () { RC.trips.exportRoute(); });
     seg("record-seg", function (v) { return (v === "on") === (S.recordTrips !== false); }, function (v) { S.recordTrips = v === "on"; });
+    // LOCK Down: as viagens de mota dão pontos lá (RC.trips.toLockDown). Desligado por omissão: o telemóvel não
+    // distingue a mota do carro. Ao ligar, só contam as viagens a partir desse momento.
+    seg("lockdown-seg", function (v) { return (v === "on") === !!S.lockdownOn; }, function (v) {
+      S.lockdownOn = v === "on";
+      if (S.lockdownOn) S.lockdownSince = Date.now(); else delete S.lockdownSince;
+    });
     seg("loop-style-seg", function (v) { return v === (S.loopStyle || "fast"); }, function (v) { S.loopStyle = v; });
     $("btn-confirm-loop").addEventListener("click", function () {
       closePanel("loop-sheet");
@@ -331,6 +337,14 @@
       RC.offmap.status();
       openPanel("drawer");
       RC.poi.status().then(function (t) { $("data-status").textContent = t; });
+      lockdownStatus();
+    }
+    // linha do LOCK Down: só aparece na app Android com o LOCK Down instalado
+    function lockdownStatus() {
+      var A = window.RCAndroid, st = "sem";
+      if (A && A.lockdownState) try { st = A.lockdownState() || "sem"; } catch (e) { /* app antiga */ }
+      $("lockdown-group").style.display = st === "sem" ? "none" : "";
+      $("lockdown-state").textContent = { ligada: "Ligado ✓", pendente: "Aceita no LOCK Down", desligada: "Desligado no LOCK Down", nova: "Ainda sem viagens" }[st] || st;
     }
     $("btn-settings").addEventListener("click", openSettings);
     $("btn-close-drawer").addEventListener("click", function () { closePanel("drawer"); });

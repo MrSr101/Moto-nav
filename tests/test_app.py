@@ -857,6 +857,32 @@ with sync_playwright() as pw:
     g = page.evaluate("(t) => RC.trips.parseGPX(t)", gpx)
     check("GPX: exporta e volta a ler", len(g["track"]) == 2 and g["name"] == "x", g)
 
+    # LOCK Down: só manda com a opção ligada, só viagens depois de ligar, minutos em andamento sem paragens longas
+    page.evaluate("""() => { window.__ld = []; window.RCAndroid = { lockdown: (j) => __ld.push(JSON.parse(j)), lockdownState: () => 'pendente' };
+      RC.settings.lockdownOn = false; delete RC.settings.lockdownSince; }""")
+    trip = "(o) => RC.trips.toLockDown(Object.assign({ id: 't' + o.s, start: o.s, end: o.s + 3600e3, km: 40.123, moving: 3600 }, o))"
+    page.evaluate(trip, {"s": 1})
+    check("LOCK Down: desligado não manda nada", page.evaluate("__ld.length") == 0)
+    open_settings(page); page.wait_for_timeout(200)
+    check("LOCK Down: linha nas Definições com o estado", page.locator("#lockdown-group").is_visible() and page.inner_text("#lockdown-state") == "Aceita no LOCK Down")
+    page.click("#lockdown-seg button[data-v=on]")
+    now = page.evaluate("Date.now()")
+    page.evaluate(trip, {"s": now - 86400e3})
+    check("LOCK Down: viagens de antes de ligar não contam", page.evaluate("__ld.length") == 0)
+    page.evaluate(trip, {"s": now + 1000, "stopped": 600e3})
+    page.evaluate(trip, {"s": now + 2000, "km": 0, "moving": 359})
+    page.evaluate(trip, {"s": now + 3000, "moving": 30})
+    ld = page.evaluate("__ld")
+    check("LOCK Down: manda id, início, fim, minutos (sem paragens) e km", len(ld) == 2 and ld[0]["minutos"] == 50 and ld[0]["km"] == 40.12 and ld[0]["fim"] - ld[0]["inicio"] == 3600e3, ld)
+    check("LOCK Down: viagem sem km (6 min) vai sem km", ld[1:] and ld[1]["minutos"] == 5 and "km" not in ld[1], ld)
+    page.click("#lockdown-seg button[data-v=off]")
+    check("LOCK Down: desligar apaga o início", page.evaluate("RC.settings.lockdownOn === false && RC.settings.lockdownSince === undefined"))
+    page.evaluate("() => { window.RCAndroid = { lockdownState: () => 'sem' }; }")
+    page.click("#btn-close-drawer"); page.wait_for_timeout(200); open_settings(page); page.wait_for_timeout(200)
+    check("LOCK Down: sem o LOCK Down instalado a linha não aparece", not page.locator("#lockdown-group").is_visible())
+    page.click("#btn-close-drawer"); page.wait_for_timeout(200)
+    page.evaluate("delete window.RCAndroid")
+
     # cópia de segurança por link
     page.evaluate("localStorage.removeItem('motonav_favorites_v1')")
     code = page.evaluate("RC.backup.encode(JSON.stringify([['Casa da Avó', 3870000, -914000]]))")
