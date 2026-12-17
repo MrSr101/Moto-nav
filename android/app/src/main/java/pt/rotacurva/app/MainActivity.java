@@ -193,12 +193,42 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // o telemóvel vai no guiador
-        ui.postDelayed(netWatch, 15000);
+        ui.postDelayed(netWatch, 5000);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF171A1D));
+        makeWeb();
+        sixtyHz();
+        tts = new TextToSpeech(this, st -> {
+            if (st == TextToSpeech.SUCCESS) { tts.setLanguage(new Locale("pt", "PT")); ttsReady = true; }
+        });
+        lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        InstallReceiver.page = this;
+        askPermissions();
+        watchCalls();
+        // aberta pelos recentes (ou recriada pelo Android): o pedido com que a app abriu da última vez (botão do Cardo,
+        // rota partilhada) NÃO se repete. Era isto que a punha a ouvir sozinha ao abrir.
+        Intent first = getIntent();
+        boolean fresh = state == null && first != null && (first.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
+        web.loadUrl(urlFrom(fresh ? first : null));
+        openedByVoice = fresh && isVoice(first);
+        voiceInit();
+        if (fresh && isVoice(first)) { vlog("pedido do Cardo (app fechada)"); ui.postDelayed(this::listen, 300); } // a app abriu pelo botão: o Android só espera uns segundos pelo microfone
+        setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN)); // já foi tratado
+    }
+
+    /* A página (WebView). A parte que corre a página é um processo à parte que o Android, sem esta app à vista,
+       matava para arranjar memória — e a app inteira ia atrás (era isto que "morria" ao sair a meio da viagem).
+       Agora: a página tem a mesma importância da app mesmo escondida e, se o Android a matar na mesma, a app
+       não fecha: abre uma página nova e a viagem continua onde estava (nav.js, viagem guardada). */
+    @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
+    void makeWeb() {
+        if (web != null) {
+            try { ((android.view.ViewGroup) web.getParent()).removeView(web); } catch (Exception e) { /* nada */ }
+            try { web.destroy(); } catch (Exception e) { /* nada */ }
+        }
         web = new WebView(this);
         web.setBackgroundColor(0xFF171A1D); // sem clarão branco ao abrir (a cor das barras da app)
-        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF171A1D));
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         setContentView(web);
-        sixtyHz();
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -209,6 +239,12 @@ public class MainActivity extends Activity {
         s.setUserAgentString(s.getUserAgentString() + " RotaCurvaApp/" + BuildConfigVersion.NAME);
         web.addJavascriptInterface(new Bridge(), "RCAndroid");
         web.setWebViewClient(new WebViewClient() {
+            @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                if (v != web) return true;
+                ui.post(() -> { makeWeb(); web.loadUrl(HOME); if (!visible) js("window.RC&&(RC.appHidden=true)"); });
+                return true; // a app não fecha
+            }
+            @Override public void onPageFinished(WebView v, String url) { ui.postDelayed(MainActivity.this::sendLast, 800); }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
                 if ("mrsr101.github.io".equals(u.getHost()) && u.getPath() != null && u.getPath().startsWith("/Moto-nav")) return false;
@@ -226,22 +262,6 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        tts = new TextToSpeech(this, st -> {
-            if (st == TextToSpeech.SUCCESS) { tts.setLanguage(new Locale("pt", "PT")); ttsReady = true; }
-        });
-        lm = (LocationManager) getSystemService(LOCATION_SERVICE);
-        InstallReceiver.page = this;
-        askPermissions();
-        watchCalls();
-        // aberta pelos recentes (ou recriada pelo Android): o pedido com que a app abriu da última vez (botão do Cardo,
-        // rota partilhada) NÃO se repete. Era isto que a punha a ouvir sozinha ao abrir.
-        Intent first = getIntent();
-        boolean fresh = state == null && first != null && (first.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
-        web.loadUrl(urlFrom(fresh ? first : null));
-        openedByVoice = fresh && isVoice(first);
-        voiceInit();
-        if (fresh && isVoice(first)) { vlog("pedido do Cardo (app fechada)"); ui.postDelayed(this::listen, 300); } // a app abriu pelo botão: o Android só espera uns segundos pelo microfone
-        setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN)); // já foi tratado
     }
 
     /* links abertos ou partilhados para a app */
@@ -294,10 +314,34 @@ public class MainActivity extends Activity {
             lm.removeUpdates(gps);
             if (gpsSlow) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000, 10, gps, Looper.getMainLooper());
             else lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, gps, Looper.getMainLooper());
-            netOn(System.currentTimeMillis() - lastGpsFix > 20000);
-            Location last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-            if (last != null && System.currentTimeMillis() - last.getTime() < 60000) sendPosition(last);
+            netOn(System.currentTimeMillis() - lastGpsFix > 4000);
+            sendLast();
         } catch (Exception e) { /* GPS desligado: tenta outra vez ao voltar à app */ }
+        ensureService();
+    }
+    /* Ao abrir (ou voltar) a app: a última posição que o telemóvel conhece (GPS, Google ou rede, a mais recente,
+       até 10 min) aparece logo no mapa, sem esperar pelo GPS. Repetida quando a página acaba de abrir (antes disso
+       a página ainda não a podia receber — era por isso que ao entrar demorava tanto). */
+    Location lastLoc;
+    @SuppressLint("MissingPermission")
+    void sendLast() {
+        if (lm == null || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return;
+        Location best = lastLoc;
+        try {
+            for (String pr : lm.getProviders(true)) {
+                Location l = lm.getLastKnownLocation(pr);
+                if (l != null && (best == null || l.getTime() > best.getTime() + 2000 || (l.getTime() >= best.getTime() - 2000 && l.getAccuracy() < best.getAccuracy()))) best = l;
+            }
+        } catch (Exception e) { /* nada */ }
+        if (best == null || System.currentTimeMillis() - best.getTime() > 600000) return;
+        if (System.currentTimeMillis() - lastGpsFix < 3000) return; // o GPS já está a dar posições
+        sendPosition(best, true);
+    }
+    /* a notificação fixa (RideService) está sempre lá com a app aberta; precisa da autorização de localização */
+    void ensureService() {
+        if (RideService.me != null) return;
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return;
+        try { RideService.appVisible = visible; startForegroundService(new Intent(this, RideService.class)); } catch (Exception e) { /* tenta outra vez ao voltar */ }
     }
     long lastGpsFix = 0;
     /* Localização pela rede (Wi-Fi/antenas) só enquanto o GPS não dá posição (ao arrancar, túneis, dentro de casa):
@@ -312,32 +356,41 @@ public class MainActivity extends Activity {
     @SuppressLint("MissingPermission")
     void netOn(boolean on) {
         try {
-            if (on && !netActive && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 0, net, Looper.getMainLooper()); netActive = true;
+            if (on && !netActive) {
+                String pr = Build.VERSION.SDK_INT >= 31 && lm.hasProvider(LocationManager.FUSED_PROVIDER) ? LocationManager.FUSED_PROVIDER
+                    : lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ? LocationManager.NETWORK_PROVIDER : null;
+                if (pr == null) return;
+                lm.requestLocationUpdates(pr, 1000, 0, net, Looper.getMainLooper()); netActive = true;
             } else if (!on && netActive) { lm.removeUpdates(net); netActive = false; }
         } catch (Exception e) { /* sem permissão ou sem rede: fica só o GPS */ }
     }
     final Runnable netWatch = new Runnable() {
         @Override public void run() {
-            if (visible || riding) netOn(System.currentTimeMillis() - lastGpsFix > 20000);
-            ui.postDelayed(this, 15000);
+            if (visible || riding) netOn(System.currentTimeMillis() - lastGpsFix > 6000);
+            ui.postDelayed(this, 5000);
         }
     };
-    void sendPosition(Location l) {
+    void sendPosition(Location l) { sendPosition(l, false); }
+    void sendPosition(Location l, boolean old) {
         boolean isGps = LocationManager.GPS_PROVIDER.equals(l.getProvider());
-        if (isGps) { lastGpsFix = System.currentTimeMillis(); if (netActive) netOn(false); }
-        else if (System.currentTimeMillis() - lastGpsFix < 10000) return; // há GPS: ignora a rede (menos precisa)
+        if (!old) {
+            if (isGps) { lastGpsFix = System.currentTimeMillis(); if (netActive) netOn(false); }
+            else if (System.currentTimeMillis() - lastGpsFix < 10000) return; // há GPS: ignora a rede (menos precisa)
+            lastLoc = l;
+        }
+        if (web == null) return;
         String js = String.format(Locale.US,
             "window.RC&&RC.onPosition&&RC.onPosition({coords:{latitude:%.7f,longitude:%.7f,accuracy:%.1f,speed:%s,heading:%s,altitude:%s},timestamp:%d})",
             l.getLatitude(), l.getLongitude(), l.hasAccuracy() ? l.getAccuracy() : 50f,
-            l.hasSpeed() ? String.format(Locale.US, "%.2f", l.getSpeed()) : "null",
-            l.hasBearing() && l.hasSpeed() && l.getSpeed() > 1 ? String.format(Locale.US, "%.1f", l.getBearing()) : "null",
-            l.hasAltitude() ? String.format(Locale.US, "%.1f", l.getAltitude()) : "null", l.getTime());
+            !old && l.hasSpeed() ? String.format(Locale.US, "%.2f", l.getSpeed()) : "null",
+            !old && l.hasBearing() && l.hasSpeed() && l.getSpeed() > 1 ? String.format(Locale.US, "%.1f", l.getBearing()) : "null",
+            l.hasAltitude() ? String.format(Locale.US, "%.1f", l.getAltitude()) : "null", old ? System.currentTimeMillis() : l.getTime());
         web.evaluateJavascript(js, null);
     }
 
     @Override protected void onStart() {
-        super.onStart(); visible = true; RideService.setAppVisible(true); startGps(); if (motionWanted) motion(true);
+        super.onStart(); visible = true; RideService.setAppVisible(true); ui.removeCallbacks(gpsOff); ui.removeCallbacks(hiddenTick);
+        startGps(); if (motionWanted) motion(true);
         if (web != null) web.evaluateJavascript("window.RC&&(RC.appHidden=false)", null);
         LockDown.tentar(this); // manda o que ficou na fila (LOCK Down instalado entretanto)
     }
@@ -347,10 +400,22 @@ public class MainActivity extends Activity {
         // ecrã apagado ou outra app à frente: a página continua a gravar, mas não mexe no mapa (poupa bateria)
         if (web != null) web.evaluateJavascript("window.RC&&(RC.appHidden=true)", null);
         if (motionOn) motion(false); // sem ecrã não há inclinómetro para desenhar
-        if (!riding) { lm.removeUpdates(gps); netOn(false); } // parado e fora da app: não gasta bateria
+        // parado e fora da app: o GPS desliga-se 3 min depois (saídas curtas: ao voltar a posição já lá está)
+        if (!riding) ui.postDelayed(gpsOff, 180000);
+        ui.postDelayed(hiddenTick, 2000);
     }
+    final Runnable gpsOff = () -> { if (!visible && !riding) { lm.removeUpdates(gps); netOn(false); } };
+    /* com a app escondida o navegador quase para os relógios da página: é a app que lhe pede, de 2 em 2 s, para
+       atualizar a notificação e o atalho por cima (js/android.js) */
+    final Runnable hiddenTick = new Runnable() {
+        @Override public void run() {
+            if (visible) return;
+            js("window.RC&&RC.androidApp&&RC.androidApp._tick&&RC.androidApp._tick()");
+            ui.postDelayed(this, 2000);
+        }
+    };
     @Override protected void onDestroy() {
-        lm.removeUpdates(gps); netOn(false); ui.removeCallbacks(netWatch);
+        lm.removeUpdates(gps); netOn(false); ui.removeCallbacks(netWatch); ui.removeCallbacks(hiddenTick); ui.removeCallbacks(gpsOff);
         if (tts != null) tts.shutdown();
         if (listening) voiceDone(); // não deixa o Cardo preso
         if (sr != null) sr.destroy();
@@ -663,10 +728,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void overlayTest() {
             ui.post(() -> {
                 if (riding) return;
-                Intent i = new Intent(MainActivity.this, RideService.class).putExtra("title", "Teste do atalho").putExtra("text", "Toca aqui para voltar ao mapa");
+                Intent i = new Intent(MainActivity.this, RideService.class).putExtra("title", "Rota Curva").putExtra("text", "Teste do atalho · toca para voltar ao mapa").putExtra("teste", true);
                 RideService.appVisible = visible;
-                startForegroundService(i);
-                ui.postDelayed(() -> { if (!riding) stopService(new Intent(MainActivity.this, RideService.class)); }, 25000);
+                try { startForegroundService(i); } catch (Exception e) { return; }
+                ui.postDelayed(() -> { if (!riding) { RideService.info = new org.json.JSONObject(); RideService.refresh(); } }, 25000);
             });
         }
         @JavascriptInterface public void speak(String text, boolean urgent, float rate) {
@@ -720,12 +785,31 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void askOverlay() {
             ui.post(() -> { try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { /* nada */ } });
         }
+        /* o estado da notificação fixa e do atalho por cima (js/android.js, de 2 em 2 s quando muda): JSON + desenhos
+           em PNG (base64, vazios = os mesmos de antes) da seta da próxima viragem e da próxima curva */
+        @JavascriptInterface public void rideInfo(String json, String arrowPng, String curvePng) {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(json);
+                if (arrowPng != null && !arrowPng.isEmpty()) RideService.arrow = png(arrowPng);
+                if (curvePng != null && !curvePng.isEmpty()) RideService.curve = png(curvePng);
+                boolean r = o.optBoolean("riding", false);
+                RideService.info = o; RideService.riding = r;
+                ui.post(() -> {
+                    if (r && !riding) askBattery();
+                    riding = r;
+                    if (RideService.me == null) ensureService(); else RideService.refresh();
+                });
+            } catch (Exception e) { /* nada */ }
+        }
+        // a página abriu: manda já a última posição conhecida
+        @JavascriptInterface public void ready() { ui.post(MainActivity.this::sendLast); }
         @JavascriptInterface public void ride(String title, String text) {
             ui.post(() -> {
                 Intent i = new Intent(MainActivity.this, RideService.class).putExtra("title", title).putExtra("text", text);
                 if (!riding) { riding = true; askBattery(); }
                 RideService.appVisible = visible;
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+                RideService.riding = true;
+                try { startForegroundService(i); } catch (Exception e) { /* sem autorização de localização */ }
             });
         }
         // ícone pequeno da notificação fixa, em PNG (base64) desenhado pela página
@@ -733,7 +817,12 @@ public class MainActivity extends Activity {
             try { byte[] d = android.util.Base64.decode(png, android.util.Base64.DEFAULT); RideService.icon = android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length); } catch (Exception e) { /* fica o anterior */ }
         }
         @JavascriptInterface public void rideStop() {
-            ui.post(() -> { riding = false; stopService(new Intent(MainActivity.this, RideService.class)); });
+            // a notificação fica (está sempre lá com a app aberta); só deixa de manter o telemóvel acordado
+            ui.post(() -> { riding = false; RideService.riding = false; RideService.info = new org.json.JSONObject(); RideService.lastText = ""; RideService.refresh(); });
+        }
+        android.graphics.Bitmap png(String b64) {
+            byte[] d = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+            return android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length);
         }
         @JavascriptInterface public void share(String title, String text, String url) {
             String body = (text == null ? "" : text) + (url == null || url.isEmpty() ? "" : (text == null || text.isEmpty() ? "" : "\n") + url);

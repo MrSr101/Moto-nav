@@ -2242,6 +2242,50 @@ with sync_playwright() as pw:
     check("bateria (app): ecrã ligado a andar, o telemóvel pode apagá-lo parado há muito tempo, e volta ao andar", sc and sc[-1] is False and sc2[-1] is True, sc2)
     ctx2.close()
 
+    # ---------- app 3.0: notificação sempre lá, atalho por cima com seta/curva, viagem retomada ----------
+    ctx3 = browser.new_context(viewport={"width": 412, "height": 860}, service_workers="block")
+    ctx3.add_init_script(INIT.replace("%LAT0%", str(LAT0)).replace("%LON0%", str(LON0)))
+    ctx3.add_init_script("""window.__info = []; window.__ready = 0; window.RCAndroid = { versionCode: () => 99, speak: () => 0, stopSpeech: () => 0,
+      rideInfo: (j, a, c) => __info.push([JSON.parse(j), a.length, c.length]), ready: () => __ready++, ride: () => { throw new Error('ride antigo'); },
+      rideStop: () => { throw new Error('rideStop antigo'); }, versionName: () => '3.0', canOverlay: () => true, askOverlay: () => 0, overlayTest: () => 0, keepScreen: () => 0 };""")
+    ctx3.route("**/*", handle)
+    p3 = ctx3.new_page(); errs3 = []
+    p3.on("pageerror", lambda e: errs3.append(str(e)))
+    p3.goto("https://app.test/index.html"); p3.wait_for_timeout(2500)
+    check("app 3.0: a página avisa a app que abriu (para mandar logo a última posição)", p3.evaluate("__ready") >= 1)
+    p3.evaluate("RC.androidApp._tick()")
+    i0 = p3.evaluate("__info.length && __info[__info.length - 1][0]")
+    check("app 3.0: notificação fixa mesmo parado e sem rota", i0 and i0["riding"] is False and i0["nav"] is False and i0["title"] == "Rota Curva", i0)
+    rt3 = [ll(0, 0), ll(0, 1500), ll(1500, 1500)]
+    p3.evaluate("(c) => RC.candidateFromCoords(RC.resample(c, 20)).then(cand => RC.nav.start(cand, { dest: c[c.length - 1], label: 'Teste', mode: 'fast' }))", rt3)
+    p3.wait_for_timeout(1000)
+    drive(p3, Path(0, 0).straight(200, step=20), every=1)
+    p3.evaluate("RC.androidApp._tick()"); p3.wait_for_timeout(500)
+    last = p3.evaluate("__info[__info.length - 1]")
+    check("app 3.0: a navegar o atalho tem a seta (PNG), a distância, a chegada e o que falta",
+          last[0]["nav"] and last[0]["riding"] and last[0]["dist"] and last[0]["eta"] and last[0]["left"] and any(x[1] > 100 for x in p3.evaluate("__info")), last)
+    n0 = p3.evaluate("__info.length"); p3.evaluate("RC.androidApp._tick()")
+    check("app 3.0: sem mudanças não manda tudo outra vez", p3.evaluate("__info.length") == n0)
+    # curva no atalho: número 1–6 com a cor e o desenho (o mesmo do ecrã)
+    cv = p3.evaluate("""() => { const b = document.getElementById('curve-box'), g = document.getElementById('curve-grade'), sv = document.getElementById('curve-svg');
+      b._key = '5|12'; b.classList.add('show'); g.textContent = '4'; g.style.color = '#ff8800'; document.getElementById('curve-dist').innerHTML = '120<small>m</small>';
+      sv.setAttribute('viewBox', '0 0 100 100'); sv.innerHTML = '<path class="cv-road" d="M50 100L50 50L90 20"/><path class="cv-curve" style="stroke:#ff8800" d="M50 60L50 50L70 35"/>';
+      return RC.nav.overlayInfo().curve; }""")
+    check("app 3.0: a próxima curva vai para o atalho (número, cor, distância)", cv and cv["grade"] == "4" and cv["dist"] == "120 m", cv)
+    p3.evaluate("RC.androidApp._tick()"); p3.wait_for_timeout(500)
+    last = p3.evaluate("__info[__info.length - 1]")
+    check("app 3.0: o desenho da curva vai em PNG", last[0].get("curve") and last[0]["curve"]["grade"] == "4" and last[2] > 100, last)
+    # a página foi fechada à força a meio: ao abrir outra vez continua a viagem
+    saved = p3.evaluate("!!localStorage.getItem('motonav_viagem')")
+    p3.goto("https://app.test/index.html"); p3.wait_for_timeout(2500)
+    p3.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 12, heading: 0}})" % tuple(ll(0, 220)))
+    p3.wait_for_timeout(300)
+    check("viagem guardada: a página fechada à força continua a viagem ao abrir", saved and p3.evaluate("RC.nav.active() && RC.nav.progress().target.label") == "Teste", saved)
+    p3.evaluate("RC.nav.clear()")
+    check("viagem guardada: terminar apaga-a (não volta sozinha)", not p3.evaluate("!!localStorage.getItem('motonav_viagem')"))
+    check("app 3.0: sem erros", not errs3, errs3)
+    ctx3.close()
+
     check("nenhum erro no fim", not errors, errors)
     browser.close()
 

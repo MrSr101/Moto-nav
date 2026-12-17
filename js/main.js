@@ -27,6 +27,8 @@
     var rotate = st.lastGoodHeading !== null && RC.headingUp() && RC.mapCanRotate;
 
     var dot = RC.$("gps-dot"); if (dot) dot.classList.add("ok");
+    // a página foi fechada à força a meio de uma viagem: continua onde estavas (nav.js, viagem guardada)
+    if (!RC.nav.active() && RC.nav.restore) RC.nav.restore();
     if (RC.nav.active()) RC.nav.onPosition(latlng);
     else {
       var t = RC.$("status-text"), h = "<b>GPS</b> ±" + Math.round(c.accuracy) + " m";

@@ -29,9 +29,12 @@
     return Promise.resolve();
   };
 
-  /* ícone pequeno da notificação fixa (barra de cima do telemóvel), vivo como o fogo do LOCK Down:
-     a navegar é a seta da próxima viragem (a mesma do ecrã, rotunda com o n.º da saída); sem rota é a
-     velocidade em números. Desenhado aqui (branco, o Android pinta-o) e passado à app em PNG. */
+  /* Notificação fixa e atalho por cima das outras apps (RideService).
+     App 3.0+ (A.rideInfo): a notificação está SEMPRE lá com a app aberta (se a afastares, volta 5 s depois), com a
+     seta do ícone da app na barra de cima. A navegar, a notificação e o atalho mostram a seta da próxima viragem
+     (a mesma do ecrã, rotunda com o n.º da saída), a distância, a estrada, a próxima curva (número 1–6 com a cor e
+     o desenho) e a chegada. Desenhos feitos aqui em PNG; só vão quando mudam (a app guarda o último).
+     Apps antigas: ícone vivo (A.rideIcon) e notificação só a andar (A.ride / A.rideStop). */
   var iconCache = {};
   function notifIcon() {
     var n = RC.nav.notifIcon && RC.nav.notifIcon();
@@ -39,33 +42,83 @@
     var v = Math.round(RC.state.lastSpeedKmh || 0);
     return { key: "v" + v, num: String(v) };
   }
+  function svgPng(markup, N, done) {
+    var img = new Image(), cv = document.createElement("canvas");
+    cv.width = cv.height = N;
+    img.onload = function () { var png = ""; try { cv.getContext("2d").drawImage(img, 0, 0, N, N); png = cv.toDataURL("image/png").split(",")[1]; } catch (e) { /* nada */ } done(png); };
+    img.onerror = function () { done(""); };
+    img.src = "data:image/svg+xml," + encodeURIComponent(markup);
+  }
+  function arrowSvg(inner, N) {
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="' + N + '" height="' + N +
+      '" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" color="#fff" font-family="sans-serif">' + inner + "</svg>";
+  }
+  // a próxima curva como no ecrã (estrada cinzenta, a curva com a cor da gravidade, tu em lilás)
+  function curveSvg(c, N) {
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + c.view + '" width="' + N + '" height="' + N + '"><style>' +
+      ".cv-road,.cv-curve,.cv-edge{fill:none;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}" +
+      ".cv-road{stroke:#59626A;stroke-width:12px}.cv-edge{stroke:#000;stroke-width:19px}.cv-curve{stroke-width:13px}" +
+      ".cv-you{fill:#A994FF;stroke:#171A1D;stroke-width:3px;vector-effect:non-scaling-stroke}</style>" + c.svg + "</svg>";
+  }
   function drawIcon(ic, done) {
     if (!A.rideIcon) { done(null); return; }
     if (iconCache.key === ic.key) { done(iconCache.png); return; }
-    var N = 96, cv = document.createElement("canvas"), g;
-    cv.width = cv.height = N; g = cv.getContext("2d");
-    function out() { var png = ""; try { png = cv.toDataURL("image/png").split(",")[1]; } catch (e) { /* nada */ } iconCache = { key: ic.key, png: png }; done(png); }
+    var N = 96, cv, g;
+    function keep(png) { iconCache = { key: ic.key, png: png }; done(png); }
     if (ic.num != null) {
+      cv = document.createElement("canvas"); cv.width = cv.height = N; g = cv.getContext("2d");
       g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
       g.font = "700 " + (ic.num.length > 2 ? 58 : 80) + "px 'Barlow Condensed', sans-serif";
       g.fillText(ic.num, N / 2, N / 2 + 4);
-      out(); return;
+      var png = ""; try { png = cv.toDataURL("image/png").split(",")[1]; } catch (e) { /* nada */ }
+      keep(png); return;
     }
-    var img = new Image();
-    img.onload = function () { g.drawImage(img, 0, 0, N, N); out(); };
-    img.onerror = function () { done(null); };
-    img.src = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="' + N + '" height="' + N +
-      '" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" color="#fff" font-family="sans-serif">' + ic.svg + "</svg>");
+    svgPng(arrowSvg(ic.svg, N), N, function (p) { if (p) keep(p); else done(null); });
   }
 
-  /* notificação fixa: liga ao começar a andar (navegar, gravar volta ou > 8 km/h), atualiza de 10 em 10 s e
-     sai 2 min depois de deixares de andar (paragens curtas não a fazem desaparecer) */
+  /* o estado para a app: riding = a andar (a navegar, a gravar uma volta ou > 8 km/h; fica mais 2 min depois de
+     parares). A andar a app mantém o telemóvel acordado e mostra o atalho por cima ao saíres. */
+  function state(riding) {
+    var o = RC.nav.active() && RC.nav.overlayInfo ? RC.nav.overlayInfo() : null, kmh = Math.round(RC.state.lastSpeedKmh || 0);
+    var d = { riding: riding, nav: !!o, speed: RC.state.lastLatLng ? String(kmh) : "" };
+    if (o) {
+      d.dist = o.dist; d.road = o.road; d.left = o.left; d.eta = o.eta; d.dur = o.dur; d.arrowKey = o.arrow.key; d._arrow = o.arrow.svg;
+      if (o.curve) { d.curve = { grade: o.curve.grade, color: o.curve.color, dist: o.curve.dist, key: o.curve.key + "|" + o.curve.view }; d._curve = o.curve; }
+      d.title = o.dist + (o.road ? " · " + o.road : "");
+      d.text = (o.curve ? "Curva " + (o.curve.grade || "") + " a " + o.curve.dist + " · " : "") + "Chegada " + o.eta + " · faltam " + o.left;
+    } else {
+      d.title = "Rota Curva";
+      d.text = riding ? RC.navBackground.text() + (RC.state.lastLatLng ? " · " + kmh + " km/h" : "") : (RC.state.lastLatLng ? "GPS ativo · toca para abrir o mapa" : "Toca para abrir o mapa");
+    }
+    return d;
+  }
+  var sentArrow = "", sentCurve = "", sentJson = "", sentT = 0;
+  function sendInfo(d) {
+    var arrowSvgIn = d._arrow, curve = d._curve, png1 = "", png2 = "";
+    delete d._arrow; delete d._curve;
+    var json = JSON.stringify(d);
+    if (json === sentJson && Date.now() - sentT < 30000) return;
+    sentJson = json; sentT = Date.now();
+    function go() { try { A.rideInfo(json, png1, png2); } catch (e) { /* nada */ } }
+    var needArrow = d.arrowKey && d.arrowKey !== sentArrow, needCurve = d.curve && d.curve.key !== sentCurve;
+    if (!needArrow && !needCurve) { go(); return; }
+    var N = 160;
+    svgPng(needArrow ? arrowSvg(arrowSvgIn, N) : "<svg xmlns='http://www.w3.org/2000/svg'/>", N, function (p) {
+      if (needArrow && p) { png1 = p; sentArrow = d.arrowKey; }
+      if (!needCurve) { go(); return; }
+      svgPng(curveSvg(curve, N), N, function (q) { if (q) { png2 = q; sentCurve = d.curve.key; } go(); });
+    });
+  }
+
   var on = false, idleSince = 0, overlayAskedNow = false, phoneAskedNow = false, lastSent = "", lastSentT = 0;
   function tick() {
     var nb = RC.navBackground;
     if (!nb || !nb.riding) return;
-    if (nb.riding()) {
-      idleSince = 0; on = true;
+    var moving = nb.riding();
+    if (moving) { idleSince = 0; on = true; }
+    else if (on) { if (!idleSince) idleSince = Date.now(); if (Date.now() - idleSince > 120000) { on = false; lastSent = ""; if (!A.rideInfo) try { A.rideStop(); } catch (e) {} } }
+    if (A.rideInfo) sendInfo(state(on));
+    else if (moving) {
       var title = RC.nav.active() ? "🏍️ Rota Curva — a navegar" : "🏍️ Rota Curva", text = nb.text();
       var ic = notifIcon();
       if (title + text + ic.key !== lastSent || Date.now() - lastSentT > 30000) {
@@ -75,24 +128,22 @@
           try { A.ride(title, text); } catch (e) {}
         });
       }
-      // voltar ao mapa sozinho depois de atender/desligar uma chamada (precisa de "Telefone")
-      if (!S.phoneAsked && !phoneAskedNow && A.canPhone && !A.canPhone() && (!A.canOverlay || A.canOverlay())) {
-        phoneAskedNow = true;
-        RC.ask("📞 Voltar ao mapa sozinho quando atendes ou desligas uma chamada?", [
-          ["Sim", function () { S.phoneAsked = true; RC.saveSettings(); A.askPhone(); }],
-          ["Não", function () { S.phoneAsked = true; RC.saveSettings(); }]], 30000);
-      }
-      // uma vez: autorizar o atalho por cima das outras apps (como o Waze; aparece numa chamada, por exemplo)
-      // (fica marcado só quando respondes: se o aviso for tapado por outro, volta a perguntar na viagem seguinte)
-      if (!S.overlayAsked && !overlayAskedNow && A.canOverlay && !A.canOverlay()) {
-        overlayAskedNow = true;
-        RC.ask("🏍️ Mostrar um atalho da Rota Curva por cima das outras apps (numa chamada, por exemplo)?", [
-          ["Sim", function () { S.overlayAsked = true; RC.saveSettings(); A.askOverlay(); }],
-          ["Não", function () { S.overlayAsked = true; RC.saveSettings(); }]], 30000);
-      }
-    } else if (on) {
-      if (!idleSince) idleSince = Date.now();
-      if (Date.now() - idleSince > 120000) { on = false; lastSent = ""; try { A.rideStop(); } catch (e) {} }
+    }
+    if (!moving) return;
+    // voltar ao mapa sozinho depois de atender/desligar uma chamada (precisa de "Telefone")
+    if (!S.phoneAsked && !phoneAskedNow && A.canPhone && !A.canPhone() && (!A.canOverlay || A.canOverlay())) {
+      phoneAskedNow = true;
+      RC.ask("📞 Voltar ao mapa sozinho quando atendes ou desligas uma chamada?", [
+        ["Sim", function () { S.phoneAsked = true; RC.saveSettings(); A.askPhone(); }],
+        ["Não", function () { S.phoneAsked = true; RC.saveSettings(); }]], 30000);
+    }
+    // uma vez: autorizar o atalho por cima das outras apps (como o Waze; aparece numa chamada, por exemplo)
+    // (fica marcado só quando respondes: se o aviso for tapado por outro, volta a perguntar na viagem seguinte)
+    if (!S.overlayAsked && !overlayAskedNow && A.canOverlay && !A.canOverlay()) {
+      overlayAskedNow = true;
+      RC.ask("🏍️ Mostrar um atalho da Rota Curva por cima das outras apps (numa chamada, por exemplo)?", [
+        ["Sim", function () { S.overlayAsked = true; RC.saveSettings(); A.askOverlay(); }],
+        ["Não", function () { S.overlayAsked = true; RC.saveSettings(); }]], 30000);
     }
   }
 
@@ -122,7 +173,9 @@
       else RC.toast("Não consegui atualizar. Tenta mais tarde.", 4000);
     },
     init: function () {
-      setInterval(tick, 5000);
+      // de 2 em 2 s (com a app escondida quem chama é a app Android, porque o navegador quase para os relógios)
+      setInterval(tick, 2000);
+      if (A.ready) try { A.ready(); } catch (e) { /* app antiga */ }
       // Definições (só na app): atalho por cima das outras apps (aparece durante uma viagem) e atualizações
       var g = RC.$("overlay-group"), b = RC.$("btn-overlay"), bt = RC.$("btn-overlay-test"), bu = RC.$("btn-app-update");
       // só aparece o que falta autorizar (o que já está feito sai, para não ocupar espaço); "Testar" só até o usares
@@ -145,6 +198,6 @@
       setTimeout(function () { checkUpdate(false); }, 15000);
       setInterval(function () { checkUpdate(false); }, 6 * 3600e3);
     },
-    _tick: tick, _icon: drawIcon
+    _tick: tick, _icon: drawIcon, _state: state
   };
 })(window.RC);
