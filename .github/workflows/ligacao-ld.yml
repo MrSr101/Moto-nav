@@ -1,0 +1,18 @@
+name: Ligação ao LOCK Down (relé)
+
+# Testa a ligação ld1 com o site publicado e o ntfy.sh a sério, com um código de teste (não dá pontos a ninguém).
+on:
+  workflow_dispatch:
+
+jobs:
+  ligacao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright==1.49.1 cryptography && python -m playwright install --with-deps chromium
+      - name: Relé ntfy.sh aceita o site (CORS)
+        run: curl -s -D - -o /dev/null -X OPTIONS -H "Origin: https://mrsr101.github.io" -H "Access-Control-Request-Method: POST" https://ntfy.sh/teste | grep -i "^HTTP\|access-control-allow-origin"
+      - run: python tools/ligacao_ld.py
