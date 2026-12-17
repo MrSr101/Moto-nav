@@ -2128,7 +2128,7 @@ with sync_playwright() as pw:
     ctx2 = browser.new_context(viewport={"width": 412, "height": 860}, service_workers="block")
     ctx2.add_init_script(INIT.replace("%LAT0%", str(LAT0)).replace("%LON0%", str(LON0)))
     ctx2.add_init_script("""window.__calls = []; window.RCAndroid = { versionCode: () => 1, speak: (t, u, r) => __calls.push(['speak', t, u]), stopSpeech: () => __calls.push(['stop']),
-      ride: (t, x) => __calls.push(['ride', t, x]), rideStop: () => __calls.push(['rideStop']), share: (a, b, c) => __calls.push(['share', a, b, c]),
+      ride: (t, x) => __calls.push(['ride', t, x]), rideIcon: (p) => __calls.push(['icon', p]), rideStop: () => __calls.push(['rideStop']), share: (a, b, c) => __calls.push(['share', a, b, c]),
       openUrl: (u) => __calls.push(['open', u]), saveFile: (n, t, m) => { __calls.push(['save', n, m]); return true; },
       motion: (on) => __calls.push(['motion', on]), keepScreen: (on) => __calls.push(['screen', on]), versionName: () => '1.3', canOverlay: () => true, askOverlay: () => 0, overlayTest: () => 0 };
       navigator.geolocation.watchPosition = () => { window.__webgps = true; return 1; };""")
@@ -2148,6 +2148,14 @@ with sync_playwright() as pw:
     kinds = [c[0] for c in calls]
     check("app Android: voz do Android, ficheiros em Transferências, partilha e notificação fixa ao andar",
           ["speak", "Olá", True] in calls and "save" in kinds and "share" in kinds and "ride" in kinds and not errs2, [calls, errs2])
+    # ícone vivo da notificação: sem rota a velocidade, a navegar a seta da próxima viragem (PNG branco)
+    ics = [c[1] for c in calls if c[0] == "icon"]
+    check("notificação: ícone pequeno vivo (PNG) antes da notificação", ics and ics[0] and kinds.index("icon") < kinds.index("ride"), kinds)
+    arr = p2.evaluate("""() => new Promise(r => RC.androidApp._icon({key: 't', svg: RC.nav.turnSvg('↱')}, (png) => {
+      const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+        const d = g.getImageData(0, 0, 96, 96).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 128) n++; r(n); }; im.src = 'data:image/png;base64,' + png; }))""")
+    check("notificação: a seta da viragem fica desenhada no ícone", 300 < arr < 4000, arr)
+    check("notificação: sem rota não há seta (fica a velocidade)", p2.evaluate("RC.nav.notifIcon() === null"))
     # bateria: ecrã ligado a andar; parado há 6 min (sem rota) deixa o telemóvel apagá-lo; ao andar volta
     p2.evaluate("RC.power._set(Date.now() - 6 * 60000)")
     p2.evaluate("RC.onPosition({coords: {latitude: %f, longitude: %f, accuracy: 5, speed: 0, heading: null}})" % (LAT0, LON0))

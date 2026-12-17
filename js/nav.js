@@ -825,6 +825,12 @@
       if (!n) return "Segue até ao destino. Faltam " + RC.sayDist(Math.max(0, Math.round((R.meta.total - (R.lastAlong || 0)) / 100) * 100)) + ".";
       return "Daqui a " + RC.sayDist(Math.max(20, Math.round(n.ahead / 50) * 50)) + ", " + n.tn.say.charAt(0).toLowerCase() + n.tn.say.slice(1) + ".";
     },
+    // ícone da notificação fixa (app Android): a seta da próxima viragem, igual à do ecrã; null sem viagem
+    notifIcon: function () {
+      if (!R) return null;
+      var n = R.next;
+      return n ? { key: n.tn.icon + "@" + n.tn.ang, svg: turnSvg(n.tn.icon, n.tn.ang) } : { key: "flag", svg: ARROWS.flag };
+    },
     onDetour: function () { return !!(R && R.target.resume); },
     _debug: function () { return R && { strikes: R.offStrikes, rerouting: R.rerouting, arrived: R.arrived, along: R.lastAlong, outliers: R.outliers, detourHere: R.detourHere }; },
     coords: function () { return R ? R.coords : null; },

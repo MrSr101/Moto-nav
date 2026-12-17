@@ -26,6 +26,7 @@ import android.widget.TextView;
    em cima uma barra "🏍️ Rota Curva · …" que se arrasta e, com um toque, volta ao mapa. Precisa da
    autorização "Mostrar sobre outras apps" (pedida uma vez pela página). */
 public class RideService extends Service {
+    static volatile android.graphics.Bitmap icon; // ícone pequeno da notificação (MainActivity.rideIcon)
     static final String CH = "viagem";
     static final int ID = 7;
     PowerManager.WakeLock lock;
@@ -96,8 +97,12 @@ public class RideService extends Service {
             new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH) : new Notification.Builder(this);
+        // ícone vivo (seta da próxima viragem ou velocidade), desenhado pela página (android.js)
+        android.graphics.Bitmap ic = icon;
+        if (ic != null) b.setSmallIcon(android.graphics.drawable.Icon.createWithBitmap(ic));
+        else b.setSmallIcon(android.R.drawable.ic_menu_mylocation);
         Notification n = b.setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation).setContentIntent(open)
+            .setContentIntent(open)
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_NAVIGATION).build();
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
         else startForeground(ID, n);

@@ -728,6 +728,10 @@ public class MainActivity extends Activity {
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
             });
         }
+        // ícone pequeno da notificação fixa, em PNG (base64) desenhado pela página
+        @JavascriptInterface public void rideIcon(String png) {
+            try { byte[] d = android.util.Base64.decode(png, android.util.Base64.DEFAULT); RideService.icon = android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length); } catch (Exception e) { /* fica o anterior */ }
+        }
         @JavascriptInterface public void rideStop() {
             ui.post(() -> { riding = false; stopService(new Intent(MainActivity.this, RideService.class)); });
         }

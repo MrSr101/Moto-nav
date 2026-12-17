@@ -29,6 +29,35 @@
     return Promise.resolve();
   };
 
+  /* ícone pequeno da notificação fixa (barra de cima do telemóvel), vivo como o fogo do LOCK Down:
+     a navegar é a seta da próxima viragem (a mesma do ecrã, rotunda com o n.º da saída); sem rota é a
+     velocidade em números. Desenhado aqui (branco, o Android pinta-o) e passado à app em PNG. */
+  var iconCache = {};
+  function notifIcon() {
+    var n = RC.nav.notifIcon && RC.nav.notifIcon();
+    if (n) return n;
+    var v = Math.round(RC.state.lastSpeedKmh || 0);
+    return { key: "v" + v, num: String(v) };
+  }
+  function drawIcon(ic, done) {
+    if (!A.rideIcon) { done(null); return; }
+    if (iconCache.key === ic.key) { done(iconCache.png); return; }
+    var N = 96, cv = document.createElement("canvas"), g;
+    cv.width = cv.height = N; g = cv.getContext("2d");
+    function out() { var png = ""; try { png = cv.toDataURL("image/png").split(",")[1]; } catch (e) { /* nada */ } iconCache = { key: ic.key, png: png }; done(png); }
+    if (ic.num != null) {
+      g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.font = "700 " + (ic.num.length > 2 ? 58 : 80) + "px 'Barlow Condensed', sans-serif";
+      g.fillText(ic.num, N / 2, N / 2 + 4);
+      out(); return;
+    }
+    var img = new Image();
+    img.onload = function () { g.drawImage(img, 0, 0, N, N); out(); };
+    img.onerror = function () { done(null); };
+    img.src = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="' + N + '" height="' + N +
+      '" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" color="#fff" font-family="sans-serif">' + ic.svg + "</svg>");
+  }
+
   /* notificação fixa: liga ao começar a andar (navegar, gravar volta ou > 8 km/h), atualiza de 10 em 10 s e
      sai 2 min depois de deixares de andar (paragens curtas não a fazem desaparecer) */
   var on = false, idleSince = 0, overlayAskedNow = false, phoneAskedNow = false, lastSent = "", lastSentT = 0;
@@ -38,9 +67,13 @@
     if (nb.riding()) {
       idleSince = 0; on = true;
       var title = RC.nav.active() ? "🏍️ Rota Curva — a navegar" : "🏍️ Rota Curva", text = nb.text();
-      if (title + text !== lastSent || Date.now() - lastSentT > 30000) {
-        lastSent = title + text; lastSentT = Date.now();
-        try { A.ride(title, text); } catch (e) {}
+      var ic = notifIcon();
+      if (title + text + ic.key !== lastSent || Date.now() - lastSentT > 30000) {
+        lastSent = title + text + ic.key; lastSentT = Date.now();
+        drawIcon(ic, function (png) {
+          if (png && A.rideIcon) try { A.rideIcon(png); } catch (e) { /* app antiga */ }
+          try { A.ride(title, text); } catch (e) {}
+        });
       }
       // voltar ao mapa sozinho depois de atender/desligar uma chamada (precisa de "Telefone")
       if (!S.phoneAsked && !phoneAskedNow && A.canPhone && !A.canPhone() && (!A.canOverlay || A.canOverlay())) {
@@ -112,6 +145,6 @@
       setTimeout(function () { checkUpdate(false); }, 15000);
       setInterval(function () { checkUpdate(false); }, 6 * 3600e3);
     },
-    _tick: tick
+    _tick: tick, _icon: drawIcon
   };
 })(window.RC);
