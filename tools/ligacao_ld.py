@@ -58,8 +58,12 @@ with sync_playwright() as pw:
     page = br.new_page()
     erros = []
     page.on("pageerror", lambda e: erros.append(str(e)))
-    page.on("response", lambda r: "ntfy.sh" in r.url and print("  rede:", r.request.method, r.url.replace(canal, "<canal>"), r.status, (r.text()[:200] if r.request.method == "POST" else "")))
-    page.on("requestfailed", lambda r: "ntfy.sh" in r.url and print("  rede falhou:", r.request.method, r.url.replace(canal, "<canal>"), r.failure))
+    page.on("console", lambda m: m.text.startswith("[ntfy]") and print("  " + m.text.replace(canal, "<canal>")))
+    # cada pedido da app ao ntfy.sh e o que o servidor respondeu
+    page.add_init_script("""(() => { const f0 = window.fetch; window.fetch = function (u, o) { const s = String(u), m = (o && o.method) || 'GET';
+      const p = f0.apply(this, arguments); if (s.indexOf('ntfy.sh') < 0) return p;
+      p.then(r => r.clone().text().then(t => console.log('[ntfy] ' + m + ' ' + s + ' -> ' + r.status + ' ' + t.slice(0, 160))), e => console.log('[ntfy] ' + m + ' ' + s + ' -> erro ' + e));
+      return p; }; })()""")
     t0 = time.time()
     page.goto(SITE + "#ld=" + code)
     page.wait_for_function("window.RC && RC.ldlink && RC.ldlink.linked()", timeout=30000)
