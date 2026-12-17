@@ -28,7 +28,11 @@ with sync_playwright() as pw:
         page.goto(SITE); page.wait_for_function("window.RC && RC.nav && RC.map", timeout=60000)
         print("abrir (%s): %.2f s até a app estar pronta" % (vez, time.time() - t0))
         page.wait_for_timeout(4000); page.close()
+    ctx.close()
     for job in JOBS:
+        ctx = b.new_context(viewport={"width": 412, "height": 860}, is_mobile=True)
+        # sem o mapa de Portugal sem rede (descarrega 40 MB à primeira e baralhava as contas)
+        ctx.route("**/raw.githubusercontent.com/**", lambda r: r.abort())
         page = ctx.new_page(); page.on("dialog", lambda d: d.dismiss())
         page.goto(SITE); page.wait_for_function("window.RC && RC.nav && RC.map", timeout=60000); page.wait_for_timeout(3000)
         page.evaluate("RC.speak = function () {}; RC.lastChoices = null")
@@ -44,9 +48,9 @@ with sync_playwright() as pw:
         else:
             page.evaluate("([a, z, s]) => RC.requestRoute(a, z, 'X', s)", [job[2], job[3], job[4]])
         try:
-            page.wait_for_function("RC.lastChoices || RC.nav.active()", timeout=180000, polling=100)
+            page.wait_for_function("(RC.lastChoices && RC.lastChoices.length) || RC.nav.active()", timeout=180000, polling=100)
         except Exception:
-            print(job[0], ": sem resposta em 3 min"); page.close(); continue
+            print(job[0], ": sem resposta em 3 min"); ctx.close(); continue
         total = time.time() - t0
         cpu = metric(cdp, "ScriptDuration") - cpu0
         hosts = {}
@@ -56,8 +60,10 @@ with sync_playwright() as pw:
             h = hosts.setdefault(urlparse(r.url).hostname, [0, 0.0, 0.0])
             h[0] += 1; h[1] += t["responseEnd"] / 1000; h[2] = max(h[2], t["responseEnd"] / 1000)
         n = page.evaluate("(RC.lastChoices || []).length")
+        page.wait_for_timeout(3000)  # o que a app ainda faz depois de mostrar as opções (trânsito, tempo, relevo…)
+        hosts_late = len(reqs)
         print("\n%s: %.1f s no total, %.1f s de JavaScript, %d opções" % (job[0], total, cpu, n))
         for k, v in sorted(hosts.items(), key=lambda x: -x[1][1]):
             print("   %-32s %3d pedidos  soma %5.1f s  o mais lento %4.1f s" % (k, v[0], v[1], v[2]))
-        page.close()
+        ctx.close()
     b.close()
