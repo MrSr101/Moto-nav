@@ -16,4 +16,10 @@ jobs:
       - name: Relé ntfy.sh aceita o site (CORS)
         run: |
           curl -s -D - -o /dev/null -X OPTIONS -H "Origin: https://mrsr101.github.io" -H "Access-Control-Request-Method: POST" https://ntfy.sh/teste | grep -i "^HTTP\|access-control-allow-origin"
+      - name: POST como o navegador
+        run: |
+          T=rcteste$RANDOM$RANDOM
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36"
+          curl -s -D - -X POST -H "Origin: https://mrsr101.github.io" -H "Content-Type: text/plain;charset=UTF-8" -A "$UA" --data "abc" "https://ntfy.sh/$T?cache=yes"; echo
+          curl -s -D - -X POST -H "Origin: https://mrsr101.github.io" -H "Content-Type: text/plain;charset=UTF-8" -H "Referer: https://mrsr101.github.io/Moto-nav/" -H "Sec-Fetch-Site: cross-site" -H "Sec-Fetch-Mode: cors" -A "$UA" --data "abc" "https://ntfy.sh/$T"; echo
       - run: python tools/ligacao_ld.py
