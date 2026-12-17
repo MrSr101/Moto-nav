@@ -33,14 +33,13 @@ jobs:
           done
           echo "lido: $(curl -s "https://ntfy.sh/$T/json?poll=1&since=all" | jq -c -r .message | tr '\n' ' ')"
           echo "PUT como o navegador: $(curl -s -o /dev/null -w "%{http_code}" -X PUT -H "Origin: https://mrsr101.github.io" -A "$A" --data abc "https://ntfy.sh/$T")"
-      - name: Como o LOCK Down lê (Android, sem Origin) e "since" com um id que já não existe
+      - name: Como o LOCK Down lê (Android, sem Origin)
         run: |
-          T=rcteste$RANDOM$RANDOM; D="Dalvik/2.1.0 (Linux; U; Android 14; SM-A546B Build/UP1A.231005.007)"
-          echo "POST Dalvik: $(curl -s -o /dev/null -w "%{http_code}" -A "$D" -H "Content-Type: text/plain; charset=utf-8" --data um "https://ntfy.sh/$T?cache=yes")"
-          ID=$(curl -s -A "$D" "https://ntfy.sh/$T/json?poll=1&since=all" | jq -r .id | tail -1)
-          curl -s -o /dev/null -A "$D" --data dois "https://ntfy.sh/$T"
-          echo "GET Dalvik since=all: $(curl -s -A "$D" "https://ntfy.sh/$T/json?poll=1&since=all" | jq -c -r .message | tr '\n' ' ')"
-          echo "since=id do 1.º: $(curl -s -A "$D" "https://ntfy.sh/$T/json?poll=1&since=$ID" | jq -c -r .message | tr '\n' ' ')"
-          echo "since=id que não existe: [$(curl -s -A "$D" "https://ntfy.sh/$T/json?poll=1&since=AbCdEfGh1234" | head -c 300 | tr '\n' ' ')]"
-          echo "since=segundos: $(curl -s -A "$D" "https://ntfy.sh/$T/json?poll=1&since=$(( $(date +%s) - 120 ))" | jq -c -r .message | tr '\n' ' ')"
+          T=rcteste$RANDOM$RANDOM
+          curl -s -o /dev/null --data um "https://ntfy.sh/$T?cache=yes"
+          for ua in "Dalvik/2.1.0 (Linux; U; Android 14; SM-A546B Build/UP1A.231005.007)" "okhttp/4.12.0" "curl/8" "Java/17"; do
+            echo "GET ua=$ua -> $(curl -s -w ' [%{http_code}]' -A "$ua" "https://ntfy.sh/$T/json?poll=1&since=all" | head -c 250 | tr '\n' ' ')"
+            echo "POST ua=$ua -> $(curl -s -o /dev/null -w '%{http_code}' -A "$ua" --data x "https://ntfy.sh/$T")"
+          done
+          echo "since=id que não existe: [$(curl -s -w ' [%{http_code}]' "https://ntfy.sh/$T/json?poll=1&since=AbCdEfGh1234" | head -c 300 | tr '\n' ' ')]"
       - run: python tools/ligacao_ld.py
