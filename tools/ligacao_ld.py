@@ -35,8 +35,9 @@ def lidas(ch, espera=40):
     fim = time.time() + espera
     while time.time() < fim:
         with urllib.request.urlopen(NTFY + ch + "/json?poll=1&since=all", timeout=20) as r:
-            out = []
-            for l in r.read().decode().splitlines():
+            out, txt = [], r.read().decode()
+            print("  canal %s: %d linhas" % ("-r" if ch.endswith("-r") else "", len(txt.splitlines())))
+            for l in txt.splitlines():
                 m = json.loads(l)
                 if m.get("event") != "message": continue
                 d = unb64(m["message"].strip())
@@ -57,6 +58,8 @@ with sync_playwright() as pw:
     page = br.new_page()
     erros = []
     page.on("pageerror", lambda e: erros.append(str(e)))
+    page.on("response", lambda r: "ntfy.sh" in r.url and print("  rede:", r.request.method, r.url.replace(canal, "<canal>"), r.status, (r.text()[:200] if r.request.method == "POST" else "")))
+    page.on("requestfailed", lambda r: "ntfy.sh" in r.url and print("  rede falhou:", r.request.method, r.url.replace(canal, "<canal>"), r.failure))
     t0 = time.time()
     page.goto(SITE + "#ld=" + code)
     page.wait_for_function("window.RC && RC.ldlink && RC.ldlink.linked()", timeout=30000)
