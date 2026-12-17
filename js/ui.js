@@ -350,7 +350,7 @@
         : linked ? { espera: "À espera do LOCK Down", ligada: "Ligado ✓", desligada: "Desligado no LOCK Down" }[S.ldState] || "À espera do LOCK Down"
         : "Não ligado";
       $("lockdown-state").textContent = txt;
-      $("lockdown-dev").textContent = RC.ldlink.name().replace("Rota Curva · ", "") + (here ? " · neste telemóvel" : linked ? " · por código" : "");
+      $("lockdown-dev").textContent = RC.ldlink.name().replace("Rota Curva · ", "") + (here ? " · neste telemóvel" : linked ? " · código " + RC.ldlink.canal().slice(0, 4) + "…" : "");
       paintLd();
       $("lockdown-seg").closest(".set-row").style.display = here || linked ? "" : "none";
       // ler o QR também no telemóvel do LOCK Down: o código vai pela conta para os outros aparelhos

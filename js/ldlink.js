@@ -84,7 +84,11 @@
           var f = fila(), pontos = 0, mudou = false;
           os.forEach(function (o) {
             if (!o || o.v !== 1) return;
-            if (o.tipo === "estado") { S.ldState = o.estado; mudou = true; return; }
+            if (o.tipo === "estado") {
+              S.ldState = o.estado; mudou = true;
+              if (S.ldTestAt && Date.now() - S.ldTestAt < 15 * 60e3) { delete S.ldTestAt; RC.toast(o.estado === "desligada" ? "🔒 O LOCK Down respondeu: este aparelho está desligado lá." : "🔒 O LOCK Down respondeu: ligado ✓", 5000); }
+              return;
+            }
             if (!o.id) return;
             var n = f.length;
             f = f.filter(function (x) { return x.o.id !== o.id; });
@@ -117,11 +121,27 @@
     RC.saveSettings(); guardar([]); clearTimeout(timer);
   }
 
-  // "Testar": manda um ping e vê a resposta daqui a uns segundos (o LOCK Down lê o canal ao abrir e de 15 em 15 min)
+  // "Testar": manda um ping, confirma que ficou guardado no relé (lê o próprio canal) e fica atento à resposta do
+  // LOCK Down durante uns minutos (ele lê o canal ao abrir e de 15 em 15 min). Assim dá para saber de que lado é a falha.
   function test() {
     var c = cur(); if (!c) return Promise.resolve();
-    return post(c, { v: 1, tipo: "ping", disp: disp() }).then(function () { RC.toast("Teste mandado. Abre o LOCK Down para responder.", 4000); later(15e3); },
-      function (e) { var A = window.RCAndroid; RC.toast(/403/.test(e && e.message) || (navigator.onLine && !(A && A.post)) ? "O relé do LOCK Down não aceita mensagens do navegador: usa a app Rota Curva 3.2 ou mais recente." : "Sem rede para o teste.", 6000); });
+    var n = Math.random().toString(36).slice(2, 10), t0 = Math.floor(Date.now() / 1000) - 10, A = window.RCAndroid;
+    S.ldTestAt = Date.now();
+    return post(c, { v: 1, tipo: "ping", disp: disp(), n: n }).then(function () {
+      RC.toast("Teste mandado. A confirmar no relé…", 3000);
+      return new Promise(function (ok) { setTimeout(ok, 4000); })
+        .then(function () { return fetch(NTFY + c.canal + "/json?poll=1&since=" + t0).then(function (r) { return r.ok ? r.text() : ""; }); })
+        .then(function (txt) {
+          var ms = txt.split("\n").map(function (l) { try { return JSON.parse(l); } catch (e) { return null; } }).filter(function (m) { return m && m.event === "message"; });
+          return Promise.all(ms.map(function (m) { return open(c, m.message); }));
+        })
+        .then(function (os) { return os.some(function (o) { return o && o.n === n; }); }, function () { return null; })
+        .then(function (found) {
+          RC.toast(found ? "✓ O teste chegou ao relé (código " + c.canal.slice(0, 4) + "…). Abre o LOCK Down: em Outros dispositivos deve aparecer \"" + disp() + "\"."
+            : found === false ? "O teste não ficou no relé. Tenta outra vez daqui a pouco." : "Mandado, mas não consegui confirmar no relé.", 8000);
+          [15e3, 45e3, 120e3, 300e3, 600e3].forEach(function (ms) { setTimeout(replies, ms); });
+        });
+    }, function (e) { RC.toast(/403/.test(e && e.message) || (navigator.onLine && !(A && A.post)) ? "O relé do LOCK Down não aceita mensagens do navegador: usa a app Rota Curva 3.2 ou mais recente." : "Sem rede para o teste.", 6000); });
   }
 
   /* ---------- ler o QR com a câmara ---------- */
@@ -188,6 +208,7 @@
   RC.ldlink = {
     parse: parse, seal: seal, open: open, pair: pair, unpair: unpair, test: test, scan: scan, local: local, flush: flush, replies: replies,
     linked: function () { return !!cur(); }, name: disp,
+    canal: function () { var c = cur(); return c ? c.canal : ""; },
     queue: fila,
     // há para onde mandar as viagens? (LOCK Down neste telemóvel, ou código de outro)
     can: function () { var A = window.RCAndroid; return !!cur() || !!(A && A.lockdown); },

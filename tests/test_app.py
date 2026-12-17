@@ -951,6 +951,14 @@ with sync_playwright() as pw:
     page.evaluate("document.getElementById('lockdown-group').open = true; document.getElementById('lockdown-group').scrollIntoView()"); page.wait_for_timeout(200)
     page.screenshot(path=os.path.join(OUT, "ligacoes.png"))
     check("LOCK Down relé: Definições mostram 'Ligado ✓' e o botão para desligar", page.inner_text("#lockdown-state") == "Ligado ✓" and page.locator("#btn-ld-unpair").is_visible() and page.locator("#btn-ld-test").is_visible())
+    check("LOCK Down relé: Este aparelho mostra o início do código para comparar com o LOCK Down", "código abcd…" in page.inner_text("#lockdown-dev"), page.inner_text("#lockdown-dev"))
+    # Testar: confirma no próprio canal que o ping ficou no relé (o canal devolve o que foi publicado)
+    page.evaluate("""() => { window.__fetch1 = window.fetch; window.fetch = (u, o) => { u = String(u);
+      if (u.indexOf('https://ntfy.sh/abcdefghijklmnopqrstuvwxyz/json') === 0) return Promise.resolve(new Response(__posts.map((p, i) => JSON.stringify({ id: 'x' + i, event: 'message', message: p.b })).join('\\n')));
+      return __fetch1(u, o); }; }""")
+    page.click("#btn-ld-test"); page.wait_for_timeout(5000)
+    check("LOCK Down relé: Testar confirma que o teste chegou ao relé", "chegou ao relé" in page.inner_text("#toast"), page.inner_text("#toast"))
+    page.evaluate("window.fetch = __fetch1")
     page.click("#btn-close-drawer"); page.wait_for_timeout(200)
     # na app Android quem publica é a app (o ntfy.sh recusa publicações com Origin, isto é, vindas da página)
     r = page.evaluate("""async () => { const sent = []; window.RCAndroid = { post: (u, b, id) => { sent.push([u, b]); setTimeout(() => RC._posted(id, u.indexOf('mau') > 0 ? 403 : 200), 10); } };
