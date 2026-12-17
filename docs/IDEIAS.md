@@ -15,8 +15,4 @@ Ideias que ficaram em espera. Cada uma com o porquê de esperar.
   da página não tem o traçado e a resposta com a rota vem cifrada pela Google; decifrá-la seria contornar uma
   proteção deles → não se faz. A API oficial da Google (Routes) dá o traçado, mas pede conta com faturação e as
   regras dela proíbem mostrá-lo num mapa que não seja o da Google (o nosso é Leaflet/OSM). Feito: paragens do
-  link + as passagens por onde arrastaste a rota no Maps (vêm no link, "!3m4!1m2!1d…!2d…") + "Passar por aqui".- **Avisos de curva sem rota** (como o "Free Roam" do Roads/Rods, visto no vídeo do David em dez. 2026): a andar
-  sem destino, adivinhar a estrada à frente (a mesma estrada do OSM) e dizer as curvas. Espera: gasta mais bateria
-  e é preciso decidir o que fazer nos cruzamentos.
-- **Resumo da rota com lombas, pontes, túneis, rotundas e piso em %** (Roads/Rods): dados do OSM ao longo da rota,
-  nas opções de rota. Espera: falar com o David sobre o que vale a pena dizer por voz (lombas sim?).
+  link + as passagens por onde arrastaste a rota no Maps (vêm no link, "!3m4!1m2!1d…!2d…") + "Passar por aqui".
