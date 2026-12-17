@@ -228,6 +228,7 @@
     var t0 = R.turns && R.turns[0];
     turnBox(t0 ? { tn: t0, ahead: t0.along } : null, 0);
     if (RC.radars) RC.radars.setRoute(c.coords);
+    if (RC.roadfx) RC.roadfx.begin(c.coords);
     if (RC.grade && !silent) RC.grade.setRoute(c.coords);
     if (RC.plancheck && !silent) RC.plancheck.begin(c);
     if (RC.traffic) RC.traffic.begin(silent);
@@ -343,6 +344,7 @@
     var rs = RC.$("road-sign"); if (rs) rs.classList.remove("show");
     RC.clearPreview();
     if (RC.radars) RC.radars.setRoute(null);
+    if (RC.roadfx) RC.roadfx.clear();
     RC.weather.clear();
     if (RC.grade) RC.grade.setRoute(null);
     setChip("Para onde vamos?", "");

@@ -24,6 +24,8 @@ O resumo está no CLAUDE.md. Aqui fica o pormenor de cada regra, com os nomes da
   (< 15 m de reta), "e" (< 50 m), "80 metros" (< 120 m). O número aparece no desenho da curva. Ideia do Roads
   (dez. 2026), escolhida pelo David. Frases como as do Roads (vídeo do David): lado + gravidade + "aperta"/"abre"/
   "longa" (≥ 110 m por igual). Simples: "Esquerda suave/média/forte/muito forte", com as mesmas ligações.
+- Avisos da estrada (lombas, túneis, pontes grandes, piso de paralelo): SÓ com rota e SÓ ao chegar perto, nunca um
+  resumo no início da viagem. Sem rota não há avisos de curvas nem de estrada ("seria muito lixo sonoro").
 - Trânsito: cada fila (≥ 200 m) diz-se ao chegar perto (~1,5 min antes, mín. 1,5 km), mesmo que de mota se perca
   pouco ("fila parada de 800 metros"); as grandes e longe (≥ 2 min de mota) dizem-se logo.
 - Chuva: de 10 em 10 min vê os próximos ~90 km de 3 em 3 km (precipitação de 15 em 15 min, Open-Meteo); diz

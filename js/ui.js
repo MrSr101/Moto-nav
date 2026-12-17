@@ -393,6 +393,7 @@
       var row = q.closest(".set-row"), qa = row && row.nextElementSibling;
       if (qa && qa.classList.contains("qa")) qa.hidden = !qa.hidden;
     });
+    seg("roadfx-seg", function (v) { return (v === "on") === (S.roadFx !== false); }, function (v) { S.roadFx = v === "on"; });
     seg("autozoom-seg", function (v) { return (v === "on") === (S.autoZoom !== false); }, function (v) { S.autoZoom = v === "on"; });
     seg("autosave-seg", function (v) { return v === (S.autoSave || "wifi"); }, function (v) { S.autoSave = v; });
     seg("voice-seg", function (v) { return (v === "on") === S.voiceOn; }, function (v) { S.voiceOn = v === "on"; });

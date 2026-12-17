@@ -34,6 +34,7 @@
       RC.nav.idleRoad(latlng, st.lastSpeedKmh || 0);
     }
     RC.radars.check(latlng);
+    if (RC.roadfx) RC.roadfx.onPosition();
     RC.speedLimit.onPosition(latlng, st.lastSpeedKmh, st.lastGoodHeading);
     RC.fuel.onPosition(latlng, st.lastSpeedKmh, st.lastAccuracy);
     if (RC.plancheck) RC.plancheck.onPosition(latlng);
