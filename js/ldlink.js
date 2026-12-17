@@ -58,7 +58,7 @@
 
   function post(c, obj) {
     return seal(c, obj).then(function (txt) {
-      return fetch(NTFY + c.canal + "?cache=yes", { method: "POST", body: txt }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); });
+      return RC.ntfyPost(NTFY + c.canal + "?cache=yes", txt);
     });
   }
   function flush() {
@@ -121,7 +121,7 @@
   function test() {
     var c = cur(); if (!c) return Promise.resolve();
     return post(c, { v: 1, tipo: "ping", disp: disp() }).then(function () { RC.toast("Teste mandado. Abre o LOCK Down para responder.", 4000); later(15e3); },
-      function () { RC.toast("Sem rede para o teste."); });
+      function (e) { var A = window.RCAndroid; RC.toast(/403/.test(e && e.message) || (navigator.onLine && !(A && A.post)) ? "O relé do LOCK Down não aceita mensagens do navegador: usa a app Rota Curva 3.2 ou mais recente." : "Sem rede para o teste.", 6000); });
   }
 
   /* ---------- ler o QR com a câmara ---------- */

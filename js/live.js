@@ -14,7 +14,7 @@
   // publicar sem cabeçalhos especiais (evita pedidos extra); opções vão no endereço
   RC.ntfy = function (t, body, opts) {
     var q = Object.keys(opts || {}).map(function (k) { return k + "=" + encodeURIComponent(opts[k]); }).join("&");
-    return fetch(NTFY + t + (q ? "?" + q : ""), { method: "POST", body: body }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r; });
+    return RC.ntfyPost(NTFY + t + (q ? "?" + q : ""), body);
   };
 
   function publish() {

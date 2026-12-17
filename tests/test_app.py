@@ -341,6 +341,7 @@ def handle(rt):
         return rt.fulfill(status=200, content_type="image/png", body=TILE_PNG)
     if "app.test/" in url:
         name = url.split("app.test/")[1].split("?")[0] or "index.html"
+        if name == "sem-app.html": return rt.fulfill(status=200, content_type="text/html", body="<!DOCTYPE html><title>fora da app</title>")
         if name == "data/index.json": return js(INDEX)
         if name == "data/radars.json": return js(RADARS)
         if name == "data/unpaved/%s.json" % TILE_KEY: return js(UNPAVED_TILE)
@@ -951,6 +952,11 @@ with sync_playwright() as pw:
     page.screenshot(path=os.path.join(OUT, "ligacoes.png"))
     check("LOCK Down relé: Definições mostram 'Ligado ✓' e o botão para desligar", page.inner_text("#lockdown-state") == "Ligado ✓" and page.locator("#btn-ld-unpair").is_visible() and page.locator("#btn-ld-test").is_visible())
     page.click("#btn-close-drawer"); page.wait_for_timeout(200)
+    # na app Android quem publica é a app (o ntfy.sh recusa publicações com Origin, isto é, vindas da página)
+    r = page.evaluate("""async () => { const sent = []; window.RCAndroid = { post: (u, b, id) => { sent.push([u, b]); setTimeout(() => RC._posted(id, u.indexOf('mau') > 0 ? 403 : 200), 10); } };
+      const ok = await RC.ntfyPost('https://ntfy.sh/abc?cache=yes', 'xyz'), mau = await RC.ntfyPost('https://ntfy.sh/mau', 'x').then(() => 'ok', e => e.message);
+      delete window.RCAndroid; return { ok: ok, mau: mau, sent: sent }; }""")
+    check("ntfy na app Android: publica pela app (sem Origin) e um 403 dá erro", r["ok"] == 200 and r["mau"] == "HTTP 403" and r["sent"][0] == ["https://ntfy.sh/abc?cache=yes", "xyz"], r)
     page.evaluate("() => { RC.ldlink.unpair(); window.fetch = __fetch0; RC.settings.lockdownOn = false; delete RC.settings.lockdownSince; RC.saveSettings(); }")
 
     # conta Rota Curva: mesmos dados em vários aparelhos (Gist secreto, cifrado)

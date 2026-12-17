@@ -798,6 +798,30 @@ public class MainActivity extends Activity {
                 ui.post(() -> js("window.RC&&RC.gmaps&&RC.gmaps._expanded(" + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote(r == null ? "" : r) + ")"));
             }).start();
         }
+        /* publicar no ntfy.sh (LOCK Down, ao vivo, grupo, alerta de queda): o ntfy.sh recusa publicações que venham
+           de uma página (cabeçalho Origin), por isso é a app que as manda. Só para https://ntfy.sh/. Resposta em
+           RC._posted(id, código HTTP; 0 = sem rede). */
+        @JavascriptInterface public void post(String url, String body, String id) {
+            new Thread(() -> {
+                int code = 0;
+                if (url != null && url.startsWith("https://ntfy.sh/")) {
+                    try {
+                        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                        try {
+                            c.setConnectTimeout(15000); c.setReadTimeout(20000);
+                            c.setRequestMethod("POST"); c.setDoOutput(true);
+                            c.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+                            byte[] b = (body == null ? "" : body).getBytes(StandardCharsets.UTF_8);
+                            c.setFixedLengthStreamingMode(b.length);
+                            try (java.io.OutputStream o = c.getOutputStream()) { o.write(b); }
+                            code = c.getResponseCode();
+                        } finally { c.disconnect(); }
+                    } catch (Exception e) { code = 0; }
+                }
+                final int r = code;
+                ui.post(() -> js("window.RC&&RC._posted&&RC._posted(" + org.json.JSONObject.quote(id) + "," + r + ")"));
+            }).start();
+        }
         @JavascriptInterface public boolean canPhone() { return checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED; }
         @JavascriptInterface public void askPhone() { ui.post(() -> requestPermissions(new String[]{Manifest.permission.READ_PHONE_STATE}, REQ_PERM)); }
         @JavascriptInterface public boolean canOverlay() { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this); }

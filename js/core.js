@@ -186,6 +186,24 @@ window.RC = window.RC || {};
     }, function (e) { clearTimeout(timer); throw e; });
   };
 
+  /* ---------- Publicar no ntfy.sh (LOCK Down, ao vivo, grupo, alerta de queda) ----------
+     O ntfy.sh recusa (403 "blocked") qualquer publicação que traga o cabeçalho Origin, ou seja, todas as que
+     saem de uma página (verificado em dez. 2026 pelo workflow ligacao-ld.yml; ler continua a funcionar). Na app
+     Android (3.2+) quem publica é a app, sem Origin; no navegador não há volta a dar. Devolve uma Promise que
+     falha se não ficou publicado. */
+  var postCb = {}, postN = 0;
+  RC.ntfyPost = function (url, body) {
+    var A = window.RCAndroid;
+    if (A && A.post) return new Promise(function (ok, no) {
+      var id = "p" + (++postN);
+      postCb[id] = function (st) { if (st >= 200 && st < 300) ok(st); else no(new Error("HTTP " + st)); };
+      setTimeout(function () { if (postCb[id]) { delete postCb[id]; no(new Error("tempo")); } }, 40000);
+      try { A.post(url, String(body), id); } catch (e) { delete postCb[id]; no(e); }
+    });
+    return fetch(url, { method: "POST", body: body }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.status; });
+  };
+  RC._posted = function (id, st) { var f = postCb[id]; if (f) { delete postCb[id]; f(st); } };
+
   /* ---------- Guardar coisas grandes (voltas gravadas) ----------
      IndexedDB: cabe muito mais do que no localStorage. RC.db.get/set/del/all("trips", ...) */
   var dbP = null;
