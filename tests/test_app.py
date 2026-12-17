@@ -915,7 +915,7 @@ with sync_playwright() as pw:
     page.evaluate("() => { window.RCAndroid = { lockdownState: () => 'sem' }; }")
     page.click("#btn-close-drawer"); page.wait_for_timeout(200); open_settings(page); page.wait_for_timeout(200)
     check("LOCK Down: sem o LOCK Down neste telemóvel mostra 'Não ligado' e o botão para ligar a outro",
-          page.inner_text("#lockdown-state") == "Não ligado" and page.locator("#btn-ld-pair").is_visible() and not page.locator("#lockdown-seg").is_visible())
+          page.inner_text("#lockdown-state") == "Não ligado" and page.locator("#btn-ld-qr").is_visible() and not page.locator("#lockdown-seg").is_visible())
     page.click("#btn-close-drawer"); page.wait_for_timeout(200)
     page.evaluate("delete window.RCAndroid")
 
@@ -935,18 +935,19 @@ with sync_playwright() as pw:
     st = page.evaluate("({ code: RC.settings.ldCode, on: RC.settings.lockdownOn, hash: location.hash, posts: __posts.length })")
     check("LOCK Down relé: abrir o link #ld= guarda o código, liga os pontos e manda um ping", st["code"] == k1 and st["on"] is True and st["hash"] == "" and st["posts"] == 1, st)
     now = page.evaluate("Date.now()")
+    page.evaluate(trip, {"s": now - 86400e3})
     page.evaluate(trip, {"s": now + 1000})
     page.wait_for_timeout(300)
     p = page.evaluate("""async (k) => { const c = RC.ldlink.parse(k), last = __posts[__posts.length - 1];
       return { n: __posts.length, u: last.u, o: await RC.ldlink.open(c, last.b), fila: RC.ldlink.queue().length }; }""", k1)
-    check("LOCK Down relé: a viagem vai cifrada para o canal e fica na fila", p["n"] == 2 and p["u"].startswith("https://ntfy.sh/abcdefghijklmnopqrstuvwxyz?") and p["o"]["minutos"] == 60 and p["o"]["tipo"] == "mota" and p["fila"] == 1, p)
+    check("LOCK Down relé: a viagem vai cifrada para o canal e fica na fila (as de antes de ligar não)", p["n"] == 2 and p["u"].startswith("https://ntfy.sh/abcdefghijklmnopqrstuvwxyz?") and p["o"]["minutos"] == 60 and p["o"]["tipo"] == "mota" and p["fila"] == 1, p)
     page.evaluate("""async ([k, id]) => { const c = RC.ldlink.parse(k);
       __replies = JSON.stringify({ id: 'm1', event: 'message', message: await RC.ldlink.seal(c, { v: 1, id: id, estado: 'aceite', pontos: 300 }) }) + '\\n';
       await RC.ldlink.replies(); }""", [k1, "t%d" % (now + 1000)])
     r = page.evaluate("({ fila: RC.ldlink.queue().length, st: RC.settings.ldState, last: RC.settings.ldLast })")
     check("LOCK Down relé: resposta do LOCK Down tira da fila e fica 'ligada'", r == {"fila": 0, "st": "ligada", "last": "m1"}, r)
     open_settings(page); page.wait_for_timeout(200)
-    check("LOCK Down relé: Definições mostram 'Ligado ✓' e o botão para desligar", page.inner_text("#lockdown-state") == "Ligado ✓" and "Desligar" in page.inner_text("#btn-ld-pair"))
+    check("LOCK Down relé: Definições mostram 'Ligado ✓' e o botão para desligar", page.inner_text("#lockdown-state") == "Ligado ✓" and page.locator("#btn-ld-unpair").is_visible() and page.locator("#btn-ld-test").is_visible())
     page.click("#btn-close-drawer"); page.wait_for_timeout(200)
     page.evaluate("() => { RC.ldlink.unpair(); window.fetch = __fetch0; RC.settings.lockdownOn = false; delete RC.settings.lockdownSince; RC.saveSettings(); }")
 

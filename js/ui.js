@@ -352,18 +352,19 @@
       $("lockdown-state").textContent = txt;
       paintLd();
       $("lockdown-seg").closest(".set-row").style.display = here || linked ? "" : "none";
-      $("btn-ld-pair").style.display = here ? "none" : "";
-      $("btn-ld-pair").textContent = linked ? "Desligar do LOCK Down" : "🔗 Ligar ao LOCK Down de outro telemóvel";
+      $("ld-off").style.display = here || linked ? "none" : "";
+      $("ld-on").style.display = !here && linked ? "" : "none";
     }
-    $("btn-ld-pair").addEventListener("click", function () {
-      if (RC.ldlink.linked()) {
-        RC.confirm("Desligar deste LOCK Down? As viagens deixam de dar pontos lá.", { ok: "Desligar", danger: true })
-          .then(function (ok) { if (ok) { RC.ldlink.unpair(); lockdownStatus(); } });
-        return;
-      }
-      RC.prompt("Código do LOCK Down", "", { ok: "Ligar", placeholder: "ld1:…" }).then(function (v) {
-        if (v && RC.ldlink.pair(v)) lockdownStatus();
-      });
+    function ldPair(v) { if (v && RC.ldlink.pair(v)) lockdownStatus(); }
+    $("btn-ld-qr").addEventListener("click", function () {
+      RC.ldlink.scan().then(function (v) { if (v) ldPair(v); else if (v === false) pasteCode(); }); // sem câmara: colar
+    });
+    function pasteCode() { RC.prompt("Código do LOCK Down", "", { ok: "Ligar", placeholder: "ld1:…" }).then(ldPair); }
+    $("btn-ld-paste").addEventListener("click", pasteCode);
+    $("btn-ld-test").addEventListener("click", function () { RC.ldlink.test(); });
+    $("btn-ld-unpair").addEventListener("click", function () {
+      RC.confirm("Desligar deste LOCK Down? As viagens deixam de dar pontos lá.", { ok: "Desligar", danger: true })
+        .then(function (ok) { if (ok) { RC.ldlink.unpair(); lockdownStatus(); } });
     });
     $("btn-settings").addEventListener("click", openSettings);
     $("btn-close-drawer").addEventListener("click", function () { closePanel("drawer"); });

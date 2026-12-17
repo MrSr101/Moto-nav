@@ -44,6 +44,7 @@ import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
+import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -62,7 +63,7 @@ import java.util.Locale;
    A ponte com a página chama-se RCAndroid (ver js/android.js). */
 public class MainActivity extends Activity {
     static final String HOME = "https://mrsr101.github.io/Moto-nav/index.html";
-    static final int REQ_PERM = 1, REQ_FILE = 2, REQ_MIC = 3;
+    static final int REQ_PERM = 1, REQ_FILE = 2, REQ_MIC = 3, REQ_CAM = 4;
 
     WebView web;
     static boolean visible = false;
@@ -70,6 +71,7 @@ public class MainActivity extends Activity {
     boolean ttsReady = false, riding = false;
     LocationManager lm;
     ValueCallback<Uri[]> fileCb;
+    PermissionRequest camReq; // câmara pedida pela página (QR do LOCK Down) à espera da resposta do Android
     final Handler ui = new Handler(Looper.getMainLooper());
 
     /* Sensores para o inclinómetro (js/lean.js): o WebView não entrega o giroscópio à página, por isso a app lê
@@ -255,6 +257,18 @@ public class MainActivity extends Activity {
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) { cb.invoke(origin, true, false); }
+            // câmara só para ler o QR do LOCK Down (Definições › Ligações): pede a permissão do Android na altura
+            @Override public void onPermissionRequest(PermissionRequest req) {
+                ui.post(() -> {
+                    boolean cam = false;
+                    for (String r : req.getResources()) if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) cam = true;
+                    if (!cam) { req.deny(); return; }
+                    if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { req.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE}); return; }
+                    if (camReq != null) camReq.deny();
+                    camReq = req;
+                    requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAM);
+                });
+            }
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (fileCb != null) fileCb.onReceiveValue(null);
                 fileCb = cb;
@@ -300,6 +314,11 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
+        if (code == REQ_CAM) {
+            PermissionRequest r = camReq; camReq = null;
+            if (r != null) { if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE}); else r.deny(); }
+            return;
+        }
         if (code == REQ_MIC) { if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen(); return; }
         startGps();
         watchCalls();

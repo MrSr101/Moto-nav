@@ -1,15 +1,15 @@
 /* ldlink.js — ligar este dispositivo ao LOCK Down de OUTRO telemóvel do David (tablet na mota, segundo telemóvel,
    o site no computador). O LOCK Down mostra um código "ld1:<canal>:<chave>" (QR ou link …#ld=ld1:…); aqui cola-se
-   o código (Definições › Ligações) ou abre-se o link. As viagens vão cifradas (AES-256-GCM com a chave do código)
+   o código, lê-se o QR com a câmara (Definições › Ligações) ou abre-se o link. As viagens vão cifradas (AES-256-GCM com a chave do código)
    pelo relé ntfy.sh, no canal <canal>; o LOCK Down responde cifrado em <canal>-r. Sem a chave ninguém consegue dar
    pontos nem ler nada. No mesmo telemóvel do LOCK Down continua a ligação local (LockDown.java), sem rede.
    Formato completo: docs/LIGACOES.md do repositório LOCK-DOWN (versão "ld1").
-   A fila fica em localStorage até haver resposta; volta a mandar de 6 em 6 h (o ntfy.sh só guarda 12 h);
+   A fila fica em localStorage até haver resposta; volta a mandar de hora a hora (o ntfy.sh só guarda 12 h);
    viagens com mais de 7 dias saem da fila (o LOCK Down já não as aceita). */
 "use strict";
 (function (RC) {
   var S = RC.settings, NTFY = "https://ntfy.sh/", FILA = "motonav_ld_fila";
-  var REENVIO = 6 * 3600e3, SETE_DIAS = 7 * 864e5, keyCache = null, timer = null;
+  var REENVIO = 3600e3, SETE_DIAS = 7 * 864e5, keyCache = null, timer = null;
   var RE = /ld1:([a-z2-7]{16,64}):([A-Za-z0-9_-]{43})/;
 
   /* ---------- código e chave ---------- */
@@ -109,12 +109,72 @@
     if (!S.lockdownOn) { S.lockdownOn = true; S.lockdownSince = Date.now(); }
     RC.saveSettings();
     post(c, { v: 1, tipo: "ping", disp: disp() }).catch(function () {}).then(function () { later(20e3); });
-    RC.toast("🔗 Código do LOCK Down guardado", 3000);
+    RC.toast("🔗 Ligado ao LOCK Down", 3000);
     return true;
   }
   function unpair() {
     delete S.ldCode; delete S.ldPaired; delete S.ldState; delete S.ldLast;
     RC.saveSettings(); guardar([]); clearTimeout(timer);
+  }
+
+  // "Testar": manda um ping e vê a resposta daqui a uns segundos (o LOCK Down lê o canal ao abrir e de 15 em 15 min)
+  function test() {
+    var c = cur(); if (!c) return Promise.resolve();
+    return post(c, { v: 1, tipo: "ping", disp: disp() }).then(function () { RC.toast("Teste mandado. Abre o LOCK Down para responder.", 4000); later(15e3); },
+      function () { RC.toast("Sem rede para o teste."); });
+  }
+
+  /* ---------- ler o QR com a câmara ---------- */
+  // BarcodeDetector do Chrome; senão o jsQR (só é carregado quando é preciso)
+  var JSQR = "https://unpkg.com/jsqr@1.4.0/dist/jsQR.js";
+  function decoder() {
+    if ("BarcodeDetector" in window) {
+      var det = new window.BarcodeDetector({ formats: ["qr_code"] });
+      return Promise.resolve(function (video) { return det.detect(video).then(function (r) { return r.map(function (x) { return x.rawValue; }); }); });
+    }
+    return new Promise(function (ok, no) {
+      if (window.jsQR) return ok();
+      var sc = document.createElement("script"); sc.src = JSQR; sc.onload = function () { ok(); }; sc.onerror = no;
+      document.head.appendChild(sc);
+    }).then(function () {
+      var cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+      return function (video) {
+        var w = video.videoWidth, h = video.videoHeight; if (!w) return Promise.resolve([]);
+        cv.width = w; cv.height = h; cx.drawImage(video, 0, 0, w, h);
+        var r = window.jsQR(cx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "dontInvert" });
+        return Promise.resolve(r ? [r.data] : []);
+      };
+    });
+  }
+  // abre a câmara por cima de tudo; devolve o código lido, null (cancelado) ou false (sem câmara)
+  function scan() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.resolve(false);
+    var box = document.createElement("div"), stream = null, done = false, finish;
+    box.className = "ld-scan";
+    box.innerHTML = '<video playsinline muted></video><div class="ld-scan-frame"></div><button class="btn-secondary ld-scan-x">Cancelar</button>';
+    document.body.appendChild(box);
+    var video = box.querySelector("video");
+    var p = new Promise(function (ok) { finish = ok; });
+    function end(v) {
+      if (done) return; done = true;
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      box.remove(); finish(v);
+    }
+    box.querySelector(".ld-scan-x").addEventListener("click", function () { end(null); });
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function (st) {
+      stream = st; if (done) { end(null); return; }
+      video.srcObject = st;
+      return video.play().then(decoder).then(function (read) {
+        (function loop() {
+          if (done) return;
+          read(video).then(function (vals) {
+            var hit = vals.map(parse).filter(Boolean)[0];
+            if (hit) end(hit.code); else setTimeout(loop, 150);
+          }, function () { setTimeout(loop, 300); });
+        })();
+      });
+    }).catch(function () { end(false); });
+    return p;
   }
 
   // o LOCK Down está neste mesmo telemóvel (app Android): aí a ligação é local, sem rede
@@ -125,7 +185,7 @@
   }
 
   RC.ldlink = {
-    parse: parse, seal: seal, open: open, pair: pair, unpair: unpair, local: local, flush: flush, replies: replies,
+    parse: parse, seal: seal, open: open, pair: pair, unpair: unpair, test: test, scan: scan, local: local, flush: flush, replies: replies,
     linked: function () { return !!cur(); },
     queue: fila,
     // há para onde mandar as viagens? (LOCK Down neste telemóvel, ou código de outro)
@@ -134,7 +194,7 @@
     send: function (o) {
       var A = window.RCAndroid;
       if (A && A.lockdown && (local() !== "sem" || !cur())) { try { A.lockdown(JSON.stringify(o)); } catch (e) { /* app antiga */ } return; }
-      if (!cur()) return;
+      if (!cur() || o.inicio < (S.ldPaired || 0)) return; // só contam viagens depois de ligar o código
       var f = fila();
       if (f.some(function (x) { return x.o.id === o.id; })) return;
       o = Object.assign({ v: 1, tipo: "mota", disp: disp() }, o);

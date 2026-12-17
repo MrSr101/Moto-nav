@@ -15,6 +15,9 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- comandos de voz: microfone (do capacete, por Bluetooth) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- câmara: só para ler o QR do LOCK Down noutro telemóvel (Definições › Ligações) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- "andaste sem a app?": o Android avisa quando começas/acabas de andar num veículo (sem GPS) -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION" />
