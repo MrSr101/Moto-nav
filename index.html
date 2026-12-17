@@ -339,28 +339,6 @@
   <h2>Definições</h2>
 
   <details class="set-sec">
-    <summary>Curvas</summary>
-    <div class="set-row"><span class="set-name">Avisos <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="curvenotes-seg"><button data-v="num">1 a 6</button><button data-v="simple">Simples</button></div></div>
-    <p class="qa" hidden>1 é a mais aberta e 6 a mais fechada, com a cor do mapa. Gancho e esquadria têm nome. «Aperta» e «abre» dizem como acaba. «Para»: a seguinte começa logo. «E»: reta curta. «80 metros»: reta até à seguinte.</p>
-    <div class="curve-legend six" id="legend-num"><div style="background:#16A34A">1</div><div style="background:#16A34A">2</div><div style="background:#FACC15">3</div><div style="background:#FACC15">4</div><div style="background:#F97316">5</div><div style="background:#DC2626;box-shadow:inset 0 0 0 2px #000">6</div></div>
-    <div id="legend-simple"><div class="curve-legend">
-      <div style="background:#16A34A"></div>
-      <div style="background:#FACC15"></div><div style="background:#F97316"></div>
-      <div style="background:#DC2626;box-shadow:inset 0 0 0 2px #000"></div>
-    </div>
-    <div class="curve-legend-labels"><span>Moderada</span><span>Acentuada</span><span>Muito</span><span>Cotovelo</span></div></div>
-  </details>
-
-  <details class="set-sec">
-    <summary>Voz</summary>
-    <div class="set-row stack"><span class="set-name">Assistente de voz</span><div class="seg thin" id="voice-seg"><button data-v="on">Ligado</button><button data-v="off">Desligado</button></div></div>
-    <select id="voice-select" class="select"><option value="auto">Automático (melhor disponível)</option></select>
-    <button class="btn-secondary thin" id="btn-voice-test">🔊 Ouvir exemplo</button>
-    <div class="set-row stack"><span class="set-name">Avisar radares a <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="radar-warn-seg"><button data-v="300">300 m</button><button data-v="500">500 m</button><button data-v="1000">1 km</button></div></div>
-    <p class="qa" hidden>A voz só avisa os radares no teu sentido e diz sempre o limite.</p>
-  </details>
-
-  <details class="set-sec">
     <summary>Mapa</summary>
     <div class="set-row stack"><span class="set-name">Tema</span><div class="seg thin" id="theme-seg"><button data-v="dark">Escuro</button><button data-v="light">Claro</button><button data-v="auto">Auto</button></div></div>
     <div class="set-row stack"><span class="set-name">Estilo</span><div class="seg thin wrap" id="mapstyle-seg"><button data-v="esri">Ruas</button><button data-v="osmfr">Detalhado</button><button data-v="topo">Relevo</button><button data-v="outdoors">Terra</button><button data-v="sat">Satélite</button><button data-v="pt">Sem rede</button></div></div>
@@ -384,6 +362,19 @@
   </details>
 
   <details class="set-sec">
+    <summary>Curvas</summary>
+    <div class="set-row"><span class="set-name">Avisos <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="curvenotes-seg"><button data-v="num">1 a 6</button><button data-v="simple">Simples</button></div></div>
+    <p class="qa" hidden>1 é a mais aberta e 6 a mais fechada, com a cor do mapa. Gancho e esquadria têm nome. «Aperta», «abre» e «longa» dizem como é a curva. «Para»: a seguinte começa logo. «E»: reta curta. «80 metros»: reta até à seguinte. Simples: suave, média, forte e muito forte.</p>
+    <div class="curve-legend six" id="legend-num"><div style="background:#16A34A">1</div><div style="background:#16A34A">2</div><div style="background:#FACC15">3</div><div style="background:#FACC15">4</div><div style="background:#F97316">5</div><div style="background:#DC2626;box-shadow:inset 0 0 0 2px #000">6</div></div>
+    <div id="legend-simple"><div class="curve-legend">
+      <div style="background:#16A34A"></div>
+      <div style="background:#FACC15"></div><div style="background:#F97316"></div>
+      <div style="background:#DC2626;box-shadow:inset 0 0 0 2px #000"></div>
+    </div>
+    <div class="curve-legend-labels"><span>Suave</span><span>Média</span><span>Forte</span><span>Muito forte</span></div></div>
+  </details>
+
+  <details class="set-sec">
     <summary>Na viagem</summary>
     <div class="set-row"><span class="set-name">Locais bonitos <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="sights-seg"><button data-v="on">Mostrar</button><button data-v="off">Não</button></div></div>
     <p class="qa" hidden>Castelos, miradouros e cascatas perto da rota aparecem pequenos ao chegar, sem voz.</p>
@@ -395,33 +386,12 @@
   </details>
 
   <details class="set-sec">
-    <summary>Depósito</summary>
-    <div class="sheet-row"><span>Consumo médio (L/100 km)</span><input type="text" id="fuel-avg" class="num-input" inputmode="decimal" placeholder="ex.: 4,2"></div>
-    <div class="sheet-row"><span>Depósito cheio (litros)</span><input type="text" id="tank-l" class="num-input" inputmode="decimal" placeholder="ex.: 17,5"></div>
-    <div class="sheet-row"><span>Litros que tens agora</span><input type="text" id="tank-now" class="num-input" inputmode="decimal" placeholder="—"></div>
-  </details>
-
-  <details class="set-sec">
-    <summary>Segurança</summary>
-    <div class="set-row"><span class="set-name">Deteção de queda <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="crash-seg"><button data-v="on">Ligada</button><button data-v="off">Não</button></div></div>
-    <p class="qa" hidden>Com um impacto forte a andar e paragem logo a seguir, a app pergunta se estás bem. Sem resposta em 60 s, envia a tua posição ao contacto.</p>
-    <button class="btn-secondary thin" id="btn-crash-contact">📨 Enviar ligação de alertas a um contacto</button>
-    <button class="btn-secondary thin" id="btn-crash-test">🔔 Enviar alerta de teste</button>
-  </details>
-
-  <details class="set-sec" id="lockdown-group" style="display:none">
-    <summary>Ligações</summary>
-    <div class="sheet-row"><span>LOCK Down</span><span id="lockdown-state">—</span></div>
-    <div class="set-row"><span class="set-name">Pontos <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="lockdown-seg"><button data-v="on">Dar pontos</button><button data-v="off">Não</button></div></div>
-    <p class="qa" hidden>Cada hora de mota dá pontos no LOCK Down. Vem desligado porque o Android não distingue a mota do carro.</p>
-  </details>
-
-  <details class="set-sec">
-    <summary>Sem rede</summary>
-    <button class="btn-secondary thin" id="btn-offline">🗺️ Descarregar mapa sem rede</button>
-    <button class="btn-secondary thin" id="btn-offroute" style="display:none">🧭 Descarregar rotas sem rede</button>
-    <div class="set-row stack"><span class="set-name">Guardar a rota sozinho <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="autosave-seg"><button data-v="wifi">No Wi-Fi</button><button data-v="always">Sempre</button><button data-v="off">Não</button></div></div>
-    <p class="qa" hidden>Guarda o mapa à volta da rota para funcionar sem rede.</p>
+    <summary>Assistente de voz</summary>
+    <div class="set-row stack"><span class="set-name">Assistente de voz</span><div class="seg thin" id="voice-seg"><button data-v="on">Ligado</button><button data-v="off">Desligado</button></div></div>
+    <select id="voice-select" class="select"><option value="auto">Automático (melhor disponível)</option></select>
+    <button class="btn-secondary thin" id="btn-voice-test">🔊 Ouvir exemplo</button>
+    <div class="set-row stack"><span class="set-name">Avisar radares a <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="radar-warn-seg"><button data-v="300">300 m</button><button data-v="500">500 m</button><button data-v="1000">1 km</button></div></div>
+    <p class="qa" hidden>A voz só avisa os radares no teu sentido e diz sempre o limite.</p>
   </details>
 
   <details class="set-sec">
@@ -435,6 +405,29 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 6.5 7 .8-5.2 4.8 1.5 7L12 17.6 5.7 21l1.5-7L2 9.3l7-.8z"/></svg>
       Sítio do Google Maps para os favoritos
     </button>
+  </details>
+
+  <details class="set-sec">
+    <summary>Sem rede</summary>
+    <button class="btn-secondary thin" id="btn-offline">🗺️ Descarregar mapa sem rede</button>
+    <button class="btn-secondary thin" id="btn-offroute" style="display:none">🧭 Descarregar rotas sem rede</button>
+    <div class="set-row stack"><span class="set-name">Guardar a rota sozinho <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="autosave-seg"><button data-v="wifi">No Wi-Fi</button><button data-v="always">Sempre</button><button data-v="off">Não</button></div></div>
+    <p class="qa" hidden>Guarda o mapa à volta da rota para funcionar sem rede.</p>
+  </details>
+
+  <details class="set-sec">
+    <summary>Segurança</summary>
+    <div class="set-row"><span class="set-name">Deteção de queda <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="crash-seg"><button data-v="on">Ligada</button><button data-v="off">Não</button></div></div>
+    <p class="qa" hidden>Com um impacto forte a andar e paragem logo a seguir, a app pergunta se estás bem. Sem resposta em 60 s, envia a tua posição ao contacto.</p>
+    <button class="btn-secondary thin" id="btn-crash-contact">📨 Enviar ligação de alertas a um contacto</button>
+    <button class="btn-secondary thin" id="btn-crash-test">🔔 Enviar alerta de teste</button>
+  </details>
+
+  <details class="set-sec">
+    <summary>Depósito</summary>
+    <div class="sheet-row"><span>Consumo médio (L/100 km)</span><input type="text" id="fuel-avg" class="num-input" inputmode="decimal" placeholder="ex.: 4,2"></div>
+    <div class="sheet-row"><span>Depósito cheio (litros)</span><input type="text" id="tank-l" class="num-input" inputmode="decimal" placeholder="ex.: 17,5"></div>
+    <div class="sheet-row"><span>Litros que tens agora</span><input type="text" id="tank-now" class="num-input" inputmode="decimal" placeholder="—"></div>
   </details>
 
   <details class="set-sec">
@@ -453,6 +446,13 @@
     <button class="btn-secondary thin" id="btn-fav-share">★ Enviar favoritos por link</button>
     <button class="btn-secondary thin" id="btn-backup-save">💾 Guardar cópia de segurança</button>
     <button class="btn-secondary thin" id="btn-backup-restore">📂 Restaurar cópia</button>
+  </details>
+
+  <details class="set-sec" id="lockdown-group" style="display:none">
+    <summary>Ligações</summary>
+    <div class="sheet-row"><span>LOCK Down</span><span id="lockdown-state">—</span></div>
+    <div class="set-row"><span class="set-name">Pontos <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="lockdown-seg"><button data-v="on">Dar pontos</button><button data-v="off">Não</button></div></div>
+    <p class="qa" hidden>Cada hora de mota dá pontos no LOCK Down. Vem desligado porque o Android não distingue a mota do carro.</p>
   </details>
 
   <div class="note" id="data-status">Base de dados de Portugal: a verificar…</div>

@@ -17,12 +17,6 @@
     for (var i = 0; i < BANDS.length; i++) if (angle < BANDS[i].max) return BANDS[i];
     return BANDS[BANDS.length - 1];
   };
-  // o que se diz em voz alta para cada banda (mais natural do que o nome da banda)
-  var SPOKEN = ["Curva suave à {d}", "Curva à {d}", "Curva apertada à {d}", "Curva muito apertada à {d}, abranda", "Curva em cotovelo à {d}, abranda bem"];
-  RC.curvePhrase = function (ev) {
-    return SPOKEN[BANDS.indexOf(RC.curveBand(ev.angle))].replace("{d}", ev.sign > 0 ? "direita" : "esquerda");
-  };
-
   /* ---------- Números de 1 a 6 (modo "Números", o de origem) ----------
      1 = a mais aberta, 6 = a mais fechada. Cada banda de cor divide-se em dois números (o laranja e o vermelho
      ficam com um), por isso a cor no mapa é a mesma nos dois modos:
@@ -36,22 +30,23 @@
   };
   RC.curveNumbers = function () { return RC.settings.curveNotes !== "simple"; };
   function side(ev) { return ev.sign > 0 ? "direita" : "esquerda"; }
+  /* Como no Roads/Rods (vídeo do David, dez. 2026): lado + gravidade + como é a curva ("aperta", "abre", "longa"),
+     curto para se ouvir bem no Cardo. Simples: "Esquerda média aperta"; números: "Esquerda 3 aperta". */
+  var SIMPLE = ["", "suave", "média", "forte", "muito forte"];
+  function mods(ev) { return ev.mod === "tight" ? " aperta" : ev.mod === "open" ? " abre" : ev.mod === "long" ? " longa" : ""; }
   function oneCall(ev) {
+    if (!RC.curveNumbers()) return side(ev) + " " + SIMPLE[BANDS.indexOf(RC.curveBand(ev.angle))] + mods(ev);
     if (ev.kind === "hairpin") return "gancho à " + side(ev);
     if (ev.kind === "square") return "esquadria à " + side(ev);
-    return side(ev) + " " + RC.curveGrade(ev.angle) + (ev.mod === "tight" ? " aperta" : ev.mod === "open" ? " abre" : "");
+    return side(ev) + " " + RC.curveGrade(ev.angle) + mods(ev);
   }
   RC.curveCall = oneCall;
   /* O que a voz diz para uma curva (e a seguinte, se vier logo a seguir). Devolve { text, both }.
      Números: "Direita 4 aperta, para esquerda 3" (< 15 m de reta), "Direita 3 e esquerda 2" (< 50 m),
-     "Direita 3, 80 metros, esquerda 4" (< 120 m). Simples: como sempre ("… e logo a seguir, …"). */
+     "Direita 3, 80 metros, esquerda 4" (< 120 m). No modo simples é igual, com palavras em vez do número. */
   RC.curveSay = function (ev, nx) {
     var gap = nx ? Math.max(0, nx.distAlong - (ev.endAlong != null ? ev.endAlong : ev.distAlong)) : Infinity;
     var chain = !!nx && RC.curveGrade(nx.angle) > 0 && gap < 120;
-    if (!RC.curveNumbers()) {
-      chain = !!nx && RC.curveGrade(nx.angle) > 0 && nx.distAlong - ev.distAlong < 120;
-      return { text: RC.curvePhrase(ev) + (chain ? ", e logo a seguir, " + RC.curvePhrase(nx).toLowerCase() : ""), both: !!chain };
-    }
     var t = oneCall(ev);
     if (chain) t += gap < 15 ? ", para " + oneCall(nx) : gap < 50 ? " e " + oneCall(nx) : ", " + Math.round(gap / 10) * 10 + " metros, " + oneCall(nx);
     return { text: t.charAt(0).toUpperCase() + t.slice(1), both: !!chain };
@@ -142,6 +137,8 @@
         if (a2 >= 1.8 * a1 && a2 - a1 >= 20) ev.mod = "tight";
         else if (a1 >= 1.8 * a2 && a1 - a2 >= 20) ev.mod = "open";
       }
+      // longa: vira por igual durante muito tempo (≥ 110 m de curva), como o "long" do Roads
+      if (!ev.kind && !ev.mod && sev >= 45 && coreLen >= 110) ev.mod = "long";
       runs.push(ev);
       var bi = BANDS.indexOf(RC.curveBand(sev));
       counts[bi]++;

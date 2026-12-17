@@ -611,7 +611,7 @@ with sync_playwright() as pw:
     page.evaluate("RC.nav.clear()")
     open_settings(page); page.wait_for_timeout(200)
     page.evaluate("window.__spoken = []"); page.click("#btn-voice-test")
-    check("botão de ouvir exemplo da voz", any("curva apertada" in s for s in page.evaluate("window.__spoken")))
+    check("botão de ouvir exemplo da voz", any("Direita 4" in s for s in page.evaluate("window.__spoken")))
     check("distâncias ditas como uma pessoa", page.evaluate("[RC.sayDist(1500), RC.sayDist(320), RC.sayDur(4500)]") == ["um quilómetro e meio", "300 metros", "uma hora e 15 minutos"],
           page.evaluate("[RC.sayDist(1500), RC.sayDist(320), RC.sayDur(4500)]"))
     page.go_back(); page.wait_for_timeout(300)
@@ -970,13 +970,13 @@ with sync_playwright() as pw:
     # ---------- Definições por secções, fechadas, com (?) ----------
     open_settings(page, expand=False); page.wait_for_timeout(300)
     secs = page.evaluate("[...document.querySelectorAll('#drawer details')].filter(d => d.style.display !== 'none').map(d => [d.querySelector('summary').textContent.trim(), d.open])")
-    check("Definições: secções de cima para baixo, todas fechadas ao abrir", len(secs) >= 8 and not any(o for _, o in secs) and secs[0][0] == "Curvas", secs)
+    check("Definições: secções de cima para baixo, todas fechadas ao abrir", len(secs) >= 8 and not any(o for _, o in secs) and [n for n, _ in secs][:4] == ["Mapa", "Curvas", "Na viagem", "Assistente de voz"], secs)
     check("Definições: secção fechada esconde as opções", not page.locator("#curvenotes-seg").is_visible())
-    page.click("#drawer details:first-of-type > summary"); page.wait_for_timeout(200)
+    page.click("#drawer details:has(#curvenotes-seg) > summary"); page.wait_for_timeout(200)
     check("Definições: tocar no título abre a secção", page.locator("#curvenotes-seg").is_visible())
-    qa = page.locator("#drawer details:first-of-type .qa")
+    qa = page.locator("#drawer details:has(#curvenotes-seg) .qa")
     check("Definições: a explicação está escondida", not qa.is_visible())
-    page.click("#drawer details:first-of-type .q"); page.wait_for_timeout(150)
+    page.click("#drawer details:has(#curvenotes-seg) .q"); page.wait_for_timeout(150)
     check("Definições: o (?) mostra a explicação curta", qa.is_visible() and "6 a mais fechada" in qa.inner_text(), qa.inner_text())
     page.click('#curvenotes-seg button[data-v="simple"]'); page.wait_for_timeout(100)
     check("Definições: modo simples das curvas (legenda simples)", page.evaluate("RC.settings.curveNotes") == "simple" and page.locator("#legend-simple").is_visible() and not page.locator("#legend-num").is_visible())
@@ -1444,7 +1444,10 @@ with sync_playwright() as pw:
     check("voz das curvas: 'e' com reta curta", say[1]["text"] == "Direita 4 aperta e esquerda 3", say[1])
     check("voz das curvas: metros de reta até à seguinte", say[2]["text"] == "Direita 4 aperta, 80 metros, esquerda 3", say[2])
     check("voz das curvas: a seguinte longe ou leve não se junta", say[3] == {"text": "Direita 4 aperta", "both": False} and not say[4]["both"], (say[3], say[4]))
-    check("voz das curvas: modo simples como antes", say[5]["text"] == "Curva apertada à direita, e logo a seguir, curva apertada à esquerda", say[5])
+    check("voz das curvas: modo simples com palavras (como o Roads)", say[5]["text"] == "Direita média aperta e esquerda média", say[5])
+    lg = evx(Path().straight(200).arc(-100, 90, step=6).straight(200))
+    if not QUIET: print("longa", lg)
+    check("curvas: a curva comprida e por igual diz 'longa'", len(lg) == 1 and lg[0]["m"] == "long" and lg[0]["call"].endswith(" longa"), lg)
 
     # ---------- pesquisa: localidade de cada resultado e ver no mapa ----------
     page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)

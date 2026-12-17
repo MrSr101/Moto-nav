@@ -98,7 +98,7 @@
     RC.$("voice-select").addEventListener("change", function (e) { RC.settings.voiceURI = e.target.value; RC.saveSettings(); });
     RC.$("btn-voice-test").addEventListener("click", function () {
       var was = RC.settings.voiceOn; RC.settings.voiceOn = true;
-      RC.speak("Olá! Daqui a 300 metros, curva apertada à direita. Depois segue em frente uns dois quilómetros.");
+      RC.speak("Olá! Direita 4 aperta, para esquerda 3. Daqui a 300 metros, vira à direita.");
       RC.settings.voiceOn = was;
     });
   };
