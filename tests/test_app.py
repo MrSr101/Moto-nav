@@ -893,7 +893,7 @@ with sync_playwright() as pw:
     page.evaluate(trip, {"s": 1})
     check("LOCK Down: desligado não manda nada", page.evaluate("__ld.length") == 0)
     open_settings(page); page.wait_for_timeout(200)
-    check("LOCK Down: linha nas Definições com o estado", page.locator("#lockdown-group").is_visible() and page.inner_text("#lockdown-state") == "Aceita no LOCK Down")
+    check("LOCK Down: linha nas Definições com o estado e o botão de ler o QR (mesmo com o LOCK Down neste telemóvel)", page.locator("#lockdown-group").is_visible() and page.inner_text("#lockdown-state") == "Aceita no LOCK Down" and page.locator("#btn-ld-qr").is_visible())
     page.click("#lockdown-seg button[data-v=on]")
     now = page.evaluate("Date.now()")
     page.evaluate(trip, {"s": now - 86400e3})
@@ -956,12 +956,12 @@ with sync_playwright() as pw:
     # conta Rota Curva: mesmos dados em vários aparelhos (Gist secreto, cifrado)
     m = page.evaluate("""() => { const f = (id, n) => ({ id: id, name: n });
       const base = { keys: { favs: ['a', 'b', 'c'] }, settings: { theme: 'dark', x: 1 } };
-      const mine = { settings: { theme: 'light', x: 1, ldCode: 'meu' }, favs: [f('a', 'A2'), f('b', 'B'), f('d', 'D')], trips: [] };
-      const theirs = { settings: { theme: 'dark', x: 2, ldCode: 'outro' }, favs: [f('a', 'A'), f('c', 'C'), f('e', 'E')], trips: [] };
+      const mine = { settings: { theme: 'light', x: 1, ldState: 'meu' }, favs: [f('a', 'A2'), f('b', 'B'), f('d', 'D')], trips: [] };
+      const theirs = { settings: { theme: 'dark', x: 2, ldState: 'outro', ldCode: 'ld1:conta' }, fuel: { L0: 7, km: 3 }, favs: [f('a', 'A'), f('c', 'C'), f('e', 'E')], trips: [] };
       const r = RC.conta.merge(base, mine, theirs);
-      return { favs: r.favs.map(x => x.id + x.name).sort(), s: r.settings }; }""")
-    check("conta: juntar a três (novo dos dois lados fica, apagado num lado sai, mudado aqui ganha, definições deste aparelho não vão)",
-          m["favs"] == ["aA2", "dD", "eE"] and m["s"] == {"theme": "light", "x": 2}, m)
+      return { favs: r.favs.map(x => x.id + x.name).sort(), s: r.settings, fuel: r.fuel }; }""")
+    check("conta: juntar a três (novo dos dois lados fica, apagado num lado sai, mudado aqui ganha, definições deste aparelho não vão; depósito e código do LOCK Down vão)",
+          m["favs"] == ["aA2", "dD", "eE"] and m["s"] == {"theme": "light", "x": 2, "ldCode": "ld1:conta"} and m["fuel"] == {"L0": 7, "km": 3}, m)
     page.evaluate("""() => { window.__gist = null; window.__ghAuth = []; window.__fetch1 = window.fetch; window.__reloads = 0;
       RC.conta._reload = () => { __reloads++; };
       window.fetch = (u, o) => { u = String(u); if (u.indexOf('https://api.github.com/gists') !== 0) return __fetch1(u, o);
@@ -974,8 +974,8 @@ with sync_playwright() as pw:
     ok = page.evaluate("RC.conta.create('ghp_' + 'x'.repeat(36))")
     st = page.evaluate("""async () => { const c = RC.conta.parse(localStorage.getItem('motonav_conta').replace(/"/g, ''));
       const doc = await RC.conta.open(c, __gist);
-      return { code: !!c, plain: __gist.indexOf('Casa') >= 0, favs: doc.favs.map(f => f.name), ld: 'ldCode' in doc.settings, auth: __ghAuth[0] }; }""")
-    check("conta: criar guarda os dados cifrados no Gist (o GitHub não lê nada)", ok and st["code"] and not st["plain"] and "Casa do teste" in st["favs"] and not st["ld"] and st["auth"] == "Bearer ghp_" + "x" * 36, st)
+      return { code: !!c, plain: __gist.indexOf('Casa') >= 0, favs: doc.favs.map(f => f.name), ld: 'ldState' in doc.settings, auth: __ghAuth[0], fuel: !!doc.fuel }; }""")
+    check("conta: criar guarda os dados cifrados no Gist (o GitHub não lê nada)", ok and st["code"] and not st["plain"] and "Casa do teste" in st["favs"] and not st["ld"] and st["auth"] == "Bearer ghp_" + "x" * 36 and st["fuel"], st)
     open_settings(page); page.wait_for_timeout(200)
     check("conta: Definições mostram 'Sincronizado' e os botões da conta", "Sincronizado" in page.inner_text("#conta-state") and page.locator("#btn-conta-show").is_visible() and not page.locator("#btn-conta-new").is_visible())
     page.click("#btn-close-drawer"); page.wait_for_timeout(200)
@@ -991,6 +991,14 @@ with sync_playwright() as pw:
     r = page.evaluate("""async () => { await RC.db.del('trips', 'tOutro'); await RC.conta.sync(); const c = RC.conta.parse(RC.load('motonav_conta', ''));
       const doc = await RC.conta.open(c, __gist); return { gone: !doc.trips.some(t => t.id === 'tOutro'), reloads: __reloads }; }""")
     check("conta: apagar aqui apaga na conta (e não recarrega sem precisar)", r == {"gone": True, "reloads": 1}, r)
+    m = page.evaluate("""() => { const base = { keys: { favs: ['a', 'b', 'c', 'd'] } };
+      const f = (id, n, lat) => ({ id: id, name: n, lat: lat, lon: -9 });
+      const mine = { settings: {}, trips: [], favs: [f('x1', 'Casa', 38.70001), f('x2', 'Casa', 38.70002)] };
+      const theirs = { settings: {}, trips: [], favs: [f('y1', 'Casa', 38.70003), f('y2', 'Praia', 38.8)] };
+      const r1 = RC.conta.merge(base, mine, theirs);
+      const r2 = RC.conta.merge({ keys: { favs: ['38.7000,-9.0000', '38.8000,-9.0000', '38.9000,-9.0000'] } }, { settings: {}, trips: [], favs: [] }, { favs: theirs.favs.concat([f('y3', 'Rio', 38.9)]) });
+      return { dedup: r1.favs.map(x => x.id), safe: r2.favs.length }; }""")
+    check("conta: o mesmo favorito no mesmo sítio não fica repetido; apagar muitos de uma vez não apaga", m == {"dedup": ["x1", "y2"], "safe": 3}, m)
     page.evaluate("() => { RC.conta.leave(); window.fetch = __fetch1; }")
 
     # cópia de segurança por link

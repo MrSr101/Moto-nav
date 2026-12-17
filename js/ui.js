@@ -353,8 +353,9 @@
       $("lockdown-dev").textContent = RC.ldlink.name().replace("Rota Curva · ", "") + (here ? " · neste telemóvel" : linked ? " · por código" : "");
       paintLd();
       $("lockdown-seg").closest(".set-row").style.display = here || linked ? "" : "none";
-      $("ld-off").style.display = here || linked ? "none" : "";
-      $("ld-on").style.display = !here && linked ? "" : "none";
+      // ler o QR também no telemóvel do LOCK Down: o código vai pela conta para os outros aparelhos
+      $("ld-off").style.display = linked ? "none" : "";
+      $("ld-on").style.display = linked ? "" : "none";
     }
     function ldPair(v) { if (v && RC.ldlink.pair(v)) lockdownStatus(); }
     $("btn-ld-qr").addEventListener("click", function () {
