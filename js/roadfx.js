@@ -1,4 +1,5 @@
-/* roadfx.js — avisos da estrada na rota: lombas, túneis, pontes e piso de paralelo (ideia do Roads/Rods,
+/* roadfx.js — avisos da estrada na rota: lombas, passagens de nível, túneis, pontes, piso de paralelo e de
+   grelha metálica (ideia do Roads/Rods,
    pedida pelo David em dez. 2026). Só com rota marcada e só ao chegar perto (nada no início da viagem).
    Os dados vêm do OpenStreetMap (Overpass), pedidos aos bocados de ~12 km ao longo da rota: o primeiro ao
    arrancar e o seguinte quando faltam 6 km para o fim do anterior.
@@ -11,19 +12,27 @@
   var feats = {}, plan = null, events = [], warned = {};
 
   var BUMP = /^(bump|hump|table|cushion|yes)$/;
-  var SETT = /^(sett|cobblestone|unhewn_cobblestone)$/;
+  var SETT = /^(sett|cobblestone|unhewn_cobblestone)$/, METAL = /^(metal|metal_grid)$/;
 
   function query(poly) {
     var a = "(around:15," + poly.map(function (p) { return p[0].toFixed(5) + "," + p[1].toFixed(5); }).join(",") + ")";
     return "[out:json][timeout:25];(node[traffic_calming]" + a + ";way[highway][bridge][bridge!=no]" + a +
-      ";way[highway][tunnel][tunnel!=no][tunnel!=building_passage]" + a + ";way[highway][surface~\"^(sett|cobblestone|unhewn_cobblestone)$\"]" + a + ";);out geom;";
+      ";way[highway][tunnel][tunnel!=no][tunnel!=building_passage]" + a + ";way[highway][surface~\"^(sett|cobblestone|unhewn_cobblestone|metal|metal_grid)$\"]" + a +
+      ";node[railway=level_crossing]" + a + ";);out geom;";
   }
   function keep(el) {
     var t = el.tags || {};
-    if (el.type === "node") { if (BUMP.test(t.traffic_calming || "")) feats["n" + el.id] = { kind: "bump", ll: [el.lat, el.lon] }; return; }
+    if (el.type === "node") {
+      if (BUMP.test(t.traffic_calming || "")) feats["n" + el.id] = { kind: "bump", ll: [el.lat, el.lon] };
+      else if (t.railway === "level_crossing") feats["n" + el.id] = { kind: "rail", ll: [el.lat, el.lon] };
+      return;
+    }
     if (!el.geometry || el.geometry.length < 2) return;
+    var geom = el.geometry.map(function (g) { return [g.lat, g.lon]; });
     var kind = t.tunnel && t.tunnel !== "no" ? "tunnel" : t.bridge && t.bridge !== "no" ? "bridge" : SETT.test(t.surface || "") ? "sett" : null;
-    if (kind) feats["w" + el.id] = { kind: kind, geom: el.geometry.map(function (g) { return [g.lat, g.lon]; }) };
+    if (kind) feats["w" + el.id] = { kind: kind, geom: geom };
+    // piso de grelha metálica (como o tabuleiro da Ponte 25 de Abril): numa ponte, junta-se ao aviso da ponte
+    if (METAL.test(t.surface || "")) feats["m" + el.id] = { kind: "metal", geom: geom };
   }
 
   /* onde fica cada coisa na rota (metros desde o início): lista ordenada { id, kind, from, to } */
@@ -32,9 +41,9 @@
     var pts = plan.pts, grid = plan.grid, out = [];
     Object.keys(feats).forEach(function (id) {
       var f = feats[id];
-      if (f.kind === "bump") {
+      if (f.ll) {
         var h = grid.near(f.ll, 8);
-        if (h) out.push({ id: id, kind: "bump", from: h.i * STEP, to: h.i * STEP });
+        if (h) out.push({ id: id, kind: f.kind, from: h.i * STEP, to: h.i * STEP });
         return;
       }
       // a rota tem de seguir a via (no mesmo sentido, ou ao contrário) e não só cruzá-la
@@ -56,12 +65,21 @@
     var merged = [];
     out.forEach(function (e) {
       var last = merged[merged.length - 1];
-      if (last && last.kind === e.kind && e.kind !== "bump" && e.from - last.to <= 40) { last.to = Math.max(last.to, e.to); last.ids.push(e.id); return; }
+      if (last && last.kind === e.kind && e.kind !== "bump" && e.kind !== "rail" && e.from - last.to <= 40) { last.to = Math.max(last.to, e.to); last.ids.push(e.id); return; }
       merged.push({ kind: e.kind, from: e.from, to: e.to, ids: [e.id] });
+    });
+    // grelha metálica em cima de uma ponte: um só aviso ("Ponte com piso de grelha…"), mesmo numa ponte pequena
+    merged.forEach(function (e) {
+      if (e.kind !== "metal") return;
+      merged.forEach(function (b) {
+        if (b.kind === "bridge" && Math.min(b.to, e.to) - Math.max(b.from, e.from) >= Math.min(20, (e.to - e.from) * 0.5)) { b.grid = true; e.drop = true; }
+      });
     });
     events = merged.filter(function (e) {
       var len = e.to - e.from;
-      return e.kind === "bump" || (e.kind === "bridge" && len >= 60) || (e.kind === "tunnel" && len >= 20) || (e.kind === "sett" && len >= 50);
+      if (e.drop) return false;
+      return e.kind === "bump" || e.kind === "rail" || (e.kind === "bridge" && (len >= 60 || e.grid)) || (e.kind === "tunnel" && len >= 20) ||
+        (e.kind === "sett" && len >= 50) || (e.kind === "metal" && len >= 10);
     });
   }
 
@@ -100,7 +118,9 @@
     }
     var dur = len >= 150 ? ", durante " + RC.sayDist(Math.round(len / 50) * 50) : "";
     if (e.kind === "tunnel") return { text: "Túnel a " + at + dur + ".", n: 1 };
-    if (e.kind === "bridge") return { text: "Ponte a " + at + (len >= 400 ? dur : "") + ".", n: 1 };
+    if (e.kind === "bridge") return { text: (e.grid ? "Ponte com piso de grelha a " : "Ponte a ") + at + (len >= 400 || e.grid ? dur : "") + ".", n: 1 };
+    if (e.kind === "rail") return { text: "Passagem de nível a " + at + ".", n: 1 };
+    if (e.kind === "metal") return { text: "Piso de grelha metálica a " + at + dur + ".", n: 1 };
     return { text: "Piso de paralelo a " + at + dur + ".", n: 1 };
   }
 
@@ -112,7 +132,7 @@
     for (var i = 0; i < events.length; i++) {
       var e = events[i], ahead = e.from - along;
       if (ahead < -10) continue;
-      // lombas ~8 s antes (100–250 m), o resto ~12 s antes (250–500 m)
+      // lombas ~8 s antes (100–250 m), o resto (passagens de nível incluídas) ~12 s antes (250–500 m)
       var lim = e.kind === "bump" ? Math.min(250, Math.max(100, v * 8)) : Math.min(500, Math.max(250, v * 12));
       if (ahead > lim) break;
       var key = e.ids.join("|");

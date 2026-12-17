@@ -263,7 +263,9 @@ def handle(rt):
             return js({"elements": [
                 {"type": "node", "id": 1, "lat": ll(0, 400)[0], "lon": ll(0, 400)[1], "tags": {"traffic_calming": "hump"}},
                 {"type": "way", "id": 2, "tags": {"highway": "secondary", "tunnel": "yes"}, "geometry": g([(150, 620), (250, 620), (350, 620)])},
-                {"type": "way", "id": 3, "tags": {"highway": "primary", "bridge": "yes"}, "geometry": g([(450, 540), (450, 620), (450, 700)])}]})
+                {"type": "way", "id": 3, "tags": {"highway": "primary", "bridge": "yes"}, "geometry": g([(450, 540), (450, 620), (450, 700)])},
+                {"type": "node", "id": 4, "lat": ll(0, 540)[0], "lon": ll(0, 540)[1], "tags": {"railway": "level_crossing"}},
+                {"type": "way", "id": 5, "tags": {"highway": "primary", "bridge": "yes", "surface": "metal_grid"}, "geometry": g([(0, 150), (0, 250)])}]})
         return js({"elements": []})
     if "ntfy.sh" in url:
         if rt.request.method == "POST":
@@ -500,7 +502,9 @@ with sync_playwright() as pw:
     check("avisa o radar da rota", any("radar" in s.lower() for s in spoken), spoken)
     check("avisos da estrada: lomba ao chegar perto (não no início)", any(s.startswith("Lomba a") for s in spoken) and not any(s.startswith("Lomba") for s in start_spoken), spoken)
     check("avisos da estrada: túnel na rota", any(s.startswith("Túnel a") for s in spoken), spoken)
-    check("avisos da estrada: ponte que só passa por cima da rota não se diz", not any(s.startswith("Ponte") for s in spoken), spoken)
+    check("avisos da estrada: ponte que só passa por cima da rota não se diz", not any(s.startswith("Ponte a") for s in spoken), spoken)
+    check("avisos da estrada: passagem de nível", any(s.startswith("Passagem de nível a") for s in spoken), spoken)
+    check("avisos da estrada: ponte com piso de grelha (como a 25 de Abril) num só aviso", sum(s.startswith("Ponte com piso de grelha a") for s in spoken) == 1 and not any(s.startswith("Piso de grelha") for s in spoken), spoken)
     # (o aviso à distância pode sair logo ao arrancar a rota, antes de começar a andar)
     rs = [t for t in start_spoken + spoken if t.startswith("Radar a")]
     check("radar avisado à distância e outra vez perto, sempre com o limite",
