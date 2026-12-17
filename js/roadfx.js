@@ -1,5 +1,5 @@
 /* roadfx.js — avisos da estrada na rota: lombas, passagens de nível, túneis, pontes, piso de paralelo e de
-   grelha metálica (ideia do Roads/Rods,
+   grelha metálica, e carris de elétrico (só da primeira vez em cada viagem) (ideia do Roads/Rods,
    pedida pelo David em dez. 2026). Só com rota marcada e só ao chegar perto (nada no início da viagem).
    Os dados vêm do OpenStreetMap (Overpass), pedidos aos bocados de ~12 km ao longo da rota: o primeiro ao
    arrancar e o seguinte quando faltam 6 km para o fim do anterior.
@@ -18,18 +18,19 @@
     var a = "(around:15," + poly.map(function (p) { return p[0].toFixed(5) + "," + p[1].toFixed(5); }).join(",") + ")";
     return "[out:json][timeout:25];(node[traffic_calming]" + a + ";way[highway][bridge][bridge!=no]" + a +
       ";way[highway][tunnel][tunnel!=no][tunnel!=building_passage]" + a + ";way[highway][surface~\"^(sett|cobblestone|unhewn_cobblestone|metal|metal_grid)$\"]" + a +
-      ";node[railway=level_crossing]" + a + ";);out geom;";
+      ";node[railway=level_crossing]" + a + ";way[railway=tram]" + a + ";node[railway=tram_level_crossing]" + a + ";);out geom;";
   }
   function keep(el) {
     var t = el.tags || {};
     if (el.type === "node") {
       if (BUMP.test(t.traffic_calming || "")) feats["n" + el.id] = { kind: "bump", ll: [el.lat, el.lon] };
       else if (t.railway === "level_crossing") feats["n" + el.id] = { kind: "rail", ll: [el.lat, el.lon] };
+      else if (t.railway === "tram_level_crossing") feats["n" + el.id] = { kind: "tram", ll: [el.lat, el.lon] };
       return;
     }
     if (!el.geometry || el.geometry.length < 2) return;
     var geom = el.geometry.map(function (g) { return [g.lat, g.lon]; });
-    var kind = t.tunnel && t.tunnel !== "no" ? "tunnel" : t.bridge && t.bridge !== "no" ? "bridge" : SETT.test(t.surface || "") ? "sett" : null;
+    var kind = t.railway === "tram" ? "tram" : t.tunnel && t.tunnel !== "no" ? "tunnel" : t.bridge && t.bridge !== "no" ? "bridge" : SETT.test(t.surface || "") ? "sett" : null;
     if (kind) feats["w" + el.id] = { kind: kind, geom: geom };
     // piso de grelha metálica (como o tabuleiro da Ponte 25 de Abril): numa ponte, junta-se ao aviso da ponte
     if (METAL.test(t.surface || "")) feats["m" + el.id] = { kind: "metal", geom: geom };
@@ -79,7 +80,7 @@
       var len = e.to - e.from;
       if (e.drop) return false;
       return e.kind === "bump" || e.kind === "rail" || (e.kind === "bridge" && (len >= 60 || e.grid)) || (e.kind === "tunnel" && len >= 20) ||
-        (e.kind === "sett" && len >= 50) || (e.kind === "metal" && len >= 10);
+        (e.kind === "sett" && len >= 50) || (e.kind === "metal" && len >= 10) || e.kind === "tram";
     });
   }
 
@@ -119,6 +120,7 @@
     var dur = len >= 150 ? ", durante " + RC.sayDist(Math.round(len / 50) * 50) : "";
     if (e.kind === "tunnel") return { text: "Túnel a " + at + dur + ".", n: 1 };
     if (e.kind === "bridge") return { text: (e.grid ? "Ponte com piso de grelha a " : "Ponte a ") + at + (len >= 400 || e.grid ? dur : "") + ".", n: 1 };
+    if (e.kind === "tram") return { text: "Carris de elétrico a " + at + ".", n: 1 };
     if (e.kind === "rail") return { text: "Passagem de nível a " + at + ".", n: 1 };
     if (e.kind === "metal") return { text: "Piso de grelha metálica a " + at + dur + ".", n: 1 };
     return { text: "Piso de paralelo a " + at + dur + ".", n: 1 };
@@ -136,10 +138,11 @@
       var lim = e.kind === "bump" ? Math.min(250, Math.max(100, v * 8)) : Math.min(500, Math.max(250, v * 12));
       if (ahead > lim) break;
       var key = e.ids.join("|");
-      if (warned[key]) continue;
+      if (warned[key] || (e.kind === "tram" && warned.tram)) continue;
       if (ahead < 30) { warned[key] = true; continue; } // já lá estás: dizer agora só baralhava
       var s = say(e, ahead);
       for (var j = 0; j < s.n; j++) warned[events[i + j].ids.join("|")] = true;
+      if (e.kind === "tram") warned.tram = true; // os carris de elétrico só se dizem da primeira vez em cada viagem
       RC.speak(s.text);
       break; // um aviso de cada vez
     }

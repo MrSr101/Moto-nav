@@ -634,6 +634,20 @@
       ["Máxima", Math.round(ride.vmax) + " km/h"]
     ];
     if (ride.leanL || ride.leanR) cells.push(["Ângulo máx.", Math.round(ride.leanL) + "° esq · " + Math.round(ride.leanR) + "° dir", "wide"]);
+    if (ride.curves) {
+      var tot = 0, chips = "";
+      for (var g = 1; g <= 6; g++) {
+        tot += ride.curves[g];
+        if (ride.curves[g]) chips += '<i class="cg" style="background:' + RC.curveBand(g === 6 ? 170 : g === 5 ? 100 : g >= 3 ? 60 : 30).color + '">' + g + "</i>" + ride.curves[g] + " ";
+      }
+      cells.push(["Curvas", tot + " &nbsp;" + chips, "wide"]);
+      var tc = RC.curveCall(ride.top);
+      cells.push(["Mais fechada", tc.charAt(0).toUpperCase() + tc.slice(1), "wide"]);
+    }
+    // pontos do LOCK Down que esta viagem dá (só com a ligação ligada nas Definições)
+    var ldp = RC.trips && RC.trips.ldPoints ? RC.trips.ldPoints({ start: ride.t0, end: Date.now(), moving: secs,
+      stopped: ride.stopped + (ride.stopAt && Date.now() - ride.stopAt > 180000 ? Date.now() - ride.stopAt : 0) }) : 0;
+    if (ldp) cells.push(["LOCK Down", "+" + ldp + " pontos", "wide good"]);
     if (partial) cells.push(["Faltavam", RC.fmtDist(left), "wide"]);
     else cells.push(["Previsto: " + RC.fmtDur(ride.plan), vs, "wide " + (diff <= 1 ? "good" : "late")]);
     RC.$("arrival-body").innerHTML = cells.map(function (c) { return '<div class="' + (c[2] || "") + '"><span>' + c[0] + "</span><b>" + c[1] + "</b></div>"; }).join("");
@@ -683,6 +697,17 @@
     if (RC.diag && R.lastAlong != null && Math.abs(along - R.lastAlong) > 1500) RC.diag.ev("salto", [Math.round(R.lastAlong), Math.round(along), Math.round(p.d)]);
     R.lastAlong = along;
     RC.eta.tick(along, st.lastSpeedKmh || 0);
+    // curvas por onde já passaste, por número, e a mais fechada (para o resumo no fim)
+    if (ride) {
+      var evp = R.meta.events;
+      R.passCurve = R.passCurve || 0;
+      while (R.passCurve < evp.length && evp[R.passCurve].distAlong <= along) {
+        var ep = evp[R.passCurve++], gp = RC.curveGrade(ep.angle);
+        if (!gp) continue;
+        (ride.curves || (ride.curves = [0, 0, 0, 0, 0, 0, 0]))[gp]++;
+        if (!ride.top || ep.angle > ride.top.angle) ride.top = ep;
+      }
+    }
 
     // estatísticas da viagem
     if (ride && !R.arrived && st.lastAccuracy < 40) {

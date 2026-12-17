@@ -265,7 +265,9 @@ def handle(rt):
                 {"type": "way", "id": 2, "tags": {"highway": "secondary", "tunnel": "yes"}, "geometry": g([(150, 620), (250, 620), (350, 620)])},
                 {"type": "way", "id": 3, "tags": {"highway": "primary", "bridge": "yes"}, "geometry": g([(450, 540), (450, 620), (450, 700)])},
                 {"type": "node", "id": 4, "lat": ll(0, 540)[0], "lon": ll(0, 540)[1], "tags": {"railway": "level_crossing"}},
-                {"type": "way", "id": 5, "tags": {"highway": "primary", "bridge": "yes", "surface": "metal_grid"}, "geometry": g([(0, 150), (0, 250)])}]})
+                {"type": "way", "id": 5, "tags": {"highway": "primary", "bridge": "yes", "surface": "metal_grid"}, "geometry": g([(0, 150), (0, 250)])},
+                {"type": "node", "id": 6, "lat": ll(100, 620)[0], "lon": ll(100, 620)[1], "tags": {"railway": "tram_level_crossing"}},
+                {"type": "node", "id": 7, "lat": ll(460, 620)[0], "lon": ll(460, 620)[1], "tags": {"railway": "tram_level_crossing"}}]})
         return js({"elements": []})
     if "ntfy.sh" in url:
         if rt.request.method == "POST":
@@ -504,6 +506,7 @@ with sync_playwright() as pw:
     check("avisos da estrada: túnel na rota", any(s.startswith("Túnel a") for s in spoken), spoken)
     check("avisos da estrada: ponte que só passa por cima da rota não se diz", not any(s.startswith("Ponte a") for s in spoken), spoken)
     check("avisos da estrada: passagem de nível", any(s.startswith("Passagem de nível a") for s in spoken), spoken)
+    check("avisos da estrada: carris de elétrico só da primeira vez na viagem", sum(s.startswith("Carris de elétrico a") for s in spoken) == 1, spoken)
     check("avisos da estrada: ponte com piso de grelha (como a 25 de Abril) num só aviso", sum(s.startswith("Ponte com piso de grelha a") for s in spoken) == 1 and not any(s.startswith("Piso de grelha") for s in spoken), spoken)
     # (o aviso à distância pode sair logo ao arrancar a rota, antes de começar a andar)
     rs = [t for t in start_spoken + spoken if t.startswith("Radar a")]
@@ -513,6 +516,8 @@ with sync_playwright() as pw:
     check("aviso de chuva (80%) no fim do caminho", any("80 por cento" in s for s in start_spoken), start_spoken)
     check("ícone do tempo no ecrã", page.locator("#wx-chip").is_visible())
     check("anuncia a chegada", any("Chegaste" in s for s in spoken), spoken)
+    ab = page.inner_text("#arrival-body")
+    check("resumo no fim: curvas por número e a mais fechada", "curvas" in ab.lower() and "mais fechada" in ab.lower() and "Gancho à esquerda" in ab, ab)
     check("diz como correu a viagem (km, tempo, previsto)", any("Foram" in s and "previsto" in s for s in spoken), spoken)
     check("resumo da chegada no ecrã", visible_open(page, "#arrival-sheet") and "km" in page.locator("#arrival-body").inner_text(), page.locator("#arrival-body").inner_text())
     page.screenshot(path=os.path.join(OUT, "chegada.png"))
@@ -899,6 +904,7 @@ with sync_playwright() as pw:
     ld = page.evaluate("__ld")
     check("LOCK Down: manda id, início, fim, minutos (sem paragens) e km", len(ld) == 2 and ld[0]["minutos"] == 50 and ld[0]["km"] == 40.12 and ld[0]["fim"] - ld[0]["inicio"] == 3600e3, ld)
     check("LOCK Down: viagem sem km (6 min) vai sem km", ld[1:] and ld[1]["minutos"] == 5 and "km" not in ld[1], ld)
+    check("LOCK Down: pontos da viagem para o resumo no fim (300 por hora)", page.evaluate("RC.trips.ldPoints({ start: %d, end: %d, moving: 3600, stopped: 600e3 })" % (now + 1000, now + 3601000)) == 250)
     page.click("#lockdown-seg button[data-v=off]")
     check("LOCK Down: desligar apaga o início", page.evaluate("RC.settings.lockdownOn === false && RC.settings.lockdownSince === undefined"))
     page.evaluate("() => { window.RCAndroid = { lockdownState: () => 'sem' }; }")

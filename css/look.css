@@ -325,3 +325,6 @@ html[data-theme="light"] .set-sec .seg, html[data-theme="light"] .set-sec .selec
 .set-sec .sheet-row { padding: 4px 0 8px; font-size: 14px; }
 .curve-legend.six { height: 24px; border-radius: 8px; }
 .curve-legend.six div { display: flex; align-items: center; justify-content: center; font: 700 14px/1 "Barlow Condensed", sans-serif; color: #000; }
+/* resumo no fim: curvas por número, com a cor de cada um */
+.cg { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 5px; color: #000;
+  font: 700 12px/1 "Barlow Condensed", sans-serif; font-style: normal; margin: 0 3px 0 6px; vertical-align: 2px; }

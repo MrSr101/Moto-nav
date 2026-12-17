@@ -21,11 +21,18 @@
   /* LOCK Down (outra app do David): cada viagem de mota guardada no diário dá pontos lá (o LOCK Down decide:
      300 por hora em andamento). Só na app Android e só com "LOCK Down" ligado nas Definições, porque o
      telemóvel não distingue a mota do carro. Só contam viagens que começaram depois de ligar (S.lockdownSince). */
-  function toLockDown(t) {
+  // minutos que contam para o LOCK Down (0 = não conta): em andamento, sem as paragens longas das viagens com rota
+  function ldMinutes(t) {
     var A = window.RCAndroid;
-    if (!A || !A.lockdown || !S.lockdownOn || !t || !t.end || t.moving < 60 || t.start < (S.lockdownSince || Infinity)) return;
-    var o = { id: t.id, inicio: t.start, fim: t.end, minutos: Math.floor((t.moving - (t.stopped || 0) / 1000) / 60) }; // viagens com rota: sem as paragens longas
-    if (o.minutos < 1) return;
+    if (!A || !A.lockdown || !S.lockdownOn || !t || !t.end || t.moving < 60 || t.start < (S.lockdownSince || Infinity)) return 0;
+    return Math.max(0, Math.floor((t.moving - (t.stopped || 0) / 1000) / 60));
+  }
+  // pontos que a viagem dá no LOCK Down (300 por hora, as regras do LOCK Down), para o resumo no fim
+  function ldPoints(t) { return ldMinutes(t) * 5; }
+  function toLockDown(t) {
+    var A = window.RCAndroid, m = ldMinutes(t);
+    if (m < 1) return;
+    var o = { id: t.id, inicio: t.start, fim: t.end, minutos: m };
     if (t.km >= 1) o.km = +t.km.toFixed(2); // as viagens "sem a app" não têm km
     try { A.lockdown(JSON.stringify(o)); } catch (e) { /* app antiga */ }
   }
@@ -308,7 +315,7 @@
 
   RC.trips = {
     onPosition: onPosition, askRides: askRides, renderList: renderList, renderNavs: renderNavs, detail: detail,
-    saveNav: function (t) { if (t.km >= 1 || t.done) return RC.db.set("trips", t.id, t).then(function () { toLockDown(t); }).catch(function () {}); }, toLockDown: toLockDown, importGPX: importGPX, exportRoute: exportRoute, toGPX: toGPX, parseGPX: parseGPX,
+    saveNav: function (t) { if (t.km >= 1 || t.done) return RC.db.set("trips", t.id, t).then(function () { toLockDown(t); }).catch(function () {}); }, toLockDown: toLockDown, ldPoints: ldPoints, importGPX: importGPX, exportRoute: exportRoute, toGPX: toGPX, parseGPX: parseGPX,
     clearView: function () { if (viewLayer) { RC.map.removeLayer(viewLayer); viewLayer = null; } },
     current: function () { return cur; },
     tag: function (label) { if (cur) cur.dest = label; },
