@@ -1,0 +1,16 @@
+name: Rapidez (abrir e planear)
+
+# Mede, no site publicado e com os servidores reais, quanto demora a abrir e a planear e onde vai o tempo.
+on:
+  workflow_dispatch:
+
+jobs:
+  rapidez:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright==1.49.1 && python -m playwright install --with-deps chromium
+      - run: python tools/rapidez.py
