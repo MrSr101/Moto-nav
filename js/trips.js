@@ -19,22 +19,22 @@
   }
 
   /* LOCK Down (outra app do David): cada viagem de mota guardada no diário dá pontos lá (o LOCK Down decide:
-     300 por hora em andamento). Só na app Android e só com "LOCK Down" ligado nas Definições, porque o
+     300 por hora em andamento). Na app Android com o LOCK Down, ou noutro dispositivo ligado pelo código do LOCK Down
+     (ldlink.js); só com "Dar pontos" ligado nas Definições, porque o
      telemóvel não distingue a mota do carro. Só contam viagens que começaram depois de ligar (S.lockdownSince). */
   // minutos que contam para o LOCK Down (0 = não conta): em andamento, sem as paragens longas das viagens com rota
   function ldMinutes(t) {
-    var A = window.RCAndroid;
-    if (!A || !A.lockdown || !S.lockdownOn || !t || !t.end || t.moving < 60 || t.start < (S.lockdownSince || Infinity)) return 0;
+    if (!RC.ldlink.can() || !S.lockdownOn || !t || !t.end || t.moving < 60 || t.start < (S.lockdownSince || Infinity)) return 0;
     return Math.max(0, Math.floor((t.moving - (t.stopped || 0) / 1000) / 60));
   }
   // pontos que a viagem dá no LOCK Down (300 por hora, as regras do LOCK Down), para o resumo no fim
   function ldPoints(t) { return ldMinutes(t) * 5; }
   function toLockDown(t) {
-    var A = window.RCAndroid, m = ldMinutes(t);
+    var m = ldMinutes(t);
     if (m < 1) return;
     var o = { id: t.id, inicio: t.start, fim: t.end, minutos: m };
     if (t.km >= 1) o.km = +t.km.toFixed(2); // as viagens "sem a app" não têm km
-    try { A.lockdown(JSON.stringify(o)); } catch (e) { /* app antiga */ }
+    RC.ldlink.send(o); // neste telemóvel: ligação local; noutro: pelo relé cifrado (ldlink.js)
   }
 
   function onPosition(latlng, kmh, acc) {

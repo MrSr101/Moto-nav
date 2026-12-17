@@ -450,11 +450,12 @@
     <button class="btn-secondary thin" id="btn-backup-restore">📂 Restaurar cópia</button>
   </details>
 
-  <details class="set-sec" id="lockdown-group" style="display:none">
+  <details class="set-sec" id="lockdown-group">
     <summary>Ligações</summary>
     <div class="sheet-row"><span>LOCK Down</span><span id="lockdown-state">—</span></div>
     <div class="set-row"><span class="set-name">Pontos <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="lockdown-seg"><button data-v="on">Dar pontos</button><button data-v="off">Não</button></div></div>
     <p class="qa" hidden>Cada hora de mota dá pontos no LOCK Down. Vem desligado porque o Android não distingue a mota do carro.</p>
+    <button class="btn-secondary thin" id="btn-ld-pair">🔗 Ligar ao LOCK Down de outro telemóvel</button>
   </details>
 
   <div class="note" id="data-status">Base de dados de Portugal: a verificar…</div>
@@ -489,6 +490,7 @@
 <script src="js/gmaps.js"></script>
 <script src="js/speedlimit.js"></script>
 <script src="js/fuel.js"></script>
+<script src="js/ldlink.js"></script>
 <script src="js/trips.js"></script>
 <script src="js/curvymap.js"></script>
 <script src="js/layers.js"></script>

@@ -909,9 +909,41 @@ with sync_playwright() as pw:
     check("LOCK Down: desligar apaga o início", page.evaluate("RC.settings.lockdownOn === false && RC.settings.lockdownSince === undefined"))
     page.evaluate("() => { window.RCAndroid = { lockdownState: () => 'sem' }; }")
     page.click("#btn-close-drawer"); page.wait_for_timeout(200); open_settings(page); page.wait_for_timeout(200)
-    check("LOCK Down: sem o LOCK Down instalado a linha não aparece", not page.locator("#lockdown-group").is_visible())
+    check("LOCK Down: sem o LOCK Down neste telemóvel mostra 'Não ligado' e o botão para ligar a outro",
+          page.inner_text("#lockdown-state") == "Não ligado" and page.locator("#btn-ld-pair").is_visible() and not page.locator("#lockdown-seg").is_visible())
     page.click("#btn-close-drawer"); page.wait_for_timeout(200)
     page.evaluate("delete window.RCAndroid")
+
+    # LOCK Down noutro telemóvel: código ld1, viagens cifradas pelo relé (ntfy), resposta tira da fila
+    k1 = "ld1:abcdefghijklmnopqrstuvwxyz:" + "A" * 42 + "Q"
+    k2 = "ld1:abcdefghijklmnopqrstuvwxyz:" + "B" * 42 + "Q"
+    r = page.evaluate("""async ([k1, k2]) => { const a = RC.ldlink.parse('veja ' + k1), b = RC.ldlink.parse(k2);
+      const t = await RC.ldlink.seal(a, { v: 1, x: 'olá' });
+      return { ok: (await RC.ldlink.open(a, t)).x, outra: await RC.ldlink.open(b, t), lixo: await RC.ldlink.open(a, 'xyz'), mau: RC.ldlink.parse('ld1:abc') }; }""", [k1, k2])
+    check("LOCK Down relé: cifra e decifra com a chave; outra chave ou lixo não abre", r["ok"] == "olá" and r["outra"] is None and r["lixo"] is None and r["mau"] is None, r)
+    page.evaluate("""() => { window.__posts = []; window.__replies = ''; window.__fetch0 = window.fetch;
+      window.fetch = (u, o) => { u = String(u); if (u.indexOf('https://ntfy.sh/') !== 0) return __fetch0(u, o);
+        if (o && o.method === 'POST') { __posts.push({ u: u, b: o.body }); return Promise.resolve(new Response('{}')); }
+        return Promise.resolve(new Response(__replies)); };
+      RC.settings.lockdownOn = false; delete RC.settings.lockdownSince; }""")
+    page.evaluate("(k) => { history.replaceState(history.state, '', '#ld=' + encodeURIComponent(k)); window.dispatchEvent(new HashChangeEvent('hashchange')); }", k1); page.wait_for_timeout(400)
+    st = page.evaluate("({ code: RC.settings.ldCode, on: RC.settings.lockdownOn, hash: location.hash, posts: __posts.length })")
+    check("LOCK Down relé: abrir o link #ld= guarda o código, liga os pontos e manda um ping", st["code"] == k1 and st["on"] is True and st["hash"] == "" and st["posts"] == 1, st)
+    now = page.evaluate("Date.now()")
+    page.evaluate(trip, {"s": now + 1000})
+    page.wait_for_timeout(300)
+    p = page.evaluate("""async (k) => { const c = RC.ldlink.parse(k), last = __posts[__posts.length - 1];
+      return { n: __posts.length, u: last.u, o: await RC.ldlink.open(c, last.b), fila: RC.ldlink.queue().length }; }""", k1)
+    check("LOCK Down relé: a viagem vai cifrada para o canal e fica na fila", p["n"] == 2 and p["u"].startswith("https://ntfy.sh/abcdefghijklmnopqrstuvwxyz?") and p["o"]["minutos"] == 60 and p["o"]["tipo"] == "mota" and p["fila"] == 1, p)
+    page.evaluate("""async ([k, id]) => { const c = RC.ldlink.parse(k);
+      __replies = JSON.stringify({ id: 'm1', event: 'message', message: await RC.ldlink.seal(c, { v: 1, id: id, estado: 'aceite', pontos: 300 }) }) + '\\n';
+      await RC.ldlink.replies(); }""", [k1, "t%d" % (now + 1000)])
+    r = page.evaluate("({ fila: RC.ldlink.queue().length, st: RC.settings.ldState, last: RC.settings.ldLast })")
+    check("LOCK Down relé: resposta do LOCK Down tira da fila e fica 'ligada'", r == {"fila": 0, "st": "ligada", "last": "m1"}, r)
+    open_settings(page); page.wait_for_timeout(200)
+    check("LOCK Down relé: Definições mostram 'Ligado ✓' e o botão para desligar", page.inner_text("#lockdown-state") == "Ligado ✓" and "Desligar" in page.inner_text("#btn-ld-pair"))
+    page.click("#btn-close-drawer"); page.wait_for_timeout(200)
+    page.evaluate("() => { RC.ldlink.unpair(); window.fetch = __fetch0; RC.settings.lockdownOn = false; delete RC.settings.lockdownSince; RC.saveSettings(); }")
 
     # cópia de segurança por link
     page.evaluate("localStorage.removeItem('motonav_favorites_v1')")

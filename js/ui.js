@@ -290,7 +290,7 @@
     seg("record-seg", function (v) { return (v === "on") === (S.recordTrips !== false); }, function (v) { S.recordTrips = v === "on"; });
     // LOCK Down: as viagens de mota dão pontos lá (RC.trips.toLockDown). Desligado por omissão: o telemóvel não
     // distingue a mota do carro. Ao ligar, só contam as viagens a partir desse momento.
-    seg("lockdown-seg", function (v) { return (v === "on") === !!S.lockdownOn; }, function (v) {
+    var paintLd = seg("lockdown-seg", function (v) { return (v === "on") === !!S.lockdownOn; }, function (v) {
       S.lockdownOn = v === "on";
       if (S.lockdownOn) S.lockdownSince = Date.now(); else delete S.lockdownSince;
     });
@@ -342,13 +342,29 @@
       RC.poi.status().then(function (t) { $("data-status").textContent = t; });
       lockdownStatus();
     }
-    // linha do LOCK Down: só aparece na app Android com o LOCK Down instalado
+    // Ligações › LOCK Down: no telemóvel do LOCK Down o estado da ligação local; noutro dispositivo, ligar pelo
+    // código do LOCK Down (ldlink.js) e o estado dessa ligação
     function lockdownStatus() {
-      var A = window.RCAndroid, st = "sem";
-      if (A && A.lockdownState) try { st = A.lockdownState() || "sem"; } catch (e) { /* app antiga */ }
-      $("lockdown-group").style.display = st === "sem" ? "none" : "";
-      $("lockdown-state").textContent = { ligada: "Ligado ✓", pendente: "Aceita no LOCK Down", desligada: "Desligado no LOCK Down", nova: "Ainda sem viagens" }[st] || st;
+      var st = RC.ldlink.local(), linked = RC.ldlink.linked(), here = st !== "sem";
+      var txt = here ? { ligada: "Ligado ✓", pendente: "Aceita no LOCK Down", desligada: "Desligado no LOCK Down", nova: "Ainda sem viagens" }[st] || st
+        : linked ? { espera: "À espera do LOCK Down", ligada: "Ligado ✓", desligada: "Desligado no LOCK Down" }[S.ldState] || "À espera do LOCK Down"
+        : "Não ligado";
+      $("lockdown-state").textContent = txt;
+      paintLd();
+      $("lockdown-seg").closest(".set-row").style.display = here || linked ? "" : "none";
+      $("btn-ld-pair").style.display = here ? "none" : "";
+      $("btn-ld-pair").textContent = linked ? "Desligar do LOCK Down" : "🔗 Ligar ao LOCK Down de outro telemóvel";
     }
+    $("btn-ld-pair").addEventListener("click", function () {
+      if (RC.ldlink.linked()) {
+        RC.confirm("Desligar deste LOCK Down? As viagens deixam de dar pontos lá.", { ok: "Desligar", danger: true })
+          .then(function (ok) { if (ok) { RC.ldlink.unpair(); lockdownStatus(); } });
+        return;
+      }
+      RC.prompt("Código do LOCK Down", "", { ok: "Ligar", placeholder: "ld1:…" }).then(function (v) {
+        if (v && RC.ldlink.pair(v)) lockdownStatus();
+      });
+    });
     $("btn-settings").addEventListener("click", openSettings);
     $("btn-close-drawer").addEventListener("click", function () { closePanel("drawer"); });
     var paintTheme = seg("theme-seg", function (v) { return v === S.theme; }, function (v) { S.theme = v; applyTheme(); });
