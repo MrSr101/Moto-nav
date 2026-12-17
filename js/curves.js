@@ -23,6 +23,40 @@
     return SPOKEN[BANDS.indexOf(RC.curveBand(ev.angle))].replace("{d}", ev.sign > 0 ? "direita" : "esquerda");
   };
 
+  /* ---------- Números de 1 a 6 (modo "Números", o de origem) ----------
+     1 = a mais aberta, 6 = a mais fechada. Cada banda de cor divide-se em dois números (o laranja e o vermelho
+     ficam com um), por isso a cor no mapa é a mesma nos dois modos:
+       verde 1 (20–35°) 2 (35–50°) · amarelo 3 (50–70°) 4 (70–90°) · laranja 5 (90–160°) · vermelho 6 (≥ 160°)
+     Nomes próprios: "gancho" (≥ 150° e raio < 30 m) e "esquadria" (70–110° e raio < 15 m, como uma esquina).
+     "aperta"/"abre": a segunda metade da curva é bem mais fechada/aberta do que a primeira. */
+  var GRADE_MAX = [20, 35, 50, 70, 90, 160];
+  RC.curveGrade = function (angle) {
+    for (var g = 0; g < GRADE_MAX.length; g++) if (angle < GRADE_MAX[g]) return g;
+    return 6;
+  };
+  RC.curveNumbers = function () { return RC.settings.curveNotes !== "simple"; };
+  function side(ev) { return ev.sign > 0 ? "direita" : "esquerda"; }
+  function oneCall(ev) {
+    if (ev.kind === "hairpin") return "gancho à " + side(ev);
+    if (ev.kind === "square") return "esquadria à " + side(ev);
+    return side(ev) + " " + RC.curveGrade(ev.angle) + (ev.mod === "tight" ? " aperta" : ev.mod === "open" ? " abre" : "");
+  }
+  RC.curveCall = oneCall;
+  /* O que a voz diz para uma curva (e a seguinte, se vier logo a seguir). Devolve { text, both }.
+     Números: "Direita 4 aperta, para esquerda 3" (< 15 m de reta), "Direita 3 e esquerda 2" (< 50 m),
+     "Direita 3, 80 metros, esquerda 4" (< 120 m). Simples: como sempre ("… e logo a seguir, …"). */
+  RC.curveSay = function (ev, nx) {
+    var gap = nx ? Math.max(0, nx.distAlong - (ev.endAlong != null ? ev.endAlong : ev.distAlong)) : Infinity;
+    var chain = !!nx && RC.curveGrade(nx.angle) > 0 && gap < 120;
+    if (!RC.curveNumbers()) {
+      chain = !!nx && RC.curveGrade(nx.angle) > 0 && nx.distAlong - ev.distAlong < 120;
+      return { text: RC.curvePhrase(ev) + (chain ? ", e logo a seguir, " + RC.curvePhrase(nx).toLowerCase() : ""), both: !!chain };
+    }
+    var t = oneCall(ev);
+    if (chain) t += gap < 15 ? ", para " + oneCall(nx) : gap < 50 ? " e " + oneCall(nx) : ", " + Math.round(gap / 10) * 10 + " metros, " + oneCall(nx);
+    return { text: t.charAt(0).toUpperCase() + t.slice(1), both: !!chain };
+  };
+
   /* ---------- Curvas ----------
      Duas janelas de medição (15 m e 45 m) servem para ENCONTRAR onde começa e acaba cada curva.
      A gravidade é o ângulo TOTAL que a estrada vira do início ao fim (como na bússola).
@@ -95,7 +129,20 @@
       var sev = radius >= 150 ? Math.min(absTot, 45) : radius >= 80 ? Math.min(absTot, 89) : absTot;
       if (absTot < 12) return;
       if (first >= 0 && last > first) { start = first; end = last; } // pinta só a curva, não a reta antes/depois
-      runs.push({ startIdx: start, endIdx: end, distAlong: cum[first >= 0 ? first : start], angle: sev, sign: tot >= 0 ? 1 : -1, radius: radius });
+      var ev = { startIdx: start, endIdx: end, distAlong: cum[first >= 0 ? first : start], endAlong: cum[end], len: coreLen,
+        angle: sev, sign: tot >= 0 ? 1 : -1, radius: radius };
+      // nomes próprios: gancho (volta para trás, apertado) e esquadria (esquina a ~90°, muito apertada)
+      if (sev >= 150 && radius < 30) ev.kind = "hairpin";
+      else if (sev >= 70 && sev < 110 && radius < 15) ev.kind = "square";
+      // aperta / abre: compara a curvatura da primeira e da segunda metade (só em curvas com ≥ 40 m e ≥ 35°)
+      if (!ev.kind && sev >= 35 && coreLen >= 40) {
+        var mid = cum[first] + coreLen / 2, a1 = 0, a2 = 0;
+        for (var qm = first; qm <= last; qm++) { if (cum[qm] < mid) a1 += turn[qm]; else a2 += turn[qm]; }
+        a1 = Math.abs(a1); a2 = Math.abs(a2);
+        if (a2 >= 1.8 * a1 && a2 - a1 >= 20) ev.mod = "tight";
+        else if (a1 >= 1.8 * a2 && a1 - a2 >= 20) ev.mod = "open";
+      }
+      runs.push(ev);
       var bi = BANDS.indexOf(RC.curveBand(sev));
       counts[bi]++;
       if (bi > 0) score += sev; // as leves não contam para "sinuosa"

@@ -284,8 +284,44 @@ body.routing:not(.halted) #btn-plan-trip, body.routing:not(.halted) #btn-setting
   .cv-you { fill: var(--accent); stroke: var(--dash); stroke-width: 3px; vector-effect: non-scaling-stroke; }
   #curve-dist { flex: none; max-width: 46%; font-size: 30px; line-height: 1; color: var(--text); text-align: right; }
   #curve-dist small { font-size: .55em; margin-left: 2px; }
+  /* número da curva (1 a 6) no canto, com a cor da gravidade */
+  #curve-grade { position: absolute; left: 2px; top: 0; font-size: 46px; line-height: 1; -webkit-text-stroke: 1.5px #000; paint-order: stroke fill; }
+  #curve-grade:empty { display: none; }
 }
 
 /* acessibilidade: foco visível no teclado/comando e menos movimento para quem o pede no telemóvel */
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; } }
+
+/* ---------- Definições por secções ----------
+   Cada secção fecha-se (toque no título para abrir). As opções de um toque ficam numa linha fina:
+   nome à esquerda, botões à direita. O (?) mostra a explicação curta por baixo. */
+.set-sec { background: var(--surface); border-radius: 18px; margin-bottom: 10px; padding: 0 14px; }
+html[data-theme="light"] .set-sec { background: var(--surface-2); }
+html[data-theme="light"] .set-sec .seg, html[data-theme="light"] .set-sec .select { background: #FFFFFF; }
+.set-sec > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+  min-height: 56px; margin: 0 -14px; padding: 0 16px; font-size: 17px; font-weight: 700; color: var(--text); }
+.set-sec > summary::-webkit-details-marker { display: none; }
+.set-sec > summary::after { content: ""; width: 9px; height: 9px; border-right: 2.5px solid var(--muted); border-bottom: 2.5px solid var(--muted);
+  transform: rotate(45deg); margin: -4px 4px 0 0; transition: transform .2s; }
+.set-sec[open] > summary::after { transform: rotate(-135deg); margin-top: 4px; }
+.set-sec[open] { padding-bottom: 12px; }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; }
+.set-row.stack { display: block; }
+.set-row.stack .set-name { display: flex; margin-bottom: 6px; }
+.set-name { font-size: 14px; font-weight: 600; color: var(--text); display: inline-flex; align-items: center; gap: 6px; }
+.seg.thin { padding: 3px; border-radius: 12px; }
+.seg.thin button { min-height: 36px; padding: 6px 10px; font-size: 13px; border-radius: 9px; white-space: nowrap; }
+.set-row:not(.stack) .seg.thin { flex: none; }
+.q { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--muted); background: transparent; color: var(--muted);
+  font: 700 12px/1 inherit; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.qa { font-size: 13px; line-height: 1.45; color: var(--muted); margin-top: 0; margin-bottom: 6px; }
+.qa[hidden] { display: none; }
+.btn-secondary.thin, .btn-primary.thin { min-height: 44px; padding: 8px 12px; font-size: 14px; margin-top: 8px; }
+.set-sec .select, .set-sec .btn-secondary, .set-sec .btn-primary { width: 100%; box-sizing: border-box; }
+.set-sec .select { margin-top: 6px; }
+.set-sec .swatches { flex-wrap: nowrap; gap: 8px; }
+.set-sec .swatch { width: 38px; height: 38px; flex: none; }
+.set-sec .sheet-row { padding: 4px 0 8px; font-size: 14px; }
+.curve-legend.six { height: 24px; border-radius: 8px; }
+.curve-legend.six div { display: flex; align-items: center; justify-content: center; font: 700 14px/1 "Barlow Condensed", sans-serif; color: #000; }

@@ -90,6 +90,8 @@
     var first = !box._key || box._key.split("|")[0] !== String(e.startIdx);
     box._key = key;
     RC.$("curve-dist").innerHTML = units(RC.fmtDist(Math.max(10, ahead)));
+    var gEl = RC.$("curve-grade");
+    if (gEl) { RC.setText(gEl, RC.curveNumbers() ? String(RC.curveGrade(e.angle)) : ""); gEl.style.color = RC.curveBand(e.angle).color; }
     box.classList.add("show");
     if (!first && ahead > 120) return; // longe da curva o desenho é sempre o mesmo: só muda a distância
     var d0 = Math.max(along, e.distAlong - 120), d1 = Math.min(cum[cum.length - 1], cum[e.endIdx] + 120);
@@ -798,11 +800,9 @@
       if (ahead > warnDist) break;
       R.announced[i] = true;
       if (RC.curveBand(ev[i].angle) === RC.CURVE_BANDS[0]) continue;
-      var phrase = RC.curvePhrase(ev[i]), nx = ev[i + 1];
-      if (nx && nx.distAlong - ev[i].distAlong < 120 && RC.curveBand(nx.angle) !== RC.CURVE_BANDS[0]) {
-        phrase += ", e logo a seguir, " + RC.curvePhrase(nx).toLowerCase(); R.announced[i + 1] = true;
-      }
-      RC.speak(phrase + ".", { urgent: true });
+      var call = RC.curveSay(ev[i], ev[i + 1]);
+      if (call.both) R.announced[i + 1] = true;
+      RC.speak(call.text + ".", { urgent: true });
       break; // um aviso de cada vez
     }
     if (p.idx > R.passedIdx) { R.passedIdx = p.idx; if (!(RC.power && RC.power.hidden())) drawPassed(p.idx); }

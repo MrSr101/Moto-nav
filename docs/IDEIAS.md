@@ -13,4 +13,6 @@ Ideias que ficaram em espera. Cada uma com o porquê de esperar.
 - **Baixar a música enquanto a voz fala**: o David NÃO quer (regra).
 - **Copiar as ruas da rota do Google Maps**: testado em dez. 2026 (página do Maps num navegador escondido). O texto
   da página não tem o traçado e a resposta com a rota vem cifrada pela Google; decifrá-la seria contornar uma
-  proteção deles → não se faz. Alternativas feitas: paragens do link + "Passar por aqui".
+  proteção deles → não se faz. A API oficial da Google (Routes) dá o traçado, mas pede conta com faturação e as
+  regras dela proíbem mostrá-lo num mapa que não seja o da Google (o nosso é Leaflet/OSM). Feito: paragens do
+  link + as passagens por onde arrastaste a rota no Maps (vêm no link, "!3m4!1m2!1d…!2d…") + "Passar por aqui".

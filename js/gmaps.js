@@ -129,13 +129,31 @@
       if (cut >= 0) path = path.slice(0, cut);
       var segs = path.split("/").map(dec);
       while (segs.length && !segs[segs.length - 1]) segs.pop();
-      var pairs = [], re = /!1d(-?\d+\.\d+)!2d(-?\d+\.\d+)/g, x;
-      while ((x = re.exec(text))) pairs.push([+x[2], +x[1]]);
+      /* No "data" há dois tipos de coordenadas, pela ordem da rota:
+         "!2m2!1d<lon>!2d<lat>" é a posição de um sítio com nome (paragem ou destino), e
+         "!3m4!1m2!1d<lon>!2d<lat>" é um ponto por onde arrastaste a rota no Google Maps (passagem).
+         As passagens ficam no ponto que vem antes delas: a rota sai desse ponto, passa por elas e segue. */
+      var pairs = [], re = /(!3m\d+!1m2)?!1d(-?\d+\.\d+)!2d(-?\d+\.\d+)/g, x, seq = [];
+      while ((x = re.exec(text))) seq.push({ via: !!x[1], ll: [+x[3], +x[2]] });
+      seq.forEach(function (t) { if (!t.via) pairs.push(t.ll); });
       var k = 0, pts = segs.map(function (s) {
         if (!s || HERE.test(s)) return { here: true, text: "" };
         var c = coordsIn(s);
-        return c ? { text: s, latlng: c } : { text: s, latlng: pairs[k++] || null };
+        if (c) return { text: s, latlng: c };
+        var pt = { text: s, latlng: pairs[k] || null, pair: pairs[k] ? k : -1 };
+        k++;
+        return pt;
       });
+      // cada passagem vai para depois do último sítio cuja posição já apareceu (ou do primeiro ponto)
+      var seen = -1;
+      seq.forEach(function (t) {
+        if (!t.via) { seen++; return; }
+        var at = 0;
+        for (var i = 0; i < pts.length; i++) if (pts[i].pair >= 0 && pts[i].pair <= seen) at = i;
+        if (at >= pts.length - 1) return; // depois do destino não faz sentido
+        (pts[at].vias || (pts[at].vias = [])).push(t.ll);
+      });
+      pts.forEach(function (p) { delete p.pair; });
       return pts.length >= 2 ? pts : null;
     }
     var api = text.match(/[?&]destination=([^&\s]+)/);
@@ -200,16 +218,23 @@
       if (!start) { RC.toast("Espera pela localização GPS.", 4000); return false; }
       var dest = res[res.length - 1], stops = res.slice(1, -1).map(function (r) { return r.latlng; });
       var name = (pts[pts.length - 1].text || dest.label || "Destino").split(",")[0];
+      // a rota completa: cada ponto seguido das passagens por onde a arrastaste no Google Maps (mesmas ruas)
+      var through = [start], nVia = 0;
+      pts.forEach(function (pt, i) {
+        if (i > 0) through.push(res[i].latlng);
+        (pt.vias || []).forEach(function (v) { through.push(v); nVia++; });
+      });
       RC.ui.closeAll();
       // abre com as opções minimizadas: tocar numa estrada põe a rota a passar por lá ("Passar por aqui"),
       // tocar na rota (ou no painel) arranca
       RC.toast("Toca numa estrada para a rota passar por lá, ou na rota para ir.", 5000);
-      if (!stops.length) { RC.requestRoute(start, dest.latlng, name, RC.settings.lastMode || "fast", { mini: true }); return true; }
+      if (!stops.length && !nVia) { RC.requestRoute(start, dest.latlng, name, RC.settings.lastMode || "fast", { mini: true }); return true; }
       var free = RC.settings.tollPref === "without", paved = RC.surface.avoid();
-      return RC.quickRoute([start].concat(stops, [dest.latlng]), { free: free, paved: paved }).then(function (c) {
+      return RC.quickRoute(through, { free: free, paved: paved }).then(function (c) {
         if (!c) { RC.toast("Não consegui calcular a rota com as paragens.", 5000); return false; }
-        var np = stops.length + (stops.length === 1 ? " paragem" : " paragens");
+        var np = stops.length ? stops.length + (stops.length === 1 ? " paragem" : " paragens") : "as mesmas ruas";
         c.fixed = stops;
+        c.gvias = through.filter(function (v, i) { return i > 0 && i < through.length - 1 && stops.indexOf(v) < 0; });
         c.title = "Rota do Google Maps (" + np + ")";
         c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta) + RC.tollText(c.toll, c.ferry) + RC.surface.text(c.unpavedM);
         RC.showRouteChoices([c], { dest: dest.latlng, label: name, mode: "fast", mini: true, intro: "Rota do Google Maps, com " + np + "." });

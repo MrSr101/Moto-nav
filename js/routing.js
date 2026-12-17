@@ -1087,11 +1087,12 @@
     }
     var vias = (base.userVias || []).concat([ll]);
     // as paragens que vieram do Google Maps (base.fixed) continuam na rota, pela ordem em que ela passa
-    var all = (base.fixed || []).concat(vias).sort(function (a, b) { return alongOf(a) - alongOf(b); });
+    // (e as passagens por onde a rota foi arrastada lá, base.gvias)
+    var all = (base.fixed || []).concat(base.gvias || [], vias).sort(function (a, b) { return alongOf(a) - alongOf(b); });
     RC.toast("A refazer a rota por aí…", 3000);
     RC.quickRoute([start].concat(all, [end]), freeOpts(target.mode)).then(function (c) {
       if (!c) { RC.toast("Não consegui fazer a rota a passar por aí.", 4000); return; }
-      c.userVias = vias; c.fixed = base.fixed;
+      c.userVias = vias; c.fixed = base.fixed; c.gvias = base.gvias;
       c.title = "Por onde escolheste (" + vias.length + (vias.length > 1 ? " pontos)" : " ponto)");
       c.subtitle = RC.fmtDist(c.distance) + " · " + RC.fmtDur(c.duration) + " · " + RC.curveSummary(c.meta) + RC.tollText(c.toll, c.ferry) + RC.surface.text(c.unpavedM);
       showChoices([c].concat(ctx.list.filter(function (x) { return !x.userVias; }).slice(0, 2)), target);

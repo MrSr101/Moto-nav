@@ -335,6 +335,9 @@
     function openSettings() {
       RC.fuel.render();
       RC.offmap.status();
+      // cada secção abre-se com um toque: ao abrir as Definições começam todas fechadas
+      document.querySelectorAll("#drawer details[open]").forEach(function (d) { d.open = false; });
+      document.querySelectorAll("#drawer .qa").forEach(function (q) { q.hidden = true; });
       openPanel("drawer");
       RC.poi.status().then(function (t) { $("data-status").textContent = t; });
       lockdownStatus();
@@ -378,6 +381,17 @@
       RC.northLock = !RC.northLock;
       if (RC.northLock) { RC.setMapBearing(0); RC.updateMarkerHeading(); } else RC.recenter();
       RC.toast(RC.northLock ? "Norte para cima" : "Mapa sempre à frente", 1800);
+    });
+    // avisos de curva: números de 1 a 6 (de origem) ou simples; a legenda segue o modo
+    function curveLegend() { var n = S.curveNotes !== "simple"; $("legend-num").style.display = n ? "" : "none"; $("legend-simple").style.display = n ? "none" : ""; }
+    seg("curvenotes-seg", function (v) { return v === (S.curveNotes === "simple" ? "simple" : "num"); }, function (v) { S.curveNotes = v; curveLegend(); });
+    curveLegend();
+    // (?) ao lado de uma opção: mostra/esconde a explicação curta por baixo
+    $("drawer").addEventListener("click", function (e) {
+      var q = e.target.closest(".q"); if (!q) return;
+      e.preventDefault();
+      var row = q.closest(".set-row"), qa = row && row.nextElementSibling;
+      if (qa && qa.classList.contains("qa")) qa.hidden = !qa.hidden;
     });
     seg("autozoom-seg", function (v) { return (v === "on") === (S.autoZoom !== false); }, function (v) { S.autoZoom = v === "on"; });
     seg("autosave-seg", function (v) { return v === (S.autoSave || "wifi"); }, function (v) { S.autoSave = v; });

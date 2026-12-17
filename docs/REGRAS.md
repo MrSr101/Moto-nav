@@ -18,6 +18,11 @@ O resumo está no CLAUDE.md. Aqui fica o pormenor de cada regra, com os nomes da
   quase sempre por causa dos sinais). A voz não fala em idas e voltas corrigidas.
 - Curvas: aviso por voz ~10 s antes (mín. 180 m); a menos de 20 m já não se diz. Avisos de estrada cortam o que
   estiver a ser dito. O desenho da curva mostra sempre a PRÓXIMA (a que já começou sai).
+- Curvas por números (de origem, Definições › Curvas › Avisos "1 a 6"; "Simples" é a alternativa): 1 = a mais
+  aberta, 6 = a mais fechada, com as MESMAS cores (1–2 verde, 3–4 amarelo, 5 laranja, 6 vermelho). Gancho e
+  esquadria dizem-se pelo nome, "aperta"/"abre" quando o fim é bem mais fechado/aberto. Entre curvas: "para"
+  (< 15 m de reta), "e" (< 50 m), "80 metros" (< 120 m). O número aparece no desenho da curva. Ideia do Roads
+  (dez. 2026), escolhida pelo David.
 - Trânsito: cada fila (≥ 200 m) diz-se ao chegar perto (~1,5 min antes, mín. 1,5 km), mesmo que de mota se perca
   pouco ("fila parada de 800 metros"); as grandes e longe (≥ 2 min de mota) dizem-se logo.
 - Chuva: de 10 em 10 min vê os próximos ~90 km de 3 em 3 km (precipitação de 15 em 15 min, Open-Meteo); diz
@@ -72,7 +77,7 @@ nunca botões novos a flutuar no mapa. Na lista de favoritos: tocar no nome = ir
 "Ver no mapa" (voltas gravadas, percurso no resumo da chegada) usa `RC.ui.viewOnMap`: o destino lá em cima diz "‹ Voltar" e
 tocar nele (ou no voltar do Android) volta ao painel. Nomes de estradas sempre curtos (`RC.shortRoad`: N247, Av. República,
 sem concelho, ≤ 16 letras); a placa de cima com número da estrada mostra SÓ o número.
-Os favoritos são uma "pasta" no menu Viagem (`fav-sheet`, como as voltas gravadas). "Mapa sem rede" e "Abrir GPX" estão nas Definições. Na pesquisa, favoritos e categorias são duas linhas que deslizam para o lado (os resultados cabem por cima do teclado). Nas Definições não há textos de explicação (ocupam espaço).
+Os favoritos são uma "pasta" no menu Viagem (`fav-sheet`, como as voltas gravadas). "Mapa sem rede" e "Abrir GPX" estão nas Definições. Na pesquisa, favoritos e categorias são duas linhas que deslizam para o lado (os resultados cabem por cima do teclado). Nas Definições não há textos de explicação (ocupam espaço): quando é preciso, um (?) ao lado da opção mostra uma frase curta. As Definições são secções (Curvas, Voz, Mapa, Na viagem, Depósito, Segurança, Ligações, Sem rede, Importar, App e cópias) que começam todas fechadas; as opções de um toque ficam numa linha fina (nome à esquerda, botões à direita), porque não se mexe nelas com luvas.
 O telemóvel vai no guiador de uma CFMoto 450MT (ao lado do painel, um pouco longe): o mapa ocupa quase tudo.
 Aspeto "painel" (dez. 2026, `css/look.css`; o aspeto antigo está no ramo `aspeto-antigo`): barras fixas e opacas em vez
 de cartões a flutuar. Em pé: barra de cima (pesquisa, ou com rota o bloco lilás da próxima viragem `#turn-box` + destino

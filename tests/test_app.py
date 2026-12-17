@@ -23,10 +23,12 @@ def open_menu(page):
     else: page.click("#status-pod")
 
 
-def open_settings(page):
+def open_settings(page, expand=True):
     # a andar não há botão das definições: aparece parado (≥ 5 s); nos testes força-se "parado"
     if not page.is_visible("#btn-settings"): page.evaluate("document.body.classList.add('halted')"); page.wait_for_timeout(50)
     page.click("#btn-settings")
+    # as secções começam fechadas (toque no título): nos testes abrem-se todas para chegar às opções
+    if expand: page.evaluate("document.querySelectorAll('#drawer details').forEach(d => d.open = true)")
 
 
 def answer(page, value=None, wait=300):
@@ -485,8 +487,8 @@ with sync_playwright() as pw:
     page.evaluate("window.__spoken = []")
     drive(page, BASE, keep_arrival=True)
     spoken = page.evaluate("window.__spoken")
-    check("anuncia curva à direita", any("direita" in s for s in spoken), spoken)
-    check("anuncia o gancho (em cotovelo à esquerda)", any("cotovelo à esquerda" in s for s in spoken), spoken)
+    check("anuncia curva à direita", any("direita" in s.lower() for s in spoken), spoken)
+    check("anuncia o gancho à esquerda (pelo nome, nos números)", any("gancho à esquerda" in s.lower() for s in spoken), spoken)
     check("avisa o radar da rota", any("radar" in s.lower() for s in spoken), spoken)
     # (o aviso à distância pode sair logo ao arrancar a rota, antes de começar a andar)
     rs = [t for t in start_spoken + spoken if t.startswith("Radar a")]
@@ -729,6 +731,13 @@ with sync_playwright() as pw:
     check("só link curto → explica o que fazer", P("https://maps.app.goo.gl/abc123")["kind"] == "short")
     check("partilha de rota (Itinerário partilhado + link curto) não é um sítio", P("Itinerário partilhado\nhttps://maps.app.goo.gl/abc123")["kind"] == "short")
     GDIR = "https://www.google.com/maps/dir/A+sua+localiza%C3%A7%C3%A3o/Pastelaria+X,+Sintra/Pra%C3%A7a+da+Paz/@38.7,-9.2,12z/data=!4m14!4m13!1m0!1m5!1m1!1s0x1:0x2!2m2!1d" + str(ll(1000, 1000)[1]) + "!2d" + str(ll(1000, 1000)[0]) + "!1m5!1m1!1s0x3:0x4!2m2!1d" + str(ll(0, 3000)[1]) + "!2d" + str(ll(0, 3000)[0])
+    # rota arrastada no Google Maps: as passagens ("!3m4!1m2!1d…!2d…") ficam no troço certo e não baralham as paragens
+    GDRAG = GDIR.replace("!1m5!1m1!1s0x3:0x4", "!3m4!1m2!1d" + str(ll(500, 2000)[1]) + "!2d" + str(ll(500, 2000)[0]) + "!3s0x5:0x6!1m5!1m1!1s0x3:0x4")
+    GDRAG = GDRAG.replace("!1m0!1m5", "!1m0!3m4!1m2!1d" + str(ll(300, 300)[1]) + "!2d" + str(ll(300, 300)[0]) + "!3s0x7:0x8!1m5", 1)
+    r = P(GDRAG)
+    check("rota arrastada no Google: passagens no troço certo e paragens com as coordenadas certas",
+          r and len(r["points"]) == 3 and r["points"][0].get("vias") == [ll(300, 300)] and r["points"][1].get("vias") == [ll(500, 2000)]
+          and r["points"][1]["latlng"] == ll(1000, 1000) and r["points"][2]["latlng"] == ll(0, 3000), r)
     r = P(GDIR)
     check("rota do Google com paragem: os 3 pontos, coordenadas exatas e 'onde estás'", r and len(r["points"]) == 3 and r["points"][0].get("here") and r["points"][1]["latlng"] == [ll(1000, 1000)[0], ll(1000, 1000)[1]] and r["to"] == "Praça da Paz", r)
     page.evaluate("window.__spoken = window.__spoken || []; RC.state.lastLatLng = %s" % json.dumps(ll(0, 0)))
@@ -957,6 +966,28 @@ with sync_playwright() as pw:
     open_settings(page); page.wait_for_timeout(200)
     check("Definições mostram o mapa sem rede pronto", "pronto" in page.locator("#drawer #btn-offline").inner_text().lower(), page.locator("#btn-offline").inner_text())
     check("Definições sem as descrições compridas", page.locator("#drawer .note").count() <= 1, page.locator("#drawer .note").count())
+    page.go_back(); page.wait_for_timeout(300)
+    # ---------- Definições por secções, fechadas, com (?) ----------
+    open_settings(page, expand=False); page.wait_for_timeout(300)
+    secs = page.evaluate("[...document.querySelectorAll('#drawer details')].filter(d => d.style.display !== 'none').map(d => [d.querySelector('summary').textContent.trim(), d.open])")
+    check("Definições: secções de cima para baixo, todas fechadas ao abrir", len(secs) >= 8 and not any(o for _, o in secs) and secs[0][0] == "Curvas", secs)
+    check("Definições: secção fechada esconde as opções", not page.locator("#curvenotes-seg").is_visible())
+    page.click("#drawer details:first-of-type > summary"); page.wait_for_timeout(200)
+    check("Definições: tocar no título abre a secção", page.locator("#curvenotes-seg").is_visible())
+    qa = page.locator("#drawer details:first-of-type .qa")
+    check("Definições: a explicação está escondida", not qa.is_visible())
+    page.click("#drawer details:first-of-type .q"); page.wait_for_timeout(150)
+    check("Definições: o (?) mostra a explicação curta", qa.is_visible() and "6 a mais fechada" in qa.inner_text(), qa.inner_text())
+    page.click('#curvenotes-seg button[data-v="simple"]'); page.wait_for_timeout(100)
+    check("Definições: modo simples das curvas (legenda simples)", page.evaluate("RC.settings.curveNotes") == "simple" and page.locator("#legend-simple").is_visible() and not page.locator("#legend-num").is_visible())
+    page.click('#curvenotes-seg button[data-v="num"]'); page.wait_for_timeout(100)
+    check("Definições: números de 1 a 6 (legenda com os números)", page.evaluate("RC.settings.curveNotes") == "num" and page.locator("#legend-num").is_visible())
+    h = page.evaluate("Math.round(document.querySelector('#curvenotes-seg button').getBoundingClientRect().height)")
+    check("Definições: opções de um toque finas", 30 <= h <= 44, h)
+    page.screenshot(path=os.path.join(OUT, "definicoes.png"))
+    page.go_back(); page.wait_for_timeout(300)
+    open_settings(page, expand=False); page.wait_for_timeout(200)
+    check("Definições: ao voltar a abrir, tudo fechado outra vez", page.evaluate("document.querySelectorAll('#drawer details[open]').length") == 0 and not qa.is_visible())
     page.go_back()
 
     # ---------- escolha de rotas minimizável ----------
@@ -1386,6 +1417,34 @@ with sync_playwright() as pw:
     pc = ev(poly)
     if not QUIET: print("poligonal", pc)
     check("curvas: uma curva de 90° desenhada com poucos pontos (25 em 25 m) fica uma só", len(pc) == 1 and pc[0][0] >= 80, pc)
+
+    # ---------- curvas: números de 1 a 6, gancho, esquadria, aperta/abre e ligações ----------
+    def evx(path):
+        return page.evaluate("(c) => RC.analyseCurves(c).events.map(e => ({a: Math.round(e.angle), g: RC.curveGrade(e.angle), k: e.kind || '', m: e.mod || '', call: RC.curveCall(e)}))", [ll(x, y) for x, y in path.pts])
+    check("curvas: números de 1 (aberta) a 6 (fechada), com a mesma cor das bandas",
+          page.evaluate("[10, 25, 40, 60, 80, 120, 170].map(RC.curveGrade)") == [0, 1, 2, 3, 4, 5, 6] and
+          page.evaluate("[25, 40, 60, 80, 120, 170].every((a, i, l) => i === 0 || RC.curveGrade(a) > RC.curveGrade(l[i - 1]))"))
+    hp = evx(Path().straight(200).arc(175, 12).straight(200))
+    sq = evx(Path().straight(200).arc(90, 8).straight(200))
+    wd = evx(Path().straight(200).arc(-60, 60).straight(200))
+    tg = evx(Path().straight(200).arc(30, 80).arc(60, 22).straight(200))
+    op = evx(Path().straight(200).arc(60, 22).arc(30, 80).straight(200))
+    if not QUIET: print("gancho", hp, "esquadria", sq, "larga", wd, "aperta", tg, "abre", op)
+    check("curvas: gancho tem nome próprio", len(hp) == 1 and hp[0]["k"] == "hairpin" and hp[0]["call"] == "gancho à direita", hp)
+    check("curvas: esquadria (esquina a 90°) tem nome próprio", len(sq) == 1 and sq[0]["k"] == "square" and sq[0]["call"] == "esquadria à direita", sq)
+    check("curvas: curva larga de 60° à esquerda é um 3, sem nome", len(wd) == 1 and wd[0]["call"] == "esquerda 3", wd)
+    check("curvas: a que fecha no fim diz 'aperta'", len(tg) == 1 and tg[0]["m"] == "tight" and tg[0]["call"].endswith(" aperta"), tg)
+    check("curvas: a que abre no fim diz 'abre'", len(op) == 1 and op[0]["m"] == "open" and op[0]["call"].endswith(" abre"), op)
+    say = page.evaluate("""() => { const S = RC.settings, was = S.curveNotes; S.curveNotes = 'num';
+      const a = { angle: 80, sign: 1, distAlong: 0, endAlong: 40, mod: 'tight' }, nx = (d) => ({ angle: 60, sign: -1, distAlong: 40 + d });
+      const out = [RC.curveSay(a, nx(8)), RC.curveSay(a, nx(30)), RC.curveSay(a, nx(84)), RC.curveSay(a, nx(300)), RC.curveSay(a, { angle: 10, sign: 1, distAlong: 45 })];
+      S.curveNotes = 'simple'; out.push(RC.curveSay(a, nx(30)));
+      S.curveNotes = was; return out; }""")
+    check("voz das curvas: 'para' quando a seguinte começa logo", say[0] == {"text": "Direita 4 aperta, para esquerda 3", "both": True}, say[0])
+    check("voz das curvas: 'e' com reta curta", say[1]["text"] == "Direita 4 aperta e esquerda 3", say[1])
+    check("voz das curvas: metros de reta até à seguinte", say[2]["text"] == "Direita 4 aperta, 80 metros, esquerda 3", say[2])
+    check("voz das curvas: a seguinte longe ou leve não se junta", say[3] == {"text": "Direita 4 aperta", "both": False} and not say[4]["both"], (say[3], say[4]))
+    check("voz das curvas: modo simples como antes", say[5]["text"] == "Curva apertada à direita, e logo a seguir, curva apertada à esquerda", say[5])
 
     # ---------- pesquisa: localidade de cada resultado e ver no mapa ----------
     page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
