@@ -62,8 +62,8 @@ O resumo está no CLAUDE.md. Aqui fica o pormenor de cada regra, com os nomes da
 - No ecrã a navegar: três números grandes RESTAM · FALTAM · CHEGADA (hora, em cor de destaque), unidades pequenas,
   horas compactas ("5h35"); se não couberem ao lado da velocidade a letra encolhe (`fitPod`, nunca < 22 px).
 - Listas de Viagens e Voltas divididas por dias ("Hoje", "Ontem", "Terça-feira, 8 de dezembro", com os km do dia).
-- A app nunca recarrega a meio de uma viagem (versão nova espera pelo fim da rota) e o `sw.js` pede sempre a versão
-  nova ao servidor (`cache: "no-cache"`).
+- A app nunca recarrega a meio de uma viagem (versão nova espera pelo fim da rota). O `sw.js` abre a app com os
+  ficheiros guardados da versão atual (rápido com rede fraca) e guarda a versão nova em fundo quando o sw.js muda.
 
 ## Ecrã
 - Rotação do mapa: sem viagem, norte sempre para cima; em viagem, sempre virado para a frente (pedido do David). A bússola, em viagem, põe norte para cima até novo toque ou fim da viagem. Não há definição para isto.
