@@ -27,5 +27,10 @@ jobs:
             echo "$r  origem=${o:-nenhuma}  ua=${ua:0:60}"
           done; done
           echo "GET como o navegador: $(curl -s -o /dev/null -w "%{http_code}" -H "Origin: https://mrsr101.github.io" -A "$H" "https://ntfy.sh/$T/json?poll=1")"
+          for o in "https://example.com" "https://mrsr101.github.io" "null"; do
+            echo "POST origem $o: $(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: $o" -A "$A" --data abc "https://ntfy.sh/$T")"
+            echo "GET publish origem $o: $(curl -s -o /dev/null -w "%{http_code}" -H "Origin: $o" -A "$A" "https://ntfy.sh/$T/publish?message=xyz$RANDOM")"
+          done
+          echo "lido: $(curl -s "https://ntfy.sh/$T/json?poll=1&since=all" | jq -c -r .message | tr '\n' ' ')"
           echo "PUT como o navegador: $(curl -s -o /dev/null -w "%{http_code}" -X PUT -H "Origin: https://mrsr101.github.io" -A "$A" --data abc "https://ntfy.sh/$T")"
       - run: python tools/ligacao_ld.py
