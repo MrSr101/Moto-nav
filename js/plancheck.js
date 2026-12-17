@@ -247,9 +247,23 @@
   }
 
   /* Na navegação: aviso da bomba escolhida a ~2 km (uma vez) */
-  function begin(c) { stop = c.fuelStop || null; stopWarned = false; bridges = (c.windBridges || []).slice(); hazards = (c.hazards || []).slice(); }
+  function begin(c) { stop = c.fuelStop || null; stopWarned = false; bridges = (c.windBridges || []).slice(); hazards = (c.hazards || []).slice(); t0 = Date.now(); duskWarned = false; }
+  var t0 = 0, duskWarned = false;
+  /* 🌙 meia hora antes de escurecer (fim do crepúsculo: já é noite), se ainda não tiveres chegado. Uma vez por
+     viagem, e não se ao sair já faltavam menos de 40 min (isso já aparece nas opções de rota). */
+  function duskSay(latlng, now, start, arriveAt) {
+    var s = RC.sun.times(latlng, now);
+    if (now >= s.dusk || s.dusk - now > 30 * 60000 || s.dusk - start <= 40 * 60000 || arriveAt <= s.dusk - 5 * 60000) return null;
+    return "Daqui a " + RC.sayDur(Math.round((s.dusk - now) / 60000) * 60) + " é de noite, às " + hhmm(s.dusk) + ". Chegas às " + hhmm(arriveAt) + ".";
+  }
   function onPosition(latlng) {
     if (!RC.nav.active()) return;
+    if (!duskWarned && t0) {
+      var pr = RC.nav.progress(), rem = pr && pr.c ? RC.eta.remaining(pr.c, pr.along) : null;
+      if (pr && rem == null) rem = pr.info.duration * Math.max(0, 1 - pr.along / Math.max(1, pr.total));
+      var ds = pr ? duskSay(latlng, Date.now(), t0, Date.now() + rem * 1000) : null;
+      if (ds) { duskWarned = true; RC.speak(ds); }
+    }
     var z = hazards.filter(function (h) { return RC.fastDist(latlng, [h.lat, h.lon]) < 1500; })[0];
     if (z) {
       RC.speak(z.kind === "fog" ? "Zona de nevoeiro à frente." : "Atenção, risco de gelo na estrada à frente, " + z.temp + " graus.", { urgent: true });
@@ -270,5 +284,5 @@
   }
 
   RC.plancheck = { forChoices: forChoices, begin: begin, onPosition: onPosition, sightOf: sightOf, SIGHT: SIGHT,
-    _sunLine: sunLine, _mudLevel: mudLevel, _crossGust: crossGust };
+    _sunLine: sunLine, _duskSay: duskSay, _mudLevel: mudLevel, _crossGust: crossGust };
 })(window.RC);

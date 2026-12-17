@@ -904,6 +904,11 @@ with sync_playwright() as pw:
     ld = page.evaluate("__ld")
     check("LOCK Down: manda id, início, fim, minutos (sem paragens) e km", len(ld) == 2 and ld[0]["minutos"] == 50 and ld[0]["km"] == 40.12 and ld[0]["fim"] - ld[0]["inicio"] == 3600e3, ld)
     check("LOCK Down: viagem sem km (6 min) vai sem km", ld[1:] and ld[1]["minutos"] == 5 and "km" not in ld[1], ld)
+    dk = page.evaluate("""() => { const p = [38.75, -9.2], d = RC.sun.times(p, Date.now()).dusk, M = 60000;
+      return [RC.plancheck._duskSay(p, d - 30 * M, d - 90 * M, d + 40 * M), RC.plancheck._duskSay(p, d - 40 * M, d - 90 * M, d + 40 * M),
+              RC.plancheck._duskSay(p, d - 30 * M, d - 35 * M, d + 40 * M), RC.plancheck._duskSay(p, d - 30 * M, d - 90 * M, d - 20 * M)]; }""")
+    check("pôr do sol: aviso por voz meia hora antes de escurecer, com a hora de chegada", dk[0] and dk[0].startswith("Daqui a 30 minutos é de noite, às ") and "Chegas às" in dk[0], dk)
+    check("pôr do sol: não avisa antes da meia hora, ao sair já em cima da hora nem se chegas antes", dk[1:] == [None, None, None], dk)
     check("LOCK Down: pontos da viagem para o resumo no fim (300 por hora)", page.evaluate("RC.trips.ldPoints({ start: %d, end: %d, moving: 3600, stopped: 600e3 })" % (now + 1000, now + 3601000)) == 250)
     page.click("#lockdown-seg button[data-v=off]")
     check("LOCK Down: desligar apaga o início", page.evaluate("RC.settings.lockdownOn === false && RC.settings.lockdownSince === undefined"))
