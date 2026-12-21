@@ -63,12 +63,16 @@
   }
   function flush() {
     var c = cur(); if (!c || !navigator.onLine) return Promise.resolve();
-    var agora = Date.now(), f = fila().filter(function (x) { return agora - (x.o.fim || 0) < SETE_DIAS; }), envios = [];
-    f.forEach(function (x) {
-      if (x.sent && agora - x.sent < REENVIO) return;
-      envios.push(post(c, x.o).then(function () { x.sent = agora; }).catch(function () {}));
+    var agora = Date.now(), velha = function (x) { return agora - (x.o.fim || 0) >= SETE_DIAS; }, envios = [], ok = {};
+    fila().forEach(function (x) {
+      if (velha(x) || (x.sent && agora - x.sent < REENVIO)) return;
+      envios.push(post(c, x.o).then(function () { ok[x.o.id] = 1; }).catch(function () {}));
     });
-    return Promise.all(envios).then(function () { guardar(f); if (envios.length) later(30e3); });
+    // voltar a ler a fila no fim: entretanto pode ter entrado uma viagem nova (send) ou saído uma aceite (replies)
+    return Promise.all(envios).then(function () {
+      guardar(fila().filter(function (x) { return !velha(x); }).map(function (x) { if (ok[x.o.id]) x.sent = agora; return x; }));
+      if (envios.length) later(30e3);
+    });
   }
 
   // respostas do LOCK Down: viagem aceite/repetida/inválida (sai da fila) e o estado da ligação
@@ -147,6 +151,8 @@
   /* ---------- ler o QR com a câmara ---------- */
   // BarcodeDetector do Chrome; senão o jsQR (só é carregado quando é preciso)
   var JSQR = "https://unpkg.com/jsqr@1.4.0/dist/jsQR.js";
+  // impressão digital do ficheiro: se o unpkg servir outra coisa, o navegador não a corre (a página tem as chaves)
+  var JSQR_SRI = "sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx";
   function decoder() {
     if ("BarcodeDetector" in window) {
       var det = new window.BarcodeDetector({ formats: ["qr_code"] });
@@ -154,7 +160,7 @@
     }
     return new Promise(function (ok, no) {
       if (window.jsQR) return ok();
-      var sc = document.createElement("script"); sc.src = JSQR; sc.onload = function () { ok(); }; sc.onerror = no;
+      var sc = document.createElement("script"); sc.src = JSQR; sc.integrity = JSQR_SRI; sc.crossOrigin = "anonymous"; sc.onload = function () { ok(); }; sc.onerror = no;
       document.head.appendChild(sc);
     }).then(function () {
       var cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });

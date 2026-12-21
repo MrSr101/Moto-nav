@@ -250,11 +250,12 @@
 
   /* ---------- QR para mostrar o código ---------- */
   var QRLIB = "https://unpkg.com/qrcode-generator@1.4.4/qrcode.js";
+  var QRLIB_SRI = "sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k"; // o código tem o token do GitHub: só corre o ficheiro certo
   function showCode() {
     var c = cur(); if (!c) return;
     new Promise(function (ok, no) {
       if (window.qrcode) return ok();
-      var sc = document.createElement("script"); sc.src = QRLIB; sc.onload = function () { ok(); }; sc.onerror = no;
+      var sc = document.createElement("script"); sc.src = QRLIB; sc.integrity = QRLIB_SRI; sc.crossOrigin = "anonymous"; sc.onload = function () { ok(); }; sc.onerror = no;
       document.head.appendChild(sc);
     }).then(function () {
       var q = window.qrcode(0, "L"); q.addData(c.code); q.make();
