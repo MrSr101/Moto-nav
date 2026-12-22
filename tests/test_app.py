@@ -278,7 +278,8 @@ def handle(rt):
             return js({"id": "x", "event": "message"})
         if "/sse" in url:
             msg = json.dumps({"lat": LAT0 + 0.01, "lon": LON0 + 0.01, "v": 87, "t": int(_time.time()) - 5, "dest": "Sintra", "km": 12.5, "eta": int(_time.time()) + 900})
-            body = "event: open\ndata: {}\n\nevent: message\ndata: " + json.dumps({"event": "message", "time": int(_time.time()), "message": msg}) + "\n\n"
+            msgs = [msg] if not state.get("sse_msg") else ([msg] if state.get("sse_plain_too") else []) + [state["sse_msg"]]
+            body = "event: open\ndata: {}\n\n" + "".join("event: message\ndata: " + json.dumps({"event": "message", "time": int(_time.time()), "message": mm}) + "\n\n" for mm in msgs)
             return rt.fulfill(status=200, headers={"Content-Type": "text/event-stream", "Access-Control-Allow-Origin": "*"}, body=body)
     if "api.open-meteo.com/v1/elevation" in url:
         # relevo simulado: sobe 6% para norte
@@ -1029,12 +1030,23 @@ with sync_playwright() as pw:
     page.evaluate("navigator.share = undefined")
     open_menu(page); page.wait_for_timeout(200); page.click("#btn-live"); page.wait_for_timeout(800)
     posts = state.get("ntfy", [])
-    check("partilha ao vivo publica a posição", any('"v":60' in (b or "") and "priority=min" in u for u, b in posts), posts[-2:])
+    lb = [b for u, b in posts if "priority=min" in u]
+    dec = page.evaluate("(b) => RC.box.open(RC.settings.liveKey, b)", lb[-1] if lb else "")
+    check("partilha ao vivo publica a posição, cifrada (o ntfy.sh não a lê)", lb and '"v"' not in lb[-1] and dec and dec.get("v") == 60, [lb[-1:], dec])
+    check("link da partilha ao vivo leva a chave depois do #", page.evaluate("RC.live.link()").endswith("." + page.evaluate("RC.settings.liveKey")) and "#ver=" in page.evaluate("RC.live.link()"))
     check("indicador de partilha visível", page.locator("#live-dot").is_visible())
     page.evaluate("RC.dialog.close()")  # sem área de transferência no teste: a app mostra o link para copiar
     page.click("#btn-live"); page.go_back(); page.wait_for_timeout(200)
     page.goto("https://app.test/index.html#ver=rc-abcdefgh12345678"); page.wait_for_timeout(2500)
     check("quem tem o link vê a mota no mapa", page.locator(".live-pin").count() == 1 and "87 km/h" in page.locator("#viewer-bar").inner_text(), page.locator("#viewer-bar").inner_text())
+    # link novo, com chave: só mostra o que vem cifrado com ela (uma mensagem em texto simples é ignorada)
+    kk = page.evaluate("RC.box.key()")
+    state["sse_plain_too"] = True
+    state["sse_msg"] = page.evaluate("(k) => RC.box.seal(k, { lat: %f, lon: %f, v: 73, t: Math.round(Date.now() / 1000) - 5 })" % (LAT0 + 0.01, LON0 + 0.01), kk)
+    page.goto("https://app.test/index.html#ver=rc-abcdefgh12345678." + kk); page.wait_for_timeout(2500)
+    vb = page.locator("#viewer-bar").inner_text()
+    check("link com chave: vê a mota cifrada e ignora texto simples", "73 km/h" in vb and "87 km/h" not in vb, vb)
+    state.pop("sse_msg", None); state.pop("sse_plain_too", None)
 
     # deteção de queda
     page.goto("https://app.test/index.html"); page.wait_for_timeout(1500)
@@ -1877,6 +1889,17 @@ with sync_playwright() as pw:
     t = page.evaluate("document.getElementById('ask-bar').innerText")
     check("grupo: rota recebida só muda se tocares em Seguir", "João enviou a rota para Sintra" in t and "Seguir" in t and not page.evaluate("RC.nav.active()"), t)
     page.evaluate("RC.settings.groupTopic = null; RC.saveSettings()")
+    # grupo novo: link com chave e mensagens cifradas (o ntfy.sh não lê posições nem rotas)
+    r = page.evaluate("""async () => {
+      const posts = []; const f0 = RC.ntfyPost; RC.ntfyPost = (u, b) => { posts.push([u, b]); return Promise.resolve(200); };
+      RC.settings.groupTopic = 'rc-g-cifrado'; RC.settings.groupKey = RC.box.key(); RC.state.lastLatLng = [38.8, -9.3];
+      RC.group.send({ k: 'a', w: 'pol', lat: 38.8, lon: -9.3, t: 1 });
+      await new Promise(r => setTimeout(r, 300)); RC.ntfyPost = f0;
+      const dec = await RC.box.open(RC.settings.groupKey, posts[0][1]), other = await RC.box.open(RC.box.key(), posts[0][1]);
+      RC.settings.groupTopic = null; delete RC.settings.groupKey; RC.saveSettings();
+      return { plain: posts[0][1].indexOf('pol') >= 0, w: dec && dec.w, other };
+    }""")
+    check("grupo: mensagens cifradas com a chave do link (outra chave não lê)", not r["plain"] and r["w"] == "pol" and r["other"] is None, r)
 
     # ---------- mapa de fundo, modo noite pelo sol, lista antes de sair, diário editável ----------
     tl = state.get("tiles", [])

@@ -12,14 +12,19 @@
 
   function me() { if (!S.riderId) { S.riderId = Math.random().toString(36).slice(2, 10); RC.saveSettings(); } return S.riderId; }
   function name() { return S.riderName || "Motard"; }
-  function link() { return location.origin + location.pathname + "#grupo=" + S.groupTopic; }
+  function link() { return location.origin + location.pathname + "#grupo=" + S.groupTopic + (S.groupKey ? "." + S.groupKey : ""); }
+  // tudo o que vai para o grupo vai cifrado com a chave do link (grupos antigos, sem chave: texto simples)
+  function gSend(obj, opts) {
+    var t = S.groupTopic, k = S.groupKey;
+    return (k ? RC.box.seal(k, obj) : Promise.resolve(JSON.stringify(obj))).then(function (txt) { return RC.ntfy(t, txt, opts); });
+  }
   function inGroup() { return !!S.groupTopic; }
 
   function publish() {
     var st = RC.state;
     if (!inGroup() || !st.lastLatLng || !navigator.onLine) return;
-    RC.ntfy(S.groupTopic, JSON.stringify({ k: "p", id: me(), n: name(), lat: +st.lastLatLng[0].toFixed(5), lon: +st.lastLatLng[1].toFixed(5),
-      v: Math.round(st.lastSpeedKmh || 0), t: Math.round(Date.now() / 1000) }), { priority: "min", cache: "yes" }).catch(function () {});
+    gSend({ k: "p", id: me(), n: name(), lat: +st.lastLatLng[0].toFixed(5), lon: +st.lastLatLng[1].toFixed(5),
+      v: Math.round(st.lastSpeedKmh || 0), t: Math.round(Date.now() / 1000) }, { priority: "min", cache: "yes" }).catch(function () {});
   }
   function pin(m) {
     var html = '<div class="group-pin' + (Date.now() / 1000 - m.t > 600 ? " old" : "") + '">🏍️<span>' + RC.escHtml(m.n) + "</span></div>";
@@ -48,14 +53,19 @@
     if (es) es.close();
     layer = layer || L.layerGroup().addTo(RC.map);
     es = new EventSource(NTFY + S.groupTopic + "/sse?since=10m");
-    es.onmessage = function (ev) { try { var m = JSON.parse(ev.data); onMessage(JSON.parse(m.message)); } catch (e) {} };
+    var k = S.groupKey, mine = es;
+    es.onmessage = function (ev) {
+      var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      (k ? RC.box.open(k, m.message) : Promise.resolve().then(function () { return JSON.parse(m.message); }))
+        .then(function (d) { if (es === mine && d) onMessage(d); }, function () {});
+    };
     clearInterval(timer); timer = setInterval(publish, 20000); publish();
     RC.$("live-dot").classList.add("show");
   }
   function leave() {
     if (es) es.close(); es = null; clearInterval(timer);
     if (layer) { RC.map.removeLayer(layer); layer = null; }
-    members = {}; S.groupTopic = null; RC.saveSettings();
+    members = {}; S.groupTopic = null; delete S.groupKey; RC.saveSettings();
     if (!RC.live.active()) RC.$("live-dot").classList.remove("show");
     render();
   }
@@ -76,17 +86,19 @@
   function create() {
     askName().then(function (ok) {
       if (!ok) return;
-      S.groupTopic = "rc-g-" + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 10); RC.saveSettings();
+      var a = crypto.getRandomValues(new Uint8Array(16)), c = "abcdefghijkmnpqrstuvwxyz23456789", id = "";
+      for (var i = 0; i < a.length; i++) id += c[a[i] % c.length];
+      S.groupTopic = "rc-g-" + id; S.groupKey = RC.box.key(); RC.saveSettings();
       connect(); render(); invite();
     });
   }
-  function join(topic) {
-    if (S.groupTopic === topic) return;
+  function join(topic, key) {
+    if (S.groupTopic === topic && (S.groupKey || null) === (key || null)) return;
     RC.ask("👥 Entrar no grupo?", [["Entrar", function () {
       askName().then(function (ok) {
         if (!ok) return;
         if (S.groupTopic) leave();
-        S.groupTopic = topic; RC.saveSettings(); connect();
+        S.groupTopic = topic; if (key) S.groupKey = key; else delete S.groupKey; RC.saveSettings(); connect();
         RC.toast("👥 Estás no grupo. Os outros aparecem no mapa.", 4000);
       });
     }], ["Não"]], 60000);
@@ -97,7 +109,7 @@
     var p = RC.nav.progress();
     if (!p) { RC.toast("Começa uma rota primeiro."); return; }
     var w = RC.resample(p.coords, Math.max(200, p.total / 24)).map(function (q) { return [+q[0].toFixed(5), +q[1].toFixed(5)]; });
-    RC.ntfy(S.groupTopic, JSON.stringify({ k: "r", id: me(), n: name(), label: p.target.label, loop: p.target.mode === "loop", w: w, t: Math.round(Date.now() / 1000) }), { cache: "yes" })
+    gSend({ k: "r", id: me(), n: name(), label: p.target.label, loop: p.target.mode === "loop", w: w, t: Math.round(Date.now() / 1000) }, { cache: "yes" })
       .then(function () { RC.toast("🧭 Rota enviada ao grupo.", 3000); }, function () { RC.toast("Não consegui enviar. Verifica a internet."); });
   }
   function follow(d) {
@@ -171,16 +183,16 @@
     send: function (msg) {
       if (!inGroup()) return false;
       msg.id = me(); msg.n = name();
-      RC.ntfy(S.groupTopic, JSON.stringify(msg), { cache: "yes" }).catch(function () {});
+      gSend(msg, { cache: "yes" }).catch(function () {});
       return true;
     },
     init: function () {
       RC.$("btn-group").addEventListener("click", function () { RC.ui.open("group-sheet"); render(); });
       function check() {
-        var m = location.hash.match(/^#grupo=([a-z0-9-]{6,64})$/);
+        var m = location.hash.match(new RegExp("^#grupo=([a-z0-9-]{6,64})(?:\\.(" + RC.box.RE + "))?$"));
         if (!m) return;
         history.replaceState(history.state, "", location.pathname);
-        join(m[1]);
+        join(m[1], m[2]);
       }
       check();
       window.addEventListener("hashchange", check);

@@ -202,6 +202,30 @@ window.RC = window.RC || {};
     });
     return fetch(url, { method: "POST", body: body }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.status; });
   };
+  /* Cifra ponta a ponta para o ntfy.sh (posição ao vivo e grupo): AES-256-GCM com uma chave que só vai no link
+     (depois do #, por isso nunca chega a servidor nenhum). texto = base64url(nonce de 12 bytes + cifrado). */
+  RC.box = (function () {
+    var cache = {};
+    function b64u(a) { var s = ""; for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+    function unb64u(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; var b = atob(s), o = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return o; }
+    function k(key) { return cache[key] || (cache[key] = crypto.subtle.importKey("raw", unb64u(key), "AES-GCM", false, ["encrypt", "decrypt"])); }
+    return {
+      RE: "[A-Za-z0-9_-]{43}",
+      key: function () { return b64u(crypto.getRandomValues(new Uint8Array(32))); },
+      seal: function (key, obj) {
+        var iv = crypto.getRandomValues(new Uint8Array(12));
+        return k(key).then(function (kk) { return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, kk, new TextEncoder().encode(JSON.stringify(obj))); })
+          .then(function (ct) { var a = new Uint8Array(12 + ct.byteLength); a.set(iv); a.set(new Uint8Array(ct), 12); return b64u(a); });
+      },
+      // null se não for desta chave (ou não for cifrado)
+      open: function (key, txt) {
+        var a; try { a = unb64u(String(txt || "").trim()); } catch (e) { return Promise.resolve(null); }
+        if (a.length < 29) return Promise.resolve(null);
+        return k(key).then(function (kk) { return crypto.subtle.decrypt({ name: "AES-GCM", iv: a.slice(0, 12) }, kk, a.slice(12)); })
+          .then(function (pt) { return JSON.parse(new TextDecoder().decode(pt)); }).catch(function () { return null; });
+      }
+    };
+  })();
   RC._posted = function (id, st) { var f = postCb[id]; if (f) { delete postCb[id]; f(st); } };
 
   /* ---------- Guardar coisas grandes (voltas gravadas) ----------

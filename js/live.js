@@ -9,7 +9,8 @@
   var on = false, timer = null, viewer = null;
 
   function rnd(n) { var c = "abcdefghijkmnpqrstuvwxyz23456789", s = ""; var a = crypto.getRandomValues(new Uint8Array(n)); for (var i = 0; i < n; i++) s += c[a[i] % c.length]; return s; }
-  function topic() { if (!S.liveTopic) { S.liveTopic = "rc-" + rnd(18); RC.saveSettings(); } return S.liveTopic; }
+  // canal + chave (a chave só vai no link: o ntfy.sh e quem souber só o canal não leem a posição)
+  function topic() { if (!S.liveTopic || !S.liveKey) { S.liveTopic = "rc-" + rnd(18); S.liveKey = RC.box.key(); RC.saveSettings(); } return S.liveTopic; }
   RC.ntfyTopic = function (key) { if (!S[key]) { S[key] = "rc-" + rnd(18); RC.saveSettings(); } return S[key]; };
   // publicar sem cabeçalhos especiais (evita pedidos extra); opções vão no endereço
   RC.ntfy = function (t, body, opts) {
@@ -27,9 +28,10 @@
       msg.dest = p.target.label; msg.km = Math.round(remain / 100) / 10;
       msg.eta = Math.round(Date.now() / 1000 + p.info.duration * remain / Math.max(1, p.total));
     }
-    RC.ntfy(topic(), JSON.stringify(msg), { priority: "min", cache: "yes" }).catch(function () {});
+    var t = topic();
+    RC.box.seal(S.liveKey, msg).then(function (txt) { return RC.ntfy(t, txt, { priority: "min", cache: "yes" }); }).catch(function () {});
   }
-  function link() { return location.origin + location.pathname + "#ver=" + topic(); }
+  function link() { var t = topic(); return location.origin + location.pathname + "#ver=" + t + "." + S.liveKey; }
 
   function set(v) {
     on = v; clearInterval(timer);
@@ -49,7 +51,7 @@
   }
 
   /* ---------- Modo "ver alguém" (link #ver=...) ---------- */
-  function startViewer(t) {
+  function startViewer(t, key) {
     var mk = null, trail = L.polyline([], { color: "#F472B6", weight: 4, opacity: 0.8 }).addTo(RC.map), lastT = 0, first = true;
     var bar = RC.$("viewer-bar");
     bar.classList.add("show");
@@ -61,8 +63,13 @@
     var tick = setInterval(age, 1000);
     var es = new EventSource(NTFY + t + "/sse?since=2h");
     es.onmessage = function (ev) {
-      var m, d;
-      try { m = JSON.parse(ev.data); d = JSON.parse(m.message); } catch (e) { return; }
+      var m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      // link novo (com chave): só aceita mensagens cifradas com ela; link antigo: texto simples
+      (key ? RC.box.open(key, m.message) : Promise.resolve().then(function () { return JSON.parse(m.message); }))
+        .then(function (d) { if (viewer && viewer.es === es) show(m, d); }, function () {});
+    };
+    function show(m, d) {
       if (!d || !isFinite(d.lat)) return;
       var ll = [d.lat, d.lon];
       trail.addLatLng(ll);
@@ -72,7 +79,7 @@
       viewer.info = d.v + " km/h" + (d.dest ? " · " + d.dest + " · faltam " + String(d.km).replace(".", ",") + " km, chega às " + new Date(d.eta * 1000).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }) : "");
       if (first || viewer.follow) { RC.follow.on = false; RC.programmatic(function () { RC.map.setView(ll, Math.max(RC.map.getZoom(), 13)); }); first = false; }
       age();
-    };
+    }
     viewer = { es: es, trail: trail, tick: tick, follow: true, stop: function () {
       es.close(); clearInterval(tick); RC.map.removeLayer(trail); if (mk) RC.map.removeLayer(mk);
       bar.classList.remove("show"); viewer = null; RC.recenter();
@@ -85,11 +92,11 @@
     toggle: toggle, publish: publish, link: link, active: function () { return on; },
     init: function () {
       function check() {
-        var m = location.hash.match(/^#ver=([a-z0-9-]{6,64})$/);
+        var m = location.hash.match(new RegExp("^#ver=([a-z0-9-]{6,64})(?:\\.(" + RC.box.RE + "))?$"));
         if (!m) return;
         history.replaceState(history.state, "", location.pathname);
         if (viewer) viewer.stop();
-        startViewer(m[1]);
+        startViewer(m[1], m[2]);
       }
       check();
       window.addEventListener("hashchange", check); // link aberto com a app já aberta
