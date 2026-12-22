@@ -146,10 +146,10 @@ def row(x, y, t, name, brand=None):
     p = ll(x, y); r = [round(p[0] * 1e5), round(p[1] * 1e5), t, name]
     if brand: r.append(brand)
     return r
-TILE = {"t": ["amenity=fuel", "amenity=pharmacy", "shop=supermarket", "historic=castle", "amenity=cafe"],
+TILE = {"t": ["amenity=fuel", "amenity=pharmacy", "shop=supermarket", "historic=castle", "amenity=cafe", "amenity=motorcycle_parking"],
         "p": [row(2000, 2000, 0, "Repsol Longe"), row(80, 60, 0, "Galp Perto", "Galp"), row(0, 300, 1, "Farmácia Central"),
               row(300, 0, 2, "Lidl Vila", "Lidl"), row(500, 500, 0, "", ),
-              row(40, 1500, 3, "Castelo da Serra"), row(-60, 150, 4, "Tasca do Zé")]}
+              row(40, 1500, 3, "Castelo da Serra"), row(-60, 150, 4, "Tasca do Zé"), row(100, 3050, 5, "")]}
 # estrada de terra: x = 2000, de y = 1000 a y = 1800 (a rota R_DIRT passa por cima dela)
 R_DIRT = route(STRAIGHT, shift_x=2000)
 R_PAVED = route(STRAIGHT, shift_x=2700, speed=12.0)   # alternativa toda em alcatrão, mais lenta
@@ -221,6 +221,9 @@ def handle(rt):
     if stadia:
         state["stadia_calls"] = state.get("stadia_calls", 0) + 1
         if state.get("stadia_off"): return rt.fulfill(status=401, content_type="application/json", body="{}")
+        # plano grátis do Stadia: relevo, isócronas e trace_route não estão incluídos
+        if state.get("stadia_free") and any(k in url for k in ("/elevation", "/isochrone", "/trace_route")):
+            return rt.fulfill(status=403, content_type="application/json", body="{}")
     if "api.stadiamaps.com/elevation" in url:
         if not stadia: return rt.fulfill(status=404, body="")
         sh = json.loads(rt.request.post_data)["shape"]
@@ -1973,6 +1976,16 @@ with sync_playwright() as pw:
     check("Stadia em baixo ou por registar: as rotas vêm do servidor gratuito", len(state.get("valhalla", [])) > n0 and page.evaluate("RC.routingServer()") == "fossgis", page.evaluate("RC.routingServer()"))
     state["stadia_off"] = False
     page.evaluate("RC.ui.closeAll(); RC.clearPreview(); RC.nav.active() && RC.nav.clear()")
+    # plano grátis: um 403 das isócronas não pode mandar as rotas para o servidor de reserva
+    state["stadia_free"] = True
+    page.evaluate("RC._stadiaReset()")
+    page.evaluate("RC.valhallaCall('isochrone', {locations: [{lat: %f, lon: %f}], costing: 'motorcycle', contours: [{time: 30}], polygons: true}).catch(() => 0)" % tuple(ll(0, 0))); page.wait_for_timeout(1500)
+    s0 = state.get("stadia_calls", 0)
+    page.evaluate("RC.ui.chooseDest(%s, 'Destino')" % json.dumps(ll(0, 3000))); page.wait_for_timeout(300)
+    page.click("#btn-confirm-route"); page.wait_for_timeout(3000)
+    check("Stadia no plano grátis (isócronas recusadas): as rotas continuam a vir do Stadia", state.get("stadia_calls", 0) > s0 and page.evaluate("RC.routingServer()").startswith("stadia"), [page.evaluate("RC.routingServer()"), state.get("stadia_calls", 0) - s0])
+    state["stadia_free"] = False
+    page.evaluate("RC.ui.closeAll(); RC.clearPreview(); RC.nav.active() && RC.nav.clear()")
 
     # disseste que não: ao passar perto pergunta outra vez, com "Ir"
     page.evaluate("RC.nav.active() && RC.nav.clear()")
@@ -1983,6 +1996,45 @@ with sync_playwright() as pw:
     page.evaluate("RC.sights.onPosition(%s, 40, 0)" % json.dumps(ll(0, 1100))); page.wait_for_timeout(300)
     t = page.evaluate("document.getElementById('ask-bar').innerText")
     check("disseste que não: ao passar perto pergunta outra vez (com o desvio e 'Ir')", "Miradouro Alto" in t and "2,3 km de desvio" in t and "Ir" in t, t)
+
+    # lembrete de pausa: 1 h a andar não pergunta; 2 h a andar sugere a bomba que fica à frente (não a que fica para o lado)
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].forEach(b => /Não/.test(b.textContent) && b.click())")
+    page.evaluate("RC.nav.active() && RC.nav.clear(); RC.sights._reset(); RC.sights._ride(3600e3)")
+    page.evaluate("RC.sights.onPosition(%s, 60, 0)" % json.dumps(ll(1900, -1000))); page.wait_for_timeout(800)
+    t1 = page.evaluate("document.getElementById('ask-bar').innerText")
+    page.evaluate("RC.sights._reset(); RC.sights._ride(7300e3)")
+    page.evaluate("RC.sights.onPosition(%s, 60, 0)" % json.dumps(ll(1900, -1000))); page.wait_for_timeout(800)
+    t2 = page.evaluate("document.getElementById('ask-bar').innerText")
+    check("pausa: ao fim de 2 h a andar sugere a bomba à frente (com 1 h não)", "Pausa" not in t1 and "Pausa" in t2 and "Repsol Longe" in t2 and "Ir" in t2, [t1, t2])
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].forEach(b => /Não/.test(b.textContent) && b.click()); RC.sights._reset()")
+
+    # cansaço: o LOCK Down deste telemóvel diz que dormiste 4,5 h → numa volta longa a pausa vem ao fim de 1 h 30
+    page.evaluate("window.__A = window.RCAndroid; window.RCAndroid = { lockdownSleep: () => JSON.stringify({ horas: 4.5, acordou: Date.now() - 3 * 3600e3 }) }; RC.sights.begin({ duration: 7200, sights: [] }); RC.sights._reset(); RC.sights._ride(5500e3)")
+    page.evaluate("RC.sights.onPosition(%s, 60, 0)" % json.dumps(ll(1900, -1000))); page.wait_for_timeout(800)
+    t = page.evaluate("document.getElementById('ask-bar').innerText")
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].forEach(b => /Não/.test(b.textContent) && b.click()); window.RCAndroid = window.__A; if (!window.RCAndroid) delete window.RCAndroid; RC.sights.begin({ duration: 60, sights: [] }); RC.sights._reset()")
+    check("cansaço: dormiste pouco (LOCK Down) → lembra a pausa ao fim de 1 h 30", "Pausa" in t and "Repsol Longe" in t, t)
+
+    # ▶ Rever: a volta desenha-se num canvas com os números; Fechar tira tudo
+    r = page.evaluate("""async (pts) => {
+      const t = { start: Date.now() - 3600e3, pts: pts.map((p, i) => [p[0], p[1], Math.round(Date.now() / 1000) - 3600 + i * 10, 30 + i, i % 2 ? 12 : -8]) };
+      const box = RC.replay.open(t); await new Promise(r => setTimeout(r, 1500));
+      const cv = box.querySelector('canvas'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      let colored = 0; for (let i = 0; i < d.length; i += 4 * 97) if (d[i + 1] > 120 && d[i] < 200 && d[i + 2] < 140) colored++;
+      const btn = !!document.getElementById('btn-tripd-play');
+      box.querySelector('[data-a=close]').click();
+      return { colored, btn, gone: !document.querySelector('.replay'), noPts: !RC.replay.open({ start: 0, pts: [] }) };
+    }""", [ll(0, y) for y in range(0, 3001, 100)] + [ll(x, 3000) for x in range(100, 2001, 100)])
+    check("rever a volta: desenha o trajeto com a cor da velocidade, botão no detalhe, Fechar tira", r["colored"] > 5 and r["btn"] and r["gone"] and r["noPts"], r)
+
+    # parque de motas: a ~1,5 km do destino mostra o que fica a menos de 400 m dele
+    page.evaluate("(c) => RC.candidateFromCoords(RC.resample(c, 20)).then(cand => RC.nav.start(cand, { dest: c[1], label: 'Reta3', mode: 'gpx' }))", [ll(0, 0), ll(0, 3000)]); page.wait_for_timeout(600)
+    for yy in range(0, 1801, 30):
+        p = ll(0, yy); page.evaluate("([la, lo]) => RC.onPosition({coords: {latitude: la, longitude: lo, accuracy: 5, speed: 12, heading: 0}, timestamp: Date.now()})", [p[0], p[1]])
+    page.wait_for_timeout(800)
+    t = page.evaluate("document.getElementById('ask-bar').innerText")
+    check("parque de motas: perto do destino mostra o mais perto, com 'Ir lá'", "Parque de motas" in t and "Ir lá" in t, t)
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].forEach(b => /Não/.test(b.textContent) && b.click()); RC.nav.active() && RC.nav.clear(); RC.sights._reset()")
     page.evaluate("RC.nav.active() && RC.nav.clear()")
 
     # ---------- bomba que falta no OpenStreetMap ----------

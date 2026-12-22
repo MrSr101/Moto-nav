@@ -49,7 +49,7 @@
     "amenity=charging_station": "Carregamento elétrico", "amenity=car_wash": "Lavagem", "amenity=townhall": "Câmara / Junta",
     "amenity=marketplace": "Mercado", "amenity=fire_station": "Bombeiros", "amenity=veterinary": "Veterinário",
     "shop=supermarket": "Supermercado", "shop=convenience": "Mercearia", "shop=bakery": "Padaria", "shop=pastry": "Pastelaria",
-    "shop=motorcycle": "Loja de motas", "shop=motorcycle_repair": "Oficina de motas", "shop=car_repair": "Oficina",
+    "amenity=motorcycle_parking": "Parque de motas", "shop=motorcycle": "Loja de motas", "shop=motorcycle_repair": "Oficina de motas", "shop=car_repair": "Oficina",
     "shop=tyres": "Pneus", "shop=hairdresser": "Cabeleireiro", "shop=clothes": "Roupa", "shop=butcher": "Talho",
     "shop=greengrocer": "Frutaria", "shop=hardware": "Ferragens", "shop=doityourself": "Bricolage", "shop=car": "Stand de automóveis",
     "shop=car_parts": "Peças auto", "shop=optician": "Ótica", "shop=florist": "Florista", "shop=kiosk": "Quiosque",

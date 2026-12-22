@@ -17,7 +17,21 @@
        com "Ir". Os que a rota atravessa não precisam de desvio (são só mostrados no mapa). */
   var routeSights = [], pins = [];
   function clearPins() { pins.forEach(function (m) { RC.map.removeLayer(m); }); pins = []; }
+  /* Cansaço: numa volta de mais de 1 h 30, se o LOCK Down deste telemóvel disser que dormiste menos de 6 h,
+     avisa ao arrancar e o lembrete de pausa passa a 1 h 30 (em vez de 2 h). Sem o LOCK Down, nada muda. */
+  function tired(c) {
+    var z = RC.ldlink && RC.ldlink.sleep && RC.ldlink.sleep();
+    PAUSA = z && z.horas < 6 ? 90 * 60e3 : 2 * 3600e3;
+    if (!z || z.horas >= 6 || !c || !(c.duration > 5400) || S.pause === false) return;
+    var h = Math.round(z.horas * 2) / 2, ht = String(h).replace(".", ",");
+    setTimeout(function () {
+      if (!RC.nav.active()) return;
+      RC.speak("Dormiste só " + (h === 1 ? "uma hora" : ht + " horas") + ". É uma volta longa: vou lembrar-te de fazer pausas.");
+      RC.toast("😴 Dormiste " + ht + " h · pausas de 1 h 30 em 1 h 30", 6000);
+    }, 3000);
+  }
   function begin(c) {
+    tired(c);
     planned = []; routeSights = []; clearPins();
     if (S.sights === false) return;
     var off = (c.sights || []).filter(function (s) { return s.named && s.detour && (s.score >= 4 || s.detour <= 1000); });
@@ -89,8 +103,94 @@
     }).catch(function () {});
   }
 
+  /* ---------- Lembrete de pausa ----------
+     Ao fim de ~2 h a andar sem uma paragem a sério (≥ 10 min parado), procura um café, pastelaria ou bomba
+     À FRENTE (na rota, entre 1,5 e 15 km; sem rota, no teu rumo até 8 km) e pergunta se queres parar lá.
+     "Não" → volta a lembrar 30 min depois. Desliga-se em Definições (settings.pause === false). */
+  var PAUSA = 2 * 3600e3, rideMs = 0, lastFix = 0, pauseNext = 0, pauseBusy = false;
+  var STOP = { "amenity=cafe": "☕", "shop=bakery": "🥐", "shop=pastry": "🥐", "amenity=fuel": "⛽" };
+  function pauseAhead(latlng, heading) {
+    var p = RC.nav.active() && !RC.nav.onDetour() ? RC.nav.progress() : null, ahead = [], center = latlng;
+    if (p && p.cum) {
+      // pontos da rota de 1,5 a 15 km à frente (de ~250 em 250 m), e o do meio para procurar à volta
+      for (var i = 0; i < p.coords.length; i++) {
+        var a = p.cum[i] - p.along;
+        if (a < 1500) continue;
+        if (a > 15000) break;
+        if (!ahead.length || a - ahead[ahead.length - 1].a >= 250) ahead.push({ ll: p.coords[i], a: a });
+      }
+      if (!ahead.length) return Promise.resolve(null);
+      center = ahead[Math.floor(ahead.length / 2)].ll;
+    } else if (heading == null) return Promise.resolve(null);
+    return RC.poi.rowsNear(center, 1).then(function (rows) {
+      var best = null;
+      rows.forEach(function (r) {
+        if (!STOP[r.type]) return;
+        var it = { lat: r.lat, lon: r.lon, name: r.name || r.label, emoji: STOP[r.type], named: !!r.name }, ll2 = [r.lat, r.lon];
+        if (ahead.length) {
+          var near = null;
+          ahead.forEach(function (q) { var d = RC.fastDist(q.ll, ll2); if (d < 400 && (!near || d < near.off)) near = { off: d, a: q.a }; });
+          if (!near) return;
+          it.d = near.a + near.off;
+        } else {
+          it.d = RC.fastDist(latlng, ll2);
+          if (it.d < 1000 || it.d > 8000 || Math.abs(RC.angleDiff(heading, RC.bearingOf(latlng, ll2))) > 40) return;
+        }
+        // com nome primeiro (sabes para onde vais); depois o mais perto
+        if (!best || (it.named && !best.named) || (it.named === best.named && it.d < best.d)) best = it;
+      });
+      return best;
+    }).catch(function () { return null; });
+  }
+  function pauseCheck(latlng, kmh, heading, now) {
+    if (lastFix) {
+      var dt = now - lastFix;
+      if (kmh >= 8 && dt < 60000) rideMs += dt;
+    }
+    lastFix = now;
+    if (kmh < 3 && stoppedSince && now - stoppedSince > 10 * 60000) { rideMs = 0; pauseNext = 0; } // já descansaste
+    if (S.pause === false || pauseBusy || kmh < 8 || rideMs < PAUSA || now < pauseNext) return;
+    pauseBusy = true;
+    pauseAhead(latlng, heading).then(function (it) {
+      pauseBusy = false;
+      pauseNext = Date.now() + (it ? 30 * 60000 : 5 * 60000); // sem nada à frente: volta a procurar daqui a 5 min
+      if (!it) return;
+      var h = Math.floor(rideMs / 3600e3), dist = Math.round(it.d / 100) * 100;
+      say("Já levas " + (h === 1 ? "uma hora" : h + " horas") + " a andar. " + it.name + " a " + RC.sayDist(dist) + ". Queres parar lá?");
+      RC.ask(it.emoji + " Pausa? " + it.name + " · " + RC.fmtDist(dist), [["Ir", function () { RC.nav.detour([it.lat, it.lon], it.name); }], ["Não"]], 30000);
+    });
+  }
+
+  /* ---------- Parque de motas no destino ----------
+     A ~1,5 km do fim (não nas voltas): o parque de motas mais perto do destino (até 400 m, da base local do OSM).
+     Aparece no mapa e pergunta "Ir lá"; uma vez por rota. Sem nenhum, não diz nada. */
+  var parkFor = null, parkPin = null;
+  function parkClear() { if (parkPin) { RC.map.removeLayer(parkPin); parkPin = null; } }
+  function parkCheck() {
+    var p = RC.nav.active() && !RC.nav.onDetour() ? RC.nav.progress() : null;
+    if (!p || !p.target || !p.target.dest || p.target.mode === "loop" || p.total - p.along > 1500) return;
+    var dest = p.target.dest, k = dest[0] + "," + dest[1];
+    if (parkFor === k) return;
+    parkFor = k;
+    RC.poi.rowsNear(dest, 1).then(function (rows) {
+      var best = null;
+      rows.forEach(function (r) {
+        if (r.type !== "amenity=motorcycle_parking") return;
+        var d = RC.fastDist(dest, [r.lat, r.lon]);
+        if (d <= 400 && (!best || d < best.d)) best = { lat: r.lat, lon: r.lon, d: d, name: r.name || "Parque de motas" };
+      });
+      if (!best || !RC.nav.active()) return;
+      parkClear();
+      parkPin = L.marker([best.lat, best.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [22, 22], html: "🅿️" }) }).addTo(RC.map);
+      var dd = RC.fmtDist(Math.max(10, Math.round(best.d / 10) * 10));
+      RC.ask("🅿️ " + best.name + " a " + dd + " do destino", [["Ir lá", function () { RC.nav.detour([best.lat, best.lon], best.name); }], ["Não"]], 30000);
+    }).catch(function () {});
+  }
+
   function onPosition(latlng, kmh, heading) {
     var now = Date.now();
+    pauseCheck(latlng, kmh, heading, now);
+    parkCheck();
     goPlanned(latlng);
     askPassing(latlng);
     if (kmh >= 8) {
@@ -152,9 +252,10 @@
   }
 
   RC.sights = {
-    onPosition: onPosition, openNearby: openNearby, begin: begin, end: function () { clearPins(); planned = []; routeSights = []; }, _pins: function () { return pins.length; },
+    onPosition: onPosition, openNearby: openNearby, begin: begin, end: function () { clearPins(); parkClear(); parkFor = null; planned = []; routeSights = []; }, _pins: function () { return pins.length; },
     init: function () { RC.$("btn-near").addEventListener("click", function () { openNearby(); }); },
-    _reset: function () { seen = {}; lastPop = 0; lastCheck = 0; movingSince = 0; stoppedSince = 0; ride = false; planned = []; routeSights = []; clearPins(); },
-    _planned: function () { return planned; }
+    _reset: function () { parkClear(); parkFor = null; rideMs = 0; lastFix = 0; pauseNext = 0; pauseBusy = false; seen = {}; lastPop = 0; lastCheck = 0; movingSince = 0; stoppedSince = 0; ride = false; planned = []; routeSights = []; clearPins(); },
+    _planned: function () { return planned; },
+    _ride: function (ms) { rideMs = ms; lastFix = 0; } // testes
   };
 })(window.RC);

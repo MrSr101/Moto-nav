@@ -35,6 +35,7 @@ RCELL = 0.01  # células de ~1 km à volta dos radares oficiais (para guardar s�
 ESSENTIAL = {
     "amenity=fuel", "amenity=pharmacy", "amenity=hospital", "amenity=atm", "amenity=charging_station",
     "shop=motorcycle", "shop=motorcycle_repair", "tourism=viewpoint", "amenity=police",
+    "amenity=motorcycle_parking",  # parque de motas no destino (sights.js)
 }
 # Tipos excluídos (demasiados e pouco úteis para navegar)
 SKIP = {
@@ -42,7 +43,7 @@ SKIP = {
     "amenity=recycling", "amenity=vending_machine", "amenity=bicycle_parking", "amenity=drinking_water",
     "amenity=shelter", "amenity=telephone", "amenity=post_box", "amenity=hunting_stand", "amenity=grit_bin",
     "amenity=clock", "amenity=waste_disposal", "amenity=toilets", "amenity=bbq", "amenity=letter_box",
-    "amenity=motorcycle_parking", "amenity=loading_dock", "amenity=watering_place", "amenity=fountain",
+    "amenity=loading_dock", "amenity=watering_place", "amenity=fountain",
     "amenity=water_point", "amenity=give_box", "amenity=table", "amenity=lounger",
     "tourism=information", "tourism=artwork", "tourism=picnic_site", "leisure=pitch", "leisure=playground",
     "leisure=picnic_table", "leisure=swimming_pool", "leisure=garden", "leisure=common", "leisure=slipway",

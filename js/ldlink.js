@@ -211,8 +211,18 @@
     return st;
   }
 
+  // sono da última noite contado pelo LOCK Down deste telemóvel: {horas, acordou} ou null (sem LOCK Down, versão
+  // antiga dele, ou dado com mais de 20 h — já não é desta noite)
+  function sleep() {
+    var A = window.RCAndroid, o = null;
+    if (!A || !A.lockdownSleep) return null;
+    try { o = JSON.parse(A.lockdownSleep() || "null"); } catch (e) { return null; }
+    if (!o || !isFinite(o.horas) || o.horas <= 0 || !o.acordou || Date.now() - o.acordou > 20 * 3600e3) return null;
+    return o;
+  }
+
   RC.ldlink = {
-    parse: parse, seal: seal, open: open, pair: pair, unpair: unpair, test: test, scan: scan, local: local, flush: flush, replies: replies,
+    parse: parse, sleep: sleep, seal: seal, open: open, pair: pair, unpair: unpair, test: test, scan: scan, local: local, flush: flush, replies: replies,
     linked: function () { return !!cur(); }, name: disp,
     canal: function () { var c = cur(); return c ? c.canal : ""; },
     queue: fila,

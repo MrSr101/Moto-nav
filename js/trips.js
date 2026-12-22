@@ -180,6 +180,7 @@
     RC.$("btn-tripd-again").onclick = function () { again(t, false); };
     RC.$("btn-tripd-rev").onclick = function () { again(t, true); };
     // ⭐ marcar um troço desta volta: mostra-a no mapa e tocas no início e no fim
+    RC.$("btn-tripd-play").onclick = function () { if (RC.replay) RC.replay.open(t); };
     RC.$("btn-tripd-seg").onclick = function () {
       if (!t.pts || t.pts.length < 5) { RC.toast("Esta volta não tem trajeto gravado."); return; }
       showTrip(t, "tripd-sheet");

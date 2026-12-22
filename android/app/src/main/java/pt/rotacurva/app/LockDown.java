@@ -69,6 +69,19 @@ public final class LockDown {
         } catch (Exception e) { return "sem"; }
     }
 
+    /** Sono da última noite, se o LOCK Down o souber: {"horas":6.5,"acordou":ms} ou "" (não instalado, versão
+        antiga sem "sono", ou sem dados). Método "sono" do mesmo content provider (docs/LIGACOES.md do LOCK-DOWN). */
+    static String sono(Context ctx) {
+        try {
+            Bundle r = ctx.getContentResolver().call(URI, "sono", null, null);
+            if (r == null || !r.containsKey("horas")) return "";
+            JSONObject o = new JSONObject();
+            o.put("horas", r.getDouble("horas"));
+            o.put("acordou", r.getLong("acordou", 0));
+            return o.toString();
+        } catch (Exception e) { return ""; }
+    }
+
     private static JSONArray fila(Context ctx) {
         try { return new JSONArray(sp(ctx).getString("fila", "[]")); } catch (Exception e) { return new JSONArray(); }
     }

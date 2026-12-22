@@ -416,6 +416,7 @@
     seg("autozoom-seg", function (v) { return (v === "on") === (S.autoZoom !== false); }, function (v) { S.autoZoom = v === "on"; });
     seg("autosave-seg", function (v) { return v === (S.autoSave || "wifi"); }, function (v) { S.autoSave = v; });
     seg("voice-seg", function (v) { return (v === "on") === S.voiceOn; }, function (v) { S.voiceOn = v === "on"; });
+    seg("pause-seg", function (v) { return (v === "on") === (S.pause !== false); }, function (v) { S.pause = v === "on"; });
     seg("sights-seg", function (v) { return (v === "on") === (S.sights !== false); }, function (v) { S.sights = v === "on"; });
     seg("checklist-seg", function (v) { return (v === "on") === !!S.checklist; }, function (v) { S.checklist = v === "on"; });
     seg("radar-seg", function (v) { return v === S.radarShow; }, function (v) { S.radarShow = v; RC.radars.render(); });

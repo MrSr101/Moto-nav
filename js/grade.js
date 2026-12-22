@@ -15,13 +15,15 @@
   }
 
   // Stadia: altitudes de muitos pontos num só pedido (5 créditos)
+  var stadiaNo = 0; // o plano grátis do Stadia não inclui o relevo: depois de um "não" (401/403), 1 h sem pedir
   function stadia(pts) {
+    if (Date.now() < stadiaNo) return Promise.resolve(null);
     return RC.fetchJson("https://api.stadiamaps.com/elevation/v1", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ range: false, shape: pts.map(function (p) { return { lat: +p[0].toFixed(5), lon: +p[1].toFixed(5) }; }) }) }, 15000)
       .then(function (d) {
         var h = d && (d.height || (d.range_height && d.range_height.map(function (x) { return x[1]; })));
         return h && h.length === pts.length && h.every(function (v) { return typeof v === "number" && v > -500; }) ? h : null;
-      });
+      }, function (e) { if (/HTTP 40[13]/.test(String(e && e.message))) stadiaNo = Date.now() + 3600e3; throw e; });
   }
   // perfil da rota: altitudes de "step" em "step" metros (Stadia de uma vez; se falhar, Open-Meteo 100 de cada vez)
   function setRoute(coords) {

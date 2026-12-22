@@ -304,7 +304,7 @@
   <h3 id="tripd-title">Volta</h3>
   <div class="arrival-grid" id="tripd-body"></div>
   <div class="tripd-chart" id="tripd-chart"></div>
-  <div class="arrival-btns tripd-again"><button class="btn-secondary" id="btn-tripd-again">🔁 Repetir</button><button class="btn-secondary" id="btn-tripd-rev">↩️ Ao contrário</button><button class="btn-secondary" id="btn-tripd-seg">⭐ Troço</button></div>
+  <div class="arrival-btns tripd-again"><button class="btn-secondary" id="btn-tripd-again">🔁 Repetir</button><button class="btn-secondary" id="btn-tripd-rev">↩️ Ao contrário</button><button class="btn-secondary" id="btn-tripd-seg">⭐ Troço</button><button class="btn-secondary" id="btn-tripd-play">▶ Rever</button></div>
   <div class="arrival-btns"><button class="btn-secondary" id="btn-tripd-map">🗺 Ver no mapa</button><button class="btn-secondary" id="btn-tripd-gpx">⤓ GPX</button><button class="btn-secondary" id="btn-tripd-del" aria-label="Apagar">🗑</button><button class="btn-primary" id="btn-tripd-close">Fechar</button></div>
 </div>
 
@@ -378,6 +378,8 @@
     <summary>Na viagem</summary>
     <div class="set-row"><span class="set-name">Locais bonitos <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="sights-seg"><button data-v="on">Mostrar</button><button data-v="off">Não</button></div></div>
     <p class="qa" hidden>Castelos, miradouros e cascatas perto da rota aparecem pequenos ao chegar, sem voz.</p>
+    <div class="set-row"><span class="set-name">Lembrar pausas <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="pause-seg"><button data-v="on">Sim</button><button data-v="off">Não</button></div></div>
+    <p class="qa" hidden>Ao fim de 2 horas a andar sem parar, a voz sugere um café ou uma bomba à frente.</p>
     <div class="set-row"><span class="set-name">Lista antes de sair <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="checklist-seg"><button data-v="on">Sim</button><button data-v="off">Não</button></div></div>
     <p class="qa" hidden>Numa volta longa ou com terra aparece uma lista (pneus, corrente, luzes…) para ir marcando.</p>
     <div class="set-row"><span class="set-name">Avisos da estrada <button class="q" aria-label="O que é">?</button></span><div class="seg thin" id="roadfx-seg"><button data-v="on">Sim</button><button data-v="off">Não</button></div></div>
@@ -505,6 +507,7 @@
 <script src="js/curvymap.js"></script>
 <script src="js/layers.js"></script>
 <script src="js/stats.js"></script>
+<script src="js/replay.js"></script>
 <script src="js/myroutes.js"></script>
 <script src="js/reach.js"></script>
 <script src="js/police.js"></script>

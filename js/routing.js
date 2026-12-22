@@ -60,8 +60,8 @@
      domínio mrsr101.github.io registado na conta do David). Mais rápido e fiável, sem limite de 1 pedido/s.
      Se falhar (domínio por registar → 401/403 durante 1 h; servidor em baixo ou limite → 5 min) usa o
      servidor gratuito da FOSSGIS (valhalla1.openstreetmap.de), um pedido de cada vez e 1,1 s entre eles. */
-  var vq = Promise.resolve(), vLast = 0, stadiaOff = 0, s5xx = 0, s5xxAt = 0;
-  RC.routingServer = function () { return Date.now() > stadiaOff ? (RC.stadiaError ? "stadia+fossgis" : "stadia") : "fossgis"; };
+  var vq = Promise.resolve(), vLast = 0, stadiaOff = 0, s5xx = 0, s5xxAt = 0, pathOff = {};
+  RC.routingServer = function () { return Date.now() > Math.max(stadiaOff, pathOff.route || 0) ? (RC.stadiaError ? "stadia+fossgis" : "stadia") : "fossgis"; };
   function fossgis(path, body) {
     var p = vq.then(function () {
       return new Promise(function (r) { setTimeout(r, Math.max(0, vLast + (RC.valhallaGap || 1100) - Date.now())); });
@@ -75,7 +75,7 @@
     return p;
   }
   function valhalla(path, body) {
-    if (Date.now() <= stadiaOff) return fossgis(path, body);
+    if (Date.now() <= stadiaOff || Date.now() <= (pathOff[path] || 0)) return fossgis(path, body);
     return RC.fetchJson("https://api.stadiamaps.com/" + path + "/v1", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, 20000)
       .catch(function (e) {
         var code = +((/HTTP (\d+)/.exec(String(e && e.message)) || [])[1] || 0);
@@ -85,11 +85,15 @@
         // esquisito (acontece em voltas de terra) só manda ESSE pedido para o outro servidor; 3 seguidos: 5 min.
         // Sem resposta (rede, tempo): 1 min.
         if (code >= 500) { s5xx = Date.now() - s5xxAt < 120e3 ? s5xx + 1 : 1; s5xxAt = Date.now(); if (s5xx >= 3) stadiaOff = Date.now() + 300e3; }
-        else stadiaOff = Date.now() + (code === 401 || code === 403 ? 3600e3 : code === 429 ? 30e3 : 60e3);
+        // sem autorização só para ESTE serviço: no plano grátis as isócronas e o trace_route não vêm incluídos,
+        // e um "não" deles não pode mandar as rotas para o servidor de reserva durante 1 h
+        else if (code === 401 || code === 403) pathOff[path] = Date.now() + 3600e3;
+        else stadiaOff = Date.now() + (code === 429 ? 30e3 : 60e3);
         return fossgis(path, body);
       });
   }
   function valhallaGet(body) { return valhalla("route", body); }
+  RC._stadiaReset = function () { stadiaOff = 0; pathOff = {}; delete RC.stadiaError; }; // testes
   RC.valhallaCall = valhalla; // isócronas ("Até onde chego") e outros serviços do Valhalla, Stadia primeiro
   // linha codificada com 6 casas decimais → [[lat, lon], ...]
   function decode6(str) {
