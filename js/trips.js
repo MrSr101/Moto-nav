@@ -169,6 +169,9 @@
       ["Paragens", stops ? stops + " · " + RC.fmtDur(stopT) : "nenhuma"]
     ];
     if (t.leanL || t.leanR) cells.push(["Ângulo máx.", Math.round(t.leanL) + "° esq · " + Math.round(t.leanR) + "° dir", "wide"]);
+    if (RC.segments && RC.segments.results && t.start) RC.segments.results(t.start, (t.end || t.start) + 60000).forEach(function (r) {
+      cells.push(["⏱ " + r.name, RC.segments.mmss(r.secs) + " · média " + r.avg + " · máx. " + r.max + " km/h", "wide"]);
+    });
     if (t.kind === "nav") cells.push(t.done ? ["Previsto", RC.fmtDur(t.plan) + " · demoraste " + RC.fmtDur(t.moving), "wide"] : ["Terminada antes", "faltavam " + RC.fmtDist(t.left || 0), "wide"]);
     RC.$("tripd-body").innerHTML = cells.map(function (c) { return '<div class="' + (c[2] || "") + '"><span>' + c[0] + "</span><b>" + RC.escHtml(c[1]) + "</b></div>"; }).join("");
     RC.$("tripd-chart").innerHTML = speedChart(t);
@@ -183,8 +186,18 @@
     RC.$("btn-tripd-play").onclick = function () { if (RC.replay) RC.replay.open(t); };
     RC.$("btn-tripd-seg").onclick = function () {
       if (!t.pts || t.pts.length < 5) { RC.toast("Esta volta não tem trajeto gravado."); return; }
-      showTrip(t, "tripd-sheet");
-      if (RC.segments) RC.segments.pick(t.pts);
+      if (!RC.segments) return;
+      // ⏱ a volta toda (rota pré-definida, do início ao fim) ou só um troço dela
+      RC.confirm("Cronometrar a volta toda, do início ao fim, ou só um troço?", { ok: "A volta toda", cancel: "Só um troço" }).then(function (all) {
+        if (all) {
+          RC.prompt("Nome da rota", t.dest && t.dest !== "Sem a app" ? t.dest : "Rota " + fmtDate(t.start)).then(function (name) {
+            if (name !== null) RC.segments.addCourse(t.pts, name.trim() || "Rota");
+          });
+          return;
+        }
+        showTrip(t, "tripd-sheet");
+        RC.segments.pick(t.pts);
+      });
     };
     RC.$("btn-tripd-del").onclick = function () {
       RC.confirm(t.kind === "nav" ? "Apagar esta viagem?" : "Apagar esta volta?", { ok: "Apagar", danger: true }).then(function (ok) {
@@ -287,8 +300,11 @@
 
   /* ---------- "Andaste sem a app?" ----------
      A app Android sabe (pelo reconhecimento de atividade do Android, sem GPS) quando andaste num veículo com a
-     app fechada. Ao abrir, pergunta por cada troço (o Android não distingue a mota do carro): "sim" guarda-o no
-     diário (só o tempo: sem GPS não há trajeto nem km). Troços que coincidem com voltas já gravadas não contam. */
+     app fechada. Ao abrir junta TODOS esses troços numa só pergunta (o David não quer uma por viagem): quantas
+     viagens, quando e o tempo total, e pede os km de todas juntas. Guardar → uma entrada no diário com o tempo
+     somado e esses km (sem GPS não há trajeto). Cancelar → não volta a perguntar por estas. Troços que coincidem
+     com voltas já gravadas não contam; só os dos últimos 7 dias. */
+  function hm(sec) { var m = Math.round(sec / 60), h = Math.floor(m / 60); return h ? h + " h" + (m % 60 ? " " + (m % 60) + " min" : "") : m + " min"; }
   function askRides() {
     var A = window.RCAndroid;
     if (!A || !A.rides) return Promise.resolve();
@@ -296,21 +312,31 @@
     try { list = JSON.parse(A.rides() || "[]"); } catch (e) { return Promise.resolve(); }
     if (!list.length) return Promise.resolve();
     var last = Math.max.apply(null, list.map(function (r) { return r.e; }));
+    function done() { try { A.ridesDone(last); } catch (e) { /* app antiga */ } }
     return RC.db.all("trips").then(function (trips) {
       var todo = list.filter(function (r) {
-        return !trips.some(function (t) { return t.start < r.e && (t.end || t.start) > r.s; }); // a app já gravou
-      }).slice(-3);
-      function next(i) {
-        if (i >= todo.length) { try { A.ridesDone(last); } catch (e) {} return Promise.resolve(); }
-        var r = todo[i], min = Math.round((r.e - r.s) / 60000), d = new Date(r.s);
-        var day = d.toDateString() === new Date().toDateString() ? "hoje" : d.toLocaleDateString("pt-PT", { day: "numeric", month: "short" });
-        return RC.confirm("Andaste de mota " + day + " das " + hhmm(r.s) + " às " + hhmm(r.e) + " (" + min + " min)? A app estava fechada.", { ok: "Sim, andei", cancel: "Não" }).then(function (ok) {
-          if (!ok) return next(i + 1);
-          var t = { id: "a" + r.s, kind: "auto", start: r.s, end: r.e, pts: [], km: 0, moving: Math.round((r.e - r.s) / 1000), vmax: 0, leanL: 0, leanR: 0, auto: true, dest: "Sem a app" };
-          return RC.db.set("trips", t.id, t).then(function () { toLockDown(t); RC.toast("⏺ Guardado no diário: " + min + " min (sem trajeto).", 3500); return next(i + 1); });
-        });
+        return r.e > r.s && Date.now() - r.e < 7 * 864e5 &&
+          !trips.some(function (t) { return t.start < r.e && (t.end || t.start) > r.s; }); // a app já gravou
+      }).sort(function (a, b) { return a.s - b.s; });
+      if (!todo.length) { done(); return; }
+      var secs = todo.reduce(function (a, r) { return a + (r.e - r.s) / 1000; }, 0);
+      function when(r) {
+        var d = new Date(r.s), day = d.toDateString() === new Date().toDateString() ? "hoje" : d.toLocaleDateString("pt-PT", { day: "numeric", month: "short" });
+        return day + " " + hhmm(r.s) + "–" + hhmm(r.e);
       }
-      return next(0);
+      var title = "Andaste de mota com a app fechada? " + (todo.length === 1 ? "1 viagem" : todo.length + " viagens") + " (" +
+        todo.slice(0, 4).map(when).join(", ") + (todo.length > 4 ? "…" : "") + "), " + hm(secs) + " no total. Quantos km fizeste ao todo?";
+      return RC.prompt(title, "", { type: "number", placeholder: "km (podes deixar vazio)", ok: "Guardar" }).then(function (v) {
+        done();
+        if (v === null) return;
+        var km = Math.max(0, Math.min(5000, parseFloat(String(v).replace(",", ".")) || 0));
+        var t = { id: "a" + todo[0].s, kind: "auto", start: todo[0].s, end: todo[todo.length - 1].e, pts: [], km: km, moving: Math.round(secs),
+          vmax: 0, leanL: 0, leanR: 0, auto: true, n: todo.length, dest: "Sem a app" + (todo.length > 1 ? " (" + todo.length + " viagens)" : "") };
+        return RC.db.set("trips", t.id, t).then(function () {
+          toLockDown(t);
+          RC.toast("⏺ Guardado no diário: " + hm(secs) + (km ? ", " + String(Math.round(km * 10) / 10).replace(".", ",") + " km" : "") + ".", 3500);
+        });
+      });
     }).catch(function () {});
   }
 

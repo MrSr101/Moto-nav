@@ -9,6 +9,7 @@
 "use strict";
 (function (RC) {
   var KEY = "motonav_segments_v1", segs = RC.load(KEY, []), active = null, picking = null;
+  var RES = "motonav_segments_res", results = RC.load(RES, []);
 
   function save() { RC.save(KEY, segs); }
   function mmss(s) { s = Math.round(s); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
@@ -47,6 +48,17 @@
     setTimeout(function () { RC.map.on("click", picking); }, 300);
   }
 
+  // a volta/viagem toda como percurso cronometrado ("rota pré-definida"): conta do início ao fim sempre que a fizeres
+  function addCourse(trackPts, name) {
+    var line = trackPts.map(function (p) { return [p[0], p[1]]; });
+    var pts = RC.resample(line, 25), len = RC.cumDist(pts).pop();
+    if (len < 300) { RC.toast("A volta tem de ter pelo menos 300 m.", 3000); return null; }
+    var sg = { id: "s" + Date.now(), name: name, route: true, pts: pts.map(function (p) { return [+p[0].toFixed(5), +p[1].toFixed(5)]; }), len: Math.round(len), best: null, last: null, n: 0 };
+    segs.push(sg); save(); render();
+    RC.toast("⏱ " + name + " (" + RC.fmtDist(len) + "): sempre que a fizeres do início ao fim, conto o tempo, a média e a máxima.", 5000);
+    return sg;
+  }
+
   /* ---------- cronometrar ---------- */
   function onPosition(latlng, kmh, heading) {
     var now = Date.now();
@@ -59,12 +71,17 @@
       var tooLong = now - active.t0 > 3 * s.len / 8 * 1000 + 120000; // 3× a 30 km/h, + 2 min
       if (best > 120 || tooLong) { active = null; return; }
       active.i = Math.max(active.i, bi);
+      if (kmh > active.vmax) active.vmax = kmh;
       if (active.i >= s.pts.length - 2 && RC.fastDist(latlng, s.pts[s.pts.length - 1]) < 40) {
-        var t = (now - active.t0) / 1000, prevBest = s.best;
-        s.last = t; s.n = (s.n || 0) + 1; if (!s.best || t < s.best) s.best = t;
+        var t = Math.max(1, (now - active.t0) / 1000), prevBest = s.best, avg = Math.round(s.len / t * 3.6), vmax = Math.round(active.vmax);
+        s.last = t; s.lastAvg = avg; s.lastMax = vmax; s.n = (s.n || 0) + 1; if (!s.best || t < s.best) s.best = t;
+        // resultado guardado para o resumo no fim da viagem e para o diário (RC.segments.results)
+        results.push({ id: s.id, name: s.name, at: now, t0: active.t0, secs: Math.round(t), avg: avg, max: vmax, best: !prevBest || t < prevBest });
+        if (results.length > 50) results.shift();
+        RC.save(RES, results);
         save(); active = null;
-        RC.speak("Troço " + s.name + ": " + sayTime(t) + "." + (prevBest && t < prevBest ? " Melhor tempo!" : prevBest ? " O melhor é " + sayTime(prevBest) + "." : ""));
-        RC.toast("⭐ " + s.name + " · " + mmss(t) + (s.best ? " · melhor " + mmss(s.best) : ""), 6000);
+        RC.speak((s.route ? "" : "Troço ") + s.name + ": " + sayTime(t) + ", média " + avg + "." + (prevBest && t < prevBest ? " Melhor tempo!" : prevBest ? " O melhor é " + sayTime(prevBest) + "." : ""));
+        RC.toast("⏱ " + s.name + " · " + mmss(t) + " · média " + avg + " km/h · máx. " + vmax + " km/h" + (s.best ? " · melhor " + mmss(s.best) : ""), 7000);
       }
       return;
     }
@@ -73,7 +90,7 @@
       if (active || RC.fastDist(latlng, s.pts[0]) > 35) return;
       // no sentido do troço (se o GPS souber o rumo)
       if (heading != null && Math.abs(RC.angleDiff(heading, RC.bearingOf(s.pts[0], s.pts[Math.min(3, s.pts.length - 1)]))) > 70) return;
-      active = { seg: s, t0: now, i: 0 };
+      active = { seg: s, t0: now, i: 0, vmax: kmh || 0 };
     });
   }
 
@@ -82,9 +99,9 @@
     var box = RC.$("segs-box");
     if (!box) return;
     if (!segs.length) { box.innerHTML = ""; return; }
-    box.innerHTML = '<div class="near-title">⭐ Troços</div>' + segs.map(function (s, i) {
-      return '<div class="bike-row"><div class="bike-name"><span class="near-ic">⭐</span><span>' + RC.escHtml(s.name) + '<br><small class="bike-sub">' +
-        RC.fmtDist(s.len) + (s.best ? " · melhor " + mmss(s.best) + " · último " + mmss(s.last) + " · " + s.n + "×" : " · ainda sem tempo") +
+    box.innerHTML = '<div class="near-title">⭐ Troços e rotas cronometradas</div>' + segs.map(function (s, i) {
+      return '<div class="bike-row"><div class="bike-name"><span class="near-ic">' + (s.route ? "⏱" : "⭐") + '</span><span>' + RC.escHtml(s.name) + '<br><small class="bike-sub">' +
+        RC.fmtDist(s.len) + (s.best ? " · melhor " + mmss(s.best) + " · último " + mmss(s.last) + (s.lastAvg ? " (média " + s.lastAvg + ", máx. " + s.lastMax + " km/h)" : "") + " · " + s.n + "×" : " · ainda sem tempo") +
         '</small></span></div><button class="bike-done seg-del" data-i="' + i + '" aria-label="Apagar">🗑</button></div>';
     }).join("");
     box.querySelectorAll(".seg-del").forEach(function (b) {
@@ -93,7 +110,9 @@
   }
 
   RC.segments = {
-    pick: pick, onPosition: onPosition, render: render, list: function () { return segs.slice(); },
+    pick: pick, addCourse: addCourse, onPosition: onPosition, render: render, list: function () { return segs.slice(); }, mmss: mmss,
+    // tempos feitos entre t0 e t1 (ms): para o resumo da chegada e o diário
+    results: function (t0, t1) { return results.filter(function (r) { return r.t0 >= t0 && r.at <= (t1 || Infinity); }); },
     _active: function () { return active; },
     init: function () { render(); }
   };

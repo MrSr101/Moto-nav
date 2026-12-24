@@ -676,6 +676,10 @@
     // pontos do LOCK Down que esta viagem dá (só com a ligação ligada nas Definições)
     var ldp = RC.trips && RC.trips.ldPoints ? RC.trips.ldPoints({ start: ride.t0, end: Date.now(), moving: secs,
       stopped: ride.stopped + (ride.stopAt && Date.now() - ride.stopAt > 180000 ? Date.now() - ride.stopAt : 0) }) : 0;
+    // ⏱ troços / rotas cronometradas feitos nesta viagem: tempo, média e máxima
+    if (RC.segments && RC.segments.results) RC.segments.results(ride.t0).forEach(function (r) {
+      cells.push(["⏱ " + RC.escHtml(r.name), RC.segments.mmss(r.secs) + " · média " + r.avg + " · máx. " + r.max + " km/h" + (r.best ? " 🏆" : ""), "wide" + (r.best ? " good" : "")]);
+    });
     if (ldp) cells.push(["LOCK Down", "+" + ldp + " pontos", "wide good"]);
     if (partial) cells.push(["Faltavam", RC.fmtDist(left), "wide"]);
     else cells.push(["Previsto: " + RC.fmtDur(ride.plan), vs, "wide " + (diff <= 1 ? "good" : "late")]);

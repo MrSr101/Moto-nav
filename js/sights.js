@@ -7,6 +7,16 @@
    (cafés e restaurantes até 3 km, locais bonitos até 10 km). O painel também abre no menu ☰ Viagem. */
 "use strict";
 (function (RC) {
+  /* Cada local só é perguntado UMA vez (o David não quer os mesmos avisos sempre): fica guardado em
+     motonav_sights_asked (chave do local → quando), também entre viagens. Os últimos 500. */
+  var ASKED = "motonav_sights_asked", asked = RC.load(ASKED, {});
+  function wasAsked(s) { return !!asked[key(s)]; }
+  function markAsked(s) {
+    asked[key(s)] = Date.now();
+    var ks = Object.keys(asked);
+    if (ks.length > 500) ks.sort(function (a, b) { return asked[a] - asked[b]; }).slice(0, ks.length - 500).forEach(function (k) { delete asked[k]; });
+    RC.save(ASKED, asked);
+  }
   var S = RC.settings, seen = {}, lastPop = 0, lastCheck = 0, movingSince = 0, stoppedSince = 0, ride = false, planned = [];
   function key(s) { return s.type + s.lat + s.lon; }
 
@@ -34,11 +44,13 @@
     tired(c);
     planned = []; routeSights = []; clearPins();
     if (S.sights === false) return;
-    var off = (c.sights || []).filter(function (s) { return s.named && s.detour && (s.score >= 4 || s.detour <= 1000); });
+    var off = (c.sights || []).filter(function (s) { return s.named && s.detour && (s.score >= 4 || s.detour <= 1000) && !wasAsked(s); });
     off.forEach(function (s) { seen[key(s)] = true; }); // estes são tratados pela rota (não pelo aviso "à frente")
     routeSights = off.slice();
     var list = off.slice().sort(function (a, b) { return b.score - a.score || a.detour - b.detour; }).slice(0, 2);
     if (!list.length) return;
+    list.forEach(markAsked);
+    routeSights = routeSights.filter(function (s) { return list.indexOf(s) === -1; }); // já perguntados: não voltam
     var names = list.map(function (s) { return s.name + " (+" + RC.fmtDist(Math.max(200, s.detour)) + ")"; }).join(" e ");
     setTimeout(function () {
       if (!RC.nav.active()) return;
@@ -62,6 +74,8 @@
     var s = routeSights.filter(function (x) { return RC.fastDist(latlng, x.anchor) < 1100; })[0];
     if (!s) return;
     routeSights.splice(routeSights.indexOf(s), 1);
+    if (wasAsked(s)) return;
+    markAsked(s);
     lastPop = Date.now();
     say(s.name + ", mais " + RC.sayDist(Math.round(Math.max(200, s.detour) / 100) * 100) + " de desvio. Queres ir?");
     RC.ask(s.emoji + " " + s.name + " · +" + RC.fmtDist(Math.max(200, s.detour)) + " de desvio", [["Ir", function () { RC.nav.detour([s.lat, s.lon], s.name); }], ["Não"]], 20000);
@@ -87,7 +101,7 @@
         var s = RC.plancheck.sightOf(r);
         if (!s || s.score < 2) return;
         var k = key(s);
-        if (seen[k]) return;
+        if (seen[k] || asked[k]) return;
         var d = RC.fastDist(latlng, [s.lat, s.lon]);
         if (d > 1200 || d < 150) return; // ~1 km antes: dá tempo de pensar se vais
         var rel = RC.angleDiff(heading, RC.bearingOf(latlng, [s.lat, s.lon]));
@@ -96,7 +110,7 @@
         if (!best || s.score > best.score || (s.score === best.score && d < best.d)) best = s;
       });
       if (!best || Date.now() - lastPop < 60000) return;
-      seen[best.key] = true; lastPop = Date.now();
+      seen[best.key] = true; lastPop = Date.now(); markAsked(best);
       var s = best;
       say(s.name + " " + side(s.rel) + ", a " + RC.sayDist(Math.round(s.d / 100) * 100) + ". Queres ir?");
       RC.ask(s.emoji + " " + s.name + " · " + RC.fmtDist(Math.round(s.d / 100) * 100) + " " + side(s.rel), [["Ir", function () { RC.nav.detour([s.lat, s.lon], s.name); }], ["Não"]], 15000);
@@ -254,7 +268,7 @@
   RC.sights = {
     onPosition: onPosition, openNearby: openNearby, begin: begin, end: function () { clearPins(); parkClear(); parkFor = null; planned = []; routeSights = []; }, _pins: function () { return pins.length; },
     init: function () { RC.$("btn-near").addEventListener("click", function () { openNearby(); }); },
-    _reset: function () { parkClear(); parkFor = null; rideMs = 0; lastFix = 0; pauseNext = 0; pauseBusy = false; seen = {}; lastPop = 0; lastCheck = 0; movingSince = 0; stoppedSince = 0; ride = false; planned = []; routeSights = []; clearPins(); },
+    _reset: function () { asked = {}; RC.save(ASKED, asked); parkClear(); parkFor = null; rideMs = 0; lastFix = 0; pauseNext = 0; pauseBusy = false; seen = {}; lastPop = 0; lastCheck = 0; movingSince = 0; stoppedSince = 0; ride = false; planned = []; routeSights = []; clearPins(); },
     _planned: function () { return planned; },
     _ride: function (ms) { rideMs = ms; lastFix = 0; } // testes
   };

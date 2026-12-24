@@ -1809,14 +1809,14 @@ with sync_playwright() as pw:
     page.evaluate("RC.settings.leanFrom = 0")
     check("recomeçar as minhas curvas: o que veio antes não conta", bc2 == [[42, 1], [33, 1]], bc2)
     # "andaste sem a app?" (app Android: reconhecimento de atividade): pergunta ao abrir e guarda no diário
-    page.evaluate("""() => { const s = Date.now() - 7200e3; window.__ridesDone = 0;
-      window.RCAndroid = { rides: () => JSON.stringify([{s: s, e: s + 52 * 60e3}]), ridesDone: () => { window.__ridesDone++; } };
+    page.evaluate("""() => { const s = Date.now() - 30 * 3600e3; window.__ridesDone = 0;
+      window.RCAndroid = { rides: () => JSON.stringify([{s: s, e: s + 52 * 60e3}, {s: s + 80 * 60e3, e: s + 110 * 60e3}]), ridesDone: () => { window.__ridesDone++; } };
       window.__askP = RC.trips.askRides(); }""")
     page.wait_for_timeout(500)
     qtxt = page.inner_text(".dlg.open") if page.is_visible(".dlg.open") else ""
-    answer(page); page.wait_for_timeout(500)
-    saved = page.evaluate("RC.db.all('trips').then(l => l.filter(t => t.kind === 'auto').map(t => Math.round(t.moving / 60)))")
-    check("andaste sem a app: pergunta ao abrir e guarda no diário", "52 min" in qtxt and saved == [52] and page.evaluate("window.__ridesDone") == 1, (qtxt, saved))
+    answer(page, "37.5"); page.wait_for_timeout(500)
+    saved = page.evaluate("RC.db.all('trips').then(l => l.filter(t => t.kind === 'auto').map(t => [Math.round(t.moving / 60), t.km, t.n]))")
+    check("andaste sem a app: junta as viagens numa só pergunta e guarda os km de todas", "2 viagens" in qtxt and "1 h 22 min" in qtxt and saved == [[82, 37.5, 2]] and page.evaluate("window.__ridesDone") == 1, (qtxt, saved))
     page.evaluate("delete window.RCAndroid")
     page.evaluate("RC.ui.closeAll()")
     open_menu(page); page.wait_for_timeout(300)
@@ -2018,7 +2018,14 @@ with sync_playwright() as pw:
     page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'Não').click()")
     page.evaluate("RC.sights.onPosition(%s, 40, 0)" % json.dumps(ll(0, 1100))); page.wait_for_timeout(300)
     t = page.evaluate("document.getElementById('ask-bar').innerText")
-    check("disseste que não: ao passar perto pergunta outra vez (com o desvio e 'Ir')", "Miradouro Alto" in t and "2,3 km de desvio" in t and "Ir" in t, t)
+    check("disseste que não: ao passar perto NÃO pergunta outra vez (cada local só uma vez)", "Miradouro Alto" not in t, t)
+    # nem na viagem seguinte
+    page.evaluate("RC.nav.active() && RC.nav.clear()")
+    page.evaluate("(c) => RC.candidateFromCoords(RC.resample(c, 20)).then(cand => RC.nav.start(cand, { dest: c[1], label: 'Reta2b', mode: 'gpx' }))", [ll(0, 0), ll(0, 3000)]); page.wait_for_timeout(600)
+    page.evaluate("([la, lo, a0, a1]) => { RC.sights.begin({ sights: [{ named: true, score: 4, off: 900, detour: 2300, anchor: [a0, a1], lat: la, lon: lo, name: 'Miradouro Alto', type: 'tourism=viewpoint', along: 2000 }] }); }", ll(900, 2000) + ll(0, 2000))
+    page.wait_for_timeout(8500)
+    t = page.evaluate("document.getElementById('ask-bar').innerText")
+    check("local já perguntado: na viagem seguinte também não pergunta", "Miradouro Alto" not in t, t)
 
     # lembrete de pausa: 1 h a andar não pergunta; 2 h a andar sugere a bomba que fica à frente (não a que fica para o lado)
     page.evaluate("[...document.querySelectorAll('#ask-bar button')].forEach(b => /Não/.test(b.textContent) && b.click())")
@@ -2097,6 +2104,12 @@ with sync_playwright() as pw:
     check("⭐ troço cronometrado ao passar e dito por voz", s1["n"] == 1 and s1["best"] is not None and any(t.startswith("Troço Serra") for t in sp), [s1["n"], sp])
     page.evaluate("(pts) => pts.forEach(p => RC.segments.onPosition(p, 50, 180))", [ll(20000, y) for y in range(1600, 149, -15)])
     check("⭐ troço no sentido contrário não conta", page.evaluate("RC.segments.list()[0].n") == 1)
+    # ⏱ rota pré-definida (a volta toda): do início ao fim, guarda tempo, média e máxima para o fim da viagem
+    t0 = page.evaluate("Date.now()")
+    page.evaluate("(pts) => RC.segments.addCourse(pts, 'Volta da Serra')", [ll(21000, y) for y in range(0, 2001, 20)])
+    page.evaluate("(pts) => pts.forEach((p, i) => RC.segments.onPosition(p, i < 60 ? 50 : 83, 0))", [ll(21000, y) for y in range(0, 2001, 15)])
+    rr = page.evaluate("(t0) => RC.segments.results(t0)", t0)
+    check("⏱ rota pré-definida: conta do início ao fim com média e máxima", len(rr) == 1 and rr[0]["name"] == "Volta da Serra" and rr[0]["max"] == 83 and rr[0]["avg"] > 0, rr)
     page.evaluate("RC.trips.renderList()"); page.wait_for_timeout(300)
     check("⭐ lista de troços em Voltas gravadas", "Serra" in page.evaluate("document.querySelector('#trips-sheet #segs-box').textContent"))
 
