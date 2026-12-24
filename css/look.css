@@ -348,3 +348,4 @@ html[data-theme="light"] .set-sec .seg, html[data-theme="light"] .set-sec .selec
 .replay-btns { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .leaflet-tooltip.course-tip { background: #16242A; color: #F2F5F4; border: 0; font: 600 13px Barlow, sans-serif; padding: 2px 6px; box-shadow: none; }
 .leaflet-tooltip.course-tip::before { display: none; }
+.course-btns { margin-top: 10px; } .course-btns:empty { display: none; }

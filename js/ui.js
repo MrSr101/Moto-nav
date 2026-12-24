@@ -109,6 +109,7 @@
   function chooseDest(latlng, label) {
     pending = { latlng: latlng, label: label };
     $("route-sheet-dest").textContent = label;
+    if (RC.segments && RC.segments.paintSheet) RC.segments.paintSheet(latlng);
     openPanel("route-sheet");
     RC.favorites.updateToggle();
   }

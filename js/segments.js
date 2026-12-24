@@ -59,41 +59,66 @@
     return sg;
   }
 
-  /* ---------- ⏱ cronómetro entre 2 alfinetes (menu ☰ › Percurso ⏱) ----------
-     Sem rota: tocas no mapa no alfinete de INÍCIO e no de FIM, dás um nome. Sempre que passares a < 40 m do início
-     (com ou sem rota a fazer, por qualquer caminho) começa a contar; ao chegar a < 40 m do fim pára e diz o tempo,
-     a média (km feitos pelo GPS ÷ tempo) e guarda a máxima. Passar outra vez no início recomeça. Mais de 4 h: desiste
-     em silêncio. Vários pares ao mesmo tempo. Guardados nos troços com kind: "pins" (a: início, b: fim). */
+  /* ---------- ⏱ percurso por pontos, sem rota ----------
+     Tocas num sítio do mapa (o painel do destino abre) → "⏱ Começar percurso"; tocas noutro → "Continuar percurso"
+     (ponto por onde tem de passar) ou "Acabar percurso" (fim, dás um nome). Enquanto o crias vês os pontos; depois
+     ficam escondidos e a app conta sozinha: começa a < 40 m do 1.º ponto (com ou sem rota a fazer, por qualquer
+     caminho), passa pelos do meio por ordem e acaba a < 40 m do último. Diz o tempo e a média; guarda tempo, média,
+     máxima e km (GPS). Repassar no 1.º recomeça; mais de 4 h desiste. Vários percursos ao mesmo tempo.
+     Guardado nos troços com kind: "pins", pts: [início, …, fim]. */
   var PIN_R = 40, PIN_MAX = 4 * 3600e3, pinRun = {}, build = null;
+  function pinPts(s) { return s.pts && s.pts.length >= 2 ? s.pts : [s.a, s.b]; }
   function buildClear() {
     if (!build) return;
-    RC.map.off("click", build.click);
     build.marks.forEach(function (m) { RC.map.removeLayer(m); });
+    if (build.line) RC.map.removeLayer(build.line);
     build = null;
   }
-  function newCourse() {
+  function buildMark(ll, html) {
+    build.marks.push(L.marker(ll, { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [24, 24], html: html }) }).addTo(RC.map));
+    if (build.line) RC.map.removeLayer(build.line);
+    // só um fio a tracejado entre os pontos, para veres a ordem (não é uma rota)
+    build.line = build.pts.length > 1 ? L.polyline(build.pts, { color: "#A994FF", weight: 2, dashArray: "4 8", opacity: 0.8, interactive: false }).addTo(RC.map) : null;
+  }
+  function start(ll) {
     buildClear();
-    if (RC.ui && RC.ui.closeAll) RC.ui.closeAll();
-    build = { a: null, marks: [] };
-    RC.toast("⏱ Toca no mapa onde COMEÇA o cronómetro.", 6000);
-    build.click = function (e) {
-      if (!build) return;
-      var ll = [+e.latlng.lat.toFixed(5), +e.latlng.lng.toFixed(5)];
-      build.marks.push(L.marker(ll, { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [24, 24], html: build.a ? "🏁" : "🟢" }) }).addTo(RC.map));
-      if (!build.a) { build.a = ll; RC.toast("Agora toca onde ACABA.", 5000); return; }
-      var a = build.a, b = ll;
-      RC.map.off("click", build.click);
-      if (RC.fastDist(a, b) < 150) { RC.toast("Os dois alfinetes têm de estar a mais de 150 m.", 3000); buildClear(); return; }
-      RC.prompt("Nome do cronómetro", "Cronómetro " + (segs.length + 1)).then(function (name) {
-        buildClear();
-        if (name === null) return;
-        name = name.trim() || "Cronómetro";
-        segs.push({ id: "s" + Date.now(), kind: "pins", name: name, a: a, b: b, len: Math.round(RC.fastDist(a, b)), best: null, last: null, n: 0 });
-        save(); render(); if (layer) showLayer(true);
-        RC.toast("⏱ " + name + ": começa ao passar no 🟢 e acaba no 🏁, por qualquer caminho.", 5000);
-      });
+    build = { pts: [ll], marks: [], line: null };
+    buildMark(ll, "🟢");
+    RC.toast("⏱ Percurso começado. Toca no próximo sítio do mapa.", 5000);
+  }
+  function addPoint(ll) {
+    if (!build) return;
+    build.pts.push(ll); buildMark(ll, "📍");
+    RC.toast("📍 Ponto " + (build.pts.length - 1) + ". Toca no próximo sítio.", 4000);
+  }
+  function finishBuild(ll) {
+    if (!build) return;
+    var pts = build.pts.concat([ll]);
+    if (RC.fastDist(pts[0], ll) < 150 && pts.length === 2) { RC.toast("O fim tem de ficar a mais de 150 m do início.", 3000); return; }
+    buildMark(ll, "🏁");
+    var len = 0; for (var i = 1; i < pts.length; i++) len += RC.fastDist(pts[i - 1], pts[i]);
+    RC.prompt("Nome do percurso", "Percurso " + (segs.length + 1)).then(function (name) {
+      buildClear();
+      if (name === null) return;
+      name = name.trim() || "Percurso";
+      segs.push({ id: "s" + Date.now(), kind: "pins", name: name, pts: pts.map(function (p) { return [+p[0].toFixed(5), +p[1].toFixed(5)]; }), len: Math.round(len), best: null, last: null, n: 0 });
+      save(); render(); if (layer) showLayer(true);
+      RC.toast("⏱ " + name + ": conto o tempo sempre que o fizeres, por qualquer caminho.", 5000);
+    });
+  }
+  // botões no painel do destino (ui.js chooseDest): começar, ou continuar/acabar o que está a ser criado
+  function paintSheet(ll) {
+    var box = RC.$("course-btns"); if (!box) return;
+    box.innerHTML = build
+      ? '<button class="btn-secondary" data-c="more">📍 Continuar percurso</button><button class="btn-secondary" data-c="end">🏁 Acabar percurso</button><button class="btn-secondary" data-c="x" aria-label="Cancelar percurso">✕</button>'
+      : '<button class="btn-secondary" data-c="start">⏱ Começar percurso</button>';
+    box.onclick = function (e) {
+      var bt = e.target.closest("button"); if (!bt) return;
+      RC.ui.closeAll();
+      var c = bt.dataset.c;
+      if (c === "start") start(ll); else if (c === "more") addPoint(ll); else if (c === "end") finishBuild(ll);
+      else { buildClear(); RC.toast("Percurso cancelado.", 2500); }
     };
-    setTimeout(function () { if (build) RC.map.on("click", build.click); }, 300);
   }
   function pinFinish(s, r, now) {
     var t = Math.max(1, (now - r.t0) / 1000), prevBest = s.best, avg = Math.round(r.m / t * 3.6), vmax = Math.round(r.vmax);
@@ -107,19 +132,22 @@
   function pinsOnPosition(latlng, kmh, now) {
     segs.forEach(function (s) {
       if (s.kind !== "pins") return;
-      var r = pinRun[s.id];
+      var P = pinPts(s), r = pinRun[s.id];
       if (r) {
         if (now - r.t0 > PIN_MAX) { delete pinRun[s.id]; r = null; }
         else {
           r.m += RC.fastDist(r.last, latlng); r.last = latlng;
           if (kmh > r.vmax) r.vmax = kmh;
-          if (RC.fastDist(latlng, s.b) < PIN_R) { delete pinRun[s.id]; pinFinish(s, r, now); return; }
+          // pontos do meio por ordem; o último acaba
+          while (r.i < P.length && RC.fastDist(latlng, P[r.i]) < PIN_R) r.i++;
+          if (r.i >= P.length) { delete pinRun[s.id]; pinFinish(s, r, now); return; }
         }
       }
-      // no alfinete de início: começa (ou recomeça, se voltaste a passar lá); só depois de saíres dele é que conta
-      if (RC.fastDist(latlng, s.a) < PIN_R && (!r || r.m > 2 * PIN_R)) pinRun[s.id] = { t0: now, m: 0, vmax: kmh || 0, last: latlng };
+      // no 1.º ponto: começa (ou recomeça, se voltaste a passar lá depois de sair dele)
+      if (RC.fastDist(latlng, P[0]) < PIN_R && (!r || r.m > 2 * PIN_R)) pinRun[s.id] = { t0: now, m: 0, vmax: kmh || 0, last: latlng, i: 1 };
     });
   }
+
 
   /* ---------- cronometrar ---------- */
   function onPosition(latlng, kmh, heading) {
@@ -167,10 +195,11 @@
     layer = L.layerGroup().addTo(RC.map);
     segs.forEach(function (s) {
       if (s.kind === "pins") {
-        [[s.a, "🟢"], [s.b, "🏁"]].forEach(function (q) {
-          L.marker(q[0], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [22, 22], html: q[1] }) }).addTo(layer);
+        var P = pinPts(s);
+        P.forEach(function (q, k) {
+          L.marker(q, { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [22, 22], html: k === 0 ? "🟢" : k === P.length - 1 ? "🏁" : "📍" }) }).addTo(layer);
         });
-        L.tooltip({ permanent: true, direction: "top", className: "course-tip", offset: [0, -12] }).setLatLng(s.a).setContent(RC.escHtml(s.name)).addTo(layer);
+        L.tooltip({ permanent: true, direction: "top", className: "course-tip", offset: [0, -12] }).setLatLng(P[0]).setContent(RC.escHtml(s.name)).addTo(layer);
         return;
       }
       L.polyline(s.pts, { color: s.route ? "#A994FF" : "#FACC15", weight: 5, opacity: 0.85, interactive: false }).addTo(layer);
@@ -185,7 +214,7 @@
     if (!segs.length) { box.innerHTML = ""; return; }
     box.innerHTML = '<div class="near-title">⭐ Troços e rotas cronometradas</div>' + segs.map(function (s, i) {
       return '<div class="bike-row"><div class="bike-name"><span class="near-ic">' + (s.route || s.kind === "pins" ? "⏱" : "⭐") + '</span><span>' + RC.escHtml(s.name) + '<br><small class="bike-sub">' +
-        (s.kind === "pins" ? "🟢→🏁 " + RC.fmtDist(s.len) + " em linha reta" : RC.fmtDist(s.len)) + (s.best ? " · melhor " + mmss(s.best) + " · último " + mmss(s.last) + (s.lastAvg ? " (média " + s.lastAvg + ", máx. " + s.lastMax + " km/h)" : "") + " · " + s.n + "×" : " · ainda sem tempo") +
+        (s.kind === "pins" ? pinPts(s).length + " pontos" : RC.fmtDist(s.len)) + (s.best ? " · melhor " + mmss(s.best) + " · último " + mmss(s.last) + (s.lastAvg ? " (média " + s.lastAvg + ", máx. " + s.lastMax + " km/h)" : "") + " · " + s.n + "×" : " · ainda sem tempo") +
         '</small></span></div><button class="bike-done seg-del" data-i="' + i + '" aria-label="Apagar">🗑</button></div>';
     }).join("");
     box.querySelectorAll(".seg-del").forEach(function (b) {
@@ -194,13 +223,12 @@
   }
 
   RC.segments = {
-    pick: pick, addCourse: addCourse, newCourse: newCourse, _build: function () { return build; }, _pinRun: function () { return pinRun; }, onPosition: onPosition, render: render, list: function () { return segs.slice(); }, mmss: mmss,
+    pick: pick, addCourse: addCourse, paintSheet: paintSheet, building: function () { return !!build; }, _build: function () { return build; }, _pinRun: function () { return pinRun; }, onPosition: onPosition, render: render, list: function () { return segs.slice(); }, mmss: mmss,
     // tempos feitos entre t0 e t1 (ms): para o resumo da chegada e o diário
     results: function (t0, t1) { return results.filter(function (r) { return r.t0 >= t0 && r.at <= (t1 || Infinity); }); },
     _active: function () { return active; },
     init: function () {
       render();
-      var b = RC.$("btn-course"); if (b) b.addEventListener("click", newCourse);
       var l = RC.$("btn-layer-courses"); if (l) l.addEventListener("click", function () { showLayer(!RC.settings.layerCourses); });
       if (RC.settings.layerCourses) showLayer(true);
     }

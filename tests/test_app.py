@@ -2111,16 +2111,19 @@ with sync_playwright() as pw:
     rr = page.evaluate("(t0) => RC.segments.results(t0)", t0)
     check("⏱ rota pré-definida: conta do início ao fim com média e máxima", len(rr) == 1 and rr[0]["name"] == "Volta da Serra" and rr[0]["max"] == 83 and rr[0]["avg"] > 0, rr)
     # ⏱ cronómetro entre 2 alfinetes (sem rota): começa ao passar no 🟢, acaba no 🏁, por qualquer caminho
-    page.evaluate("RC.nav.active() && RC.nav.clear(); RC.segments.newCourse()"); page.wait_for_timeout(500)
-    for p in (ll(22000, 0), ll(22300, 2000)):
-        page.evaluate("([la, lo]) => RC.map.fire('click', { latlng: L.latLng(la, lo) })", p); page.wait_for_timeout(300)
+    # tocar num sítio → painel do destino → "Começar percurso"; outro → "Continuar"; outro → "Acabar"
+    page.evaluate("RC.nav.active() && RC.nav.clear(); RC.ui.closeAll()")
+    for p, c in ((ll(22000, 0), "start"), (ll(22000, 1000), "more"), (ll(22300, 2000), "end")):
+        page.evaluate("(p) => RC.ui.chooseDest(p, 'Ponto')", p); page.wait_for_timeout(300)
+        page.click("#course-btns [data-c=%s]" % c); page.wait_for_timeout(300)
     answer(page, "Subida da Serra")
+    hidden = page.evaluate("RC.segments.building()") is False
     t0 = page.evaluate("Date.now()")
     path = [ll(22000, y) for y in range(-300, 1001, 15)] + [ll(22000 + (y - 1000) * 0.3, y) for y in range(1015, 2001, 15)] + [ll(22300, 2050)]
     page.evaluate("(pts) => pts.forEach((p, i) => RC.segments.onPosition(p, i < 40 ? 60 : 91, null))", path)
     rr = page.evaluate("(t0) => RC.segments.results(t0).filter(r => r.name === 'Subida da Serra')", t0)
     cs = page.evaluate("RC.segments.list().filter(s => s.kind === 'pins').map(s => s.name)")
-    check("⏱ 2 alfinetes: conta do 🟢 ao 🏁 por qualquer caminho (sem rota), com média, máxima e km", cs == ["Subida da Serra"] and len(rr) == 1 and rr[0]["max"] == 91 and 1.9 < rr[0]["km"] < 2.3 and not page.evaluate("RC.nav.active()"), [cs, rr])
+    check("⏱ 2 alfinetes: conta do 🟢 ao 🏁 por qualquer caminho (sem rota), com média, máxima e km", cs == ["Subida da Serra"] and len(rr) == 1 and rr[0]["max"] == 91 and 1.9 < rr[0]["km"] < 2.3 and not page.evaluate("RC.nav.active()") and hidden, [cs, rr, hidden])
     page.evaluate("RC.settings.layerCourses = false")
     nl = page.evaluate("document.getElementById('btn-layer-courses').click(), document.querySelectorAll('.course-tip').length")
     check("⏱ camada mostra os alfinetes com o nome", nl >= 1, nl)
