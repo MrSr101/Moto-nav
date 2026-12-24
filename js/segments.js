@@ -54,9 +54,64 @@
     var pts = RC.resample(line, 25), len = RC.cumDist(pts).pop();
     if (len < 300) { RC.toast("A volta tem de ter pelo menos 300 m.", 3000); return null; }
     var sg = { id: "s" + Date.now(), name: name, route: true, pts: pts.map(function (p) { return [+p[0].toFixed(5), +p[1].toFixed(5)]; }), len: Math.round(len), best: null, last: null, n: 0 };
-    segs.push(sg); save(); render();
+    segs.push(sg); save(); render(); if (layer) showLayer(true);
     RC.toast("⏱ " + name + " (" + RC.fmtDist(len) + "): sempre que a fizeres do início ao fim, conto o tempo, a média e a máxima.", 5000);
     return sg;
+  }
+
+  /* ---------- ⏱ novo percurso entre 2 pontos (menu ☰ › Percurso ⏱) ----------
+     Tocas no início e no fim (em qualquer camada); a app calcula a rota entre os dois (RC.quickRoute) e mostra-a.
+     "+ Ponto" → o próximo toque passa a ser um ponto de passagem (antes do fim); "Guardar" → nome → addCourse. */
+  var build = null;
+  function buildClear() {
+    if (!build) return;
+    if (build.click) RC.map.off("click", build.click);
+    build.marks.forEach(function (m) { RC.map.removeLayer(m); });
+    if (build.line) RC.map.removeLayer(build.line);
+    build = null;
+  }
+  function mark(ll, html) { var m = L.marker(ll, { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [24, 24], html: html }) }).addTo(RC.map); build.marks.push(m); }
+  function buildRoute() {
+    var my = build, pts = [build.a].concat(build.via, [build.b]);
+    RC.toast("A calcular a rota…", 2000);
+    return RC.quickRoute(pts, {}).then(function (c) {
+      if (build !== my) return;
+      if (!c || !c.coords || c.coords.length < 2) { RC.toast("Não consegui calcular a rota entre esses pontos."); buildAsk(); return; }
+      my.coords = c.coords;
+      if (my.line) RC.map.removeLayer(my.line);
+      my.line = L.polyline(c.coords, { color: "#A994FF", weight: 6, opacity: 0.9, interactive: false }).addTo(RC.map);
+      RC.programmatic(function () { RC.map.fitBounds(my.line.getBounds(), { padding: [40, 40] }); });
+      buildAsk();
+    });
+  }
+  function buildAsk() {
+    if (!build) return;
+    var len = build.coords ? RC.cumDist(build.coords).pop() : 0;
+    RC.ask("⏱ Percurso" + (len ? " · " + RC.fmtDist(len) : ""), [
+      ["Guardar", function () {
+        var c = build && build.coords;
+        if (!c) { buildClear(); return; }
+        RC.prompt("Nome do percurso", "Percurso " + (segs.length + 1)).then(function (name) {
+          if (name !== null) addCourse(c, name.trim() || "Percurso");
+          buildClear();
+        });
+      }],
+      ["+ Ponto", function () { if (build) { build.addVia = true; RC.toast("Toca por onde a rota tem de passar.", 4000); } }],
+      ["Cancelar", buildClear]], 120000);
+  }
+  function newCourse() {
+    buildClear();
+    if (RC.ui && RC.ui.closeAll) RC.ui.closeAll();
+    build = { a: null, b: null, via: [], marks: [], line: null, coords: null, addVia: false };
+    RC.toast("⏱ Toca no INÍCIO do percurso no mapa.", 6000);
+    build.click = function (e) {
+      if (!build) return;
+      var ll = [e.latlng.lat, e.latlng.lng];
+      if (!build.a) { build.a = ll; mark(ll, "🟢"); RC.toast("Agora toca no FIM.", 5000); return; }
+      if (!build.b) { build.b = ll; mark(ll, "🏁"); buildRoute(); return; }
+      if (build.addVia) { build.addVia = false; build.via.push(ll); mark(ll, "📍"); buildRoute(); }
+    };
+    setTimeout(function () { if (build) RC.map.on("click", build.click); }, 300);
   }
 
   /* ---------- cronometrar ---------- */
@@ -94,6 +149,20 @@
     });
   }
 
+  /* ---------- camada ⏱ Percursos (Camadas): os troços e percursos cronometrados no mapa ---------- */
+  var layer = null;
+  function showLayer(on) {
+    RC.settings.layerCourses = on; RC.saveSettings();
+    var bt = RC.$("btn-layer-courses"); if (bt) bt.classList.toggle("active", !!on);
+    if (layer) { RC.map.removeLayer(layer); layer = null; }
+    if (!on) return;
+    layer = L.layerGroup().addTo(RC.map);
+    segs.forEach(function (s) {
+      L.polyline(s.pts, { color: s.route ? "#A994FF" : "#FACC15", weight: 5, opacity: 0.85, interactive: false }).addTo(layer);
+      L.marker(s.pts[0], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [22, 22], html: s.route ? "⏱" : "⭐" }) }).addTo(layer);
+    });
+  }
+
   /* ---------- lista (em Voltas gravadas) ---------- */
   function render() {
     var box = RC.$("segs-box");
@@ -105,15 +174,20 @@
         '</small></span></div><button class="bike-done seg-del" data-i="' + i + '" aria-label="Apagar">🗑</button></div>';
     }).join("");
     box.querySelectorAll(".seg-del").forEach(function (b) {
-      b.onclick = function () { RC.confirm("Apagar este troço?", { ok: "Apagar", danger: true }).then(function (ok) { if (ok) { segs.splice(+b.dataset.i, 1); save(); render(); } }); };
+      b.onclick = function () { RC.confirm("Apagar este troço?", { ok: "Apagar", danger: true }).then(function (ok) { if (ok) { segs.splice(+b.dataset.i, 1); save(); render(); if (layer) showLayer(true); } }); };
     });
   }
 
   RC.segments = {
-    pick: pick, addCourse: addCourse, onPosition: onPosition, render: render, list: function () { return segs.slice(); }, mmss: mmss,
+    pick: pick, addCourse: addCourse, newCourse: newCourse, _build: function () { return build; }, onPosition: onPosition, render: render, list: function () { return segs.slice(); }, mmss: mmss,
     // tempos feitos entre t0 e t1 (ms): para o resumo da chegada e o diário
     results: function (t0, t1) { return results.filter(function (r) { return r.t0 >= t0 && r.at <= (t1 || Infinity); }); },
     _active: function () { return active; },
-    init: function () { render(); }
+    init: function () {
+      render();
+      var b = RC.$("btn-course"); if (b) b.addEventListener("click", newCourse);
+      var l = RC.$("btn-layer-courses"); if (l) l.addEventListener("click", function () { showLayer(!RC.settings.layerCourses); });
+      if (RC.settings.layerCourses) showLayer(true);
+    }
   };
 })(window.RC);

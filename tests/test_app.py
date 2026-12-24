@@ -2110,6 +2110,19 @@ with sync_playwright() as pw:
     page.evaluate("(pts) => pts.forEach((p, i) => RC.segments.onPosition(p, i < 60 ? 50 : 83, 0))", [ll(21000, y) for y in range(0, 2001, 15)])
     rr = page.evaluate("(t0) => RC.segments.results(t0)", t0)
     check("⏱ rota pré-definida: conta do início ao fim com média e máxima", len(rr) == 1 and rr[0]["name"] == "Volta da Serra" and rr[0]["max"] == 83 and rr[0]["avg"] > 0, rr)
+    # ⏱ percurso entre 2 pontos: toca no início e no fim, a rota é calculada e fica cronometrada; aparece na camada
+    page.evaluate("RC.segments.newCourse()"); page.wait_for_timeout(500)
+    for p in (ll(0, 0), ll(0, 3000)):
+        page.evaluate("([la, lo]) => RC.map.fire('click', { latlng: L.latLng(la, lo) })", p); page.wait_for_timeout(300)
+    page.wait_for_timeout(2500)
+    at = page.evaluate("document.getElementById('ask-bar').innerText")
+    page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'Guardar').click()")
+    answer(page, "Subida da Serra")
+    cs = page.evaluate("RC.segments.list().filter(s => s.route).map(s => [s.name, s.len])")
+    page.evaluate("RC.settings.layerCourses = false")
+    nl = page.evaluate("document.getElementById('btn-layer-courses').click(), document.querySelectorAll('.map-emoji').length")
+    check("⏱ percurso entre 2 pontos: calcula a rota, guarda-a cronometrada e mostra-a na camada", "Percurso" in at and ["Subida da Serra"] == [c[0] for c in cs if c[0] == "Subida da Serra"] and page.evaluate("RC.settings.layerCourses") is True and nl > 0, [at, cs, nl])
+    page.evaluate("document.getElementById('btn-layer-courses').click()")
     page.evaluate("RC.trips.renderList()"); page.wait_for_timeout(300)
     check("⭐ lista de troços em Voltas gravadas", "Serra" in page.evaluate("document.querySelector('#trips-sheet #segs-box').textContent"))
 
