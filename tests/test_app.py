@@ -2110,18 +2110,20 @@ with sync_playwright() as pw:
     page.evaluate("(pts) => pts.forEach((p, i) => RC.segments.onPosition(p, i < 60 ? 50 : 83, 0))", [ll(21000, y) for y in range(0, 2001, 15)])
     rr = page.evaluate("(t0) => RC.segments.results(t0)", t0)
     check("⏱ rota pré-definida: conta do início ao fim com média e máxima", len(rr) == 1 and rr[0]["name"] == "Volta da Serra" and rr[0]["max"] == 83 and rr[0]["avg"] > 0, rr)
-    # ⏱ percurso entre 2 pontos: toca no início e no fim, a rota é calculada e fica cronometrada; aparece na camada
-    page.evaluate("RC.segments.newCourse()"); page.wait_for_timeout(500)
-    for p in (ll(0, 0), ll(0, 3000)):
+    # ⏱ cronómetro entre 2 alfinetes (sem rota): começa ao passar no 🟢, acaba no 🏁, por qualquer caminho
+    page.evaluate("RC.nav.active() && RC.nav.clear(); RC.segments.newCourse()"); page.wait_for_timeout(500)
+    for p in (ll(22000, 0), ll(22300, 2000)):
         page.evaluate("([la, lo]) => RC.map.fire('click', { latlng: L.latLng(la, lo) })", p); page.wait_for_timeout(300)
-    page.wait_for_timeout(2500)
-    at = page.evaluate("document.getElementById('ask-bar').innerText")
-    page.evaluate("[...document.querySelectorAll('#ask-bar button')].find(b => b.textContent === 'Guardar').click()")
     answer(page, "Subida da Serra")
-    cs = page.evaluate("RC.segments.list().filter(s => s.route).map(s => [s.name, s.len])")
+    t0 = page.evaluate("Date.now()")
+    path = [ll(22000, y) for y in range(-300, 1001, 15)] + [ll(22000 + (y - 1000) * 0.3, y) for y in range(1015, 2001, 15)] + [ll(22300, 2050)]
+    page.evaluate("(pts) => pts.forEach((p, i) => RC.segments.onPosition(p, i < 40 ? 60 : 91, null))", path)
+    rr = page.evaluate("(t0) => RC.segments.results(t0).filter(r => r.name === 'Subida da Serra')", t0)
+    cs = page.evaluate("RC.segments.list().filter(s => s.kind === 'pins').map(s => s.name)")
+    check("⏱ 2 alfinetes: conta do 🟢 ao 🏁 por qualquer caminho (sem rota), com média, máxima e km", cs == ["Subida da Serra"] and len(rr) == 1 and rr[0]["max"] == 91 and 1.9 < rr[0]["km"] < 2.3 and not page.evaluate("RC.nav.active()"), [cs, rr])
     page.evaluate("RC.settings.layerCourses = false")
-    nl = page.evaluate("document.getElementById('btn-layer-courses').click(), document.querySelectorAll('.map-emoji').length")
-    check("⏱ percurso entre 2 pontos: calcula a rota, guarda-a cronometrada e mostra-a na camada", "Percurso" in at and ["Subida da Serra"] == [c[0] for c in cs if c[0] == "Subida da Serra"] and page.evaluate("RC.settings.layerCourses") is True and nl > 0, [at, cs, nl])
+    nl = page.evaluate("document.getElementById('btn-layer-courses').click(), document.querySelectorAll('.course-tip').length")
+    check("⏱ camada mostra os alfinetes com o nome", nl >= 1, nl)
     page.evaluate("document.getElementById('btn-layer-courses').click()")
     page.evaluate("RC.trips.renderList()"); page.wait_for_timeout(300)
     check("⭐ lista de troços em Voltas gravadas", "Serra" in page.evaluate("document.querySelector('#trips-sheet #segs-box').textContent"))

@@ -346,3 +346,5 @@ html[data-theme="light"] .set-sec .seg, html[data-theme="light"] .set-sec .selec
 .replay { position: fixed; inset: 0; z-index: 95; background: #0B1215; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 12px 12px calc(16px + env(safe-area-inset-bottom)); }
 .replay canvas { max-width: 100%; max-height: calc(100vh - 110px); aspect-ratio: 1080 / 1350; width: auto; height: auto; flex: 0 1 auto; }
 .replay-btns { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.leaflet-tooltip.course-tip { background: #16242A; color: #F2F5F4; border: 0; font: 600 13px Barlow, sans-serif; padding: 2px 6px; box-shadow: none; }
+.leaflet-tooltip.course-tip::before { display: none; }

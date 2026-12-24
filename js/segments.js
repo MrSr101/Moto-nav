@@ -59,64 +59,72 @@
     return sg;
   }
 
-  /* ---------- ⏱ novo percurso entre 2 pontos (menu ☰ › Percurso ⏱) ----------
-     Tocas no início e no fim (em qualquer camada); a app calcula a rota entre os dois (RC.quickRoute) e mostra-a.
-     "+ Ponto" → o próximo toque passa a ser um ponto de passagem (antes do fim); "Guardar" → nome → addCourse. */
-  var build = null;
+  /* ---------- ⏱ cronómetro entre 2 alfinetes (menu ☰ › Percurso ⏱) ----------
+     Sem rota: tocas no mapa no alfinete de INÍCIO e no de FIM, dás um nome. Sempre que passares a < 40 m do início
+     (com ou sem rota a fazer, por qualquer caminho) começa a contar; ao chegar a < 40 m do fim pára e diz o tempo,
+     a média (km feitos pelo GPS ÷ tempo) e guarda a máxima. Passar outra vez no início recomeça. Mais de 4 h: desiste
+     em silêncio. Vários pares ao mesmo tempo. Guardados nos troços com kind: "pins" (a: início, b: fim). */
+  var PIN_R = 40, PIN_MAX = 4 * 3600e3, pinRun = {}, build = null;
   function buildClear() {
     if (!build) return;
-    if (build.click) RC.map.off("click", build.click);
+    RC.map.off("click", build.click);
     build.marks.forEach(function (m) { RC.map.removeLayer(m); });
-    if (build.line) RC.map.removeLayer(build.line);
     build = null;
-  }
-  function mark(ll, html) { var m = L.marker(ll, { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [24, 24], html: html }) }).addTo(RC.map); build.marks.push(m); }
-  function buildRoute() {
-    var my = build, pts = [build.a].concat(build.via, [build.b]);
-    RC.toast("A calcular a rota…", 2000);
-    return RC.quickRoute(pts, {}).then(function (c) {
-      if (build !== my) return;
-      if (!c || !c.coords || c.coords.length < 2) { RC.toast("Não consegui calcular a rota entre esses pontos."); buildAsk(); return; }
-      my.coords = c.coords;
-      if (my.line) RC.map.removeLayer(my.line);
-      my.line = L.polyline(c.coords, { color: "#A994FF", weight: 6, opacity: 0.9, interactive: false }).addTo(RC.map);
-      RC.programmatic(function () { RC.map.fitBounds(my.line.getBounds(), { padding: [40, 40] }); });
-      buildAsk();
-    });
-  }
-  function buildAsk() {
-    if (!build) return;
-    var len = build.coords ? RC.cumDist(build.coords).pop() : 0;
-    RC.ask("⏱ Percurso" + (len ? " · " + RC.fmtDist(len) : ""), [
-      ["Guardar", function () {
-        var c = build && build.coords;
-        if (!c) { buildClear(); return; }
-        RC.prompt("Nome do percurso", "Percurso " + (segs.length + 1)).then(function (name) {
-          if (name !== null) addCourse(c, name.trim() || "Percurso");
-          buildClear();
-        });
-      }],
-      ["+ Ponto", function () { if (build) { build.addVia = true; RC.toast("Toca por onde a rota tem de passar.", 4000); } }],
-      ["Cancelar", buildClear]], 120000);
   }
   function newCourse() {
     buildClear();
     if (RC.ui && RC.ui.closeAll) RC.ui.closeAll();
-    build = { a: null, b: null, via: [], marks: [], line: null, coords: null, addVia: false };
-    RC.toast("⏱ Toca no INÍCIO do percurso no mapa.", 6000);
+    build = { a: null, marks: [] };
+    RC.toast("⏱ Toca no mapa onde COMEÇA o cronómetro.", 6000);
     build.click = function (e) {
       if (!build) return;
-      var ll = [e.latlng.lat, e.latlng.lng];
-      if (!build.a) { build.a = ll; mark(ll, "🟢"); RC.toast("Agora toca no FIM.", 5000); return; }
-      if (!build.b) { build.b = ll; mark(ll, "🏁"); buildRoute(); return; }
-      if (build.addVia) { build.addVia = false; build.via.push(ll); mark(ll, "📍"); buildRoute(); }
+      var ll = [+e.latlng.lat.toFixed(5), +e.latlng.lng.toFixed(5)];
+      build.marks.push(L.marker(ll, { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [24, 24], html: build.a ? "🏁" : "🟢" }) }).addTo(RC.map));
+      if (!build.a) { build.a = ll; RC.toast("Agora toca onde ACABA.", 5000); return; }
+      var a = build.a, b = ll;
+      RC.map.off("click", build.click);
+      if (RC.fastDist(a, b) < 150) { RC.toast("Os dois alfinetes têm de estar a mais de 150 m.", 3000); buildClear(); return; }
+      RC.prompt("Nome do cronómetro", "Cronómetro " + (segs.length + 1)).then(function (name) {
+        buildClear();
+        if (name === null) return;
+        name = name.trim() || "Cronómetro";
+        segs.push({ id: "s" + Date.now(), kind: "pins", name: name, a: a, b: b, len: Math.round(RC.fastDist(a, b)), best: null, last: null, n: 0 });
+        save(); render(); if (layer) showLayer(true);
+        RC.toast("⏱ " + name + ": começa ao passar no 🟢 e acaba no 🏁, por qualquer caminho.", 5000);
+      });
     };
     setTimeout(function () { if (build) RC.map.on("click", build.click); }, 300);
+  }
+  function pinFinish(s, r, now) {
+    var t = Math.max(1, (now - r.t0) / 1000), prevBest = s.best, avg = Math.round(r.m / t * 3.6), vmax = Math.round(r.vmax);
+    s.last = t; s.lastAvg = avg; s.lastMax = vmax; s.lastKm = Math.round(r.m / 100) / 10; s.n = (s.n || 0) + 1; if (!s.best || t < s.best) s.best = t;
+    results.push({ id: s.id, name: s.name, at: now, t0: r.t0, secs: Math.round(t), avg: avg, max: vmax, km: s.lastKm, best: !prevBest || t < prevBest });
+    if (results.length > 50) results.shift();
+    RC.save(RES, results); save();
+    RC.speak(s.name + ": " + sayTime(t) + ", média " + avg + "." + (prevBest && t < prevBest ? " Melhor tempo!" : prevBest ? " O melhor é " + sayTime(prevBest) + "." : ""));
+    RC.toast("⏱ " + s.name + " · " + mmss(t) + " · média " + avg + " km/h · máx. " + vmax + " km/h", 7000);
+  }
+  function pinsOnPosition(latlng, kmh, now) {
+    segs.forEach(function (s) {
+      if (s.kind !== "pins") return;
+      var r = pinRun[s.id];
+      if (r) {
+        if (now - r.t0 > PIN_MAX) { delete pinRun[s.id]; r = null; }
+        else {
+          r.m += RC.fastDist(r.last, latlng); r.last = latlng;
+          if (kmh > r.vmax) r.vmax = kmh;
+          if (RC.fastDist(latlng, s.b) < PIN_R) { delete pinRun[s.id]; pinFinish(s, r, now); return; }
+        }
+      }
+      // no alfinete de início: começa (ou recomeça, se voltaste a passar lá); só depois de saíres dele é que conta
+      if (RC.fastDist(latlng, s.a) < PIN_R && (!r || r.m > 2 * PIN_R)) pinRun[s.id] = { t0: now, m: 0, vmax: kmh || 0, last: latlng };
+    });
   }
 
   /* ---------- cronometrar ---------- */
   function onPosition(latlng, kmh, heading) {
     var now = Date.now();
+    pinsOnPosition(latlng, kmh, now);
     if (active) {
       var s = active.seg, best = Infinity, bi = active.i;
       for (var i = Math.max(0, active.i - 4); i < Math.min(s.pts.length, active.i + 40); i++) {
@@ -142,7 +150,7 @@
     }
     if (kmh < 8 || !segs.length) return;
     segs.forEach(function (s) {
-      if (active || RC.fastDist(latlng, s.pts[0]) > 35) return;
+      if (active || s.kind === "pins" || RC.fastDist(latlng, s.pts[0]) > 35) return;
       // no sentido do troço (se o GPS souber o rumo)
       if (heading != null && Math.abs(RC.angleDiff(heading, RC.bearingOf(s.pts[0], s.pts[Math.min(3, s.pts.length - 1)]))) > 70) return;
       active = { seg: s, t0: now, i: 0, vmax: kmh || 0 };
@@ -158,6 +166,13 @@
     if (!on) return;
     layer = L.layerGroup().addTo(RC.map);
     segs.forEach(function (s) {
+      if (s.kind === "pins") {
+        [[s.a, "🟢"], [s.b, "🏁"]].forEach(function (q) {
+          L.marker(q[0], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [22, 22], html: q[1] }) }).addTo(layer);
+        });
+        L.tooltip({ permanent: true, direction: "top", className: "course-tip", offset: [0, -12] }).setLatLng(s.a).setContent(RC.escHtml(s.name)).addTo(layer);
+        return;
+      }
       L.polyline(s.pts, { color: s.route ? "#A994FF" : "#FACC15", weight: 5, opacity: 0.85, interactive: false }).addTo(layer);
       L.marker(s.pts[0], { interactive: false, keyboard: false, icon: L.divIcon({ className: "map-emoji", iconSize: [22, 22], html: s.route ? "⏱" : "⭐" }) }).addTo(layer);
     });
@@ -169,8 +184,8 @@
     if (!box) return;
     if (!segs.length) { box.innerHTML = ""; return; }
     box.innerHTML = '<div class="near-title">⭐ Troços e rotas cronometradas</div>' + segs.map(function (s, i) {
-      return '<div class="bike-row"><div class="bike-name"><span class="near-ic">' + (s.route ? "⏱" : "⭐") + '</span><span>' + RC.escHtml(s.name) + '<br><small class="bike-sub">' +
-        RC.fmtDist(s.len) + (s.best ? " · melhor " + mmss(s.best) + " · último " + mmss(s.last) + (s.lastAvg ? " (média " + s.lastAvg + ", máx. " + s.lastMax + " km/h)" : "") + " · " + s.n + "×" : " · ainda sem tempo") +
+      return '<div class="bike-row"><div class="bike-name"><span class="near-ic">' + (s.route || s.kind === "pins" ? "⏱" : "⭐") + '</span><span>' + RC.escHtml(s.name) + '<br><small class="bike-sub">' +
+        (s.kind === "pins" ? "🟢→🏁 " + RC.fmtDist(s.len) + " em linha reta" : RC.fmtDist(s.len)) + (s.best ? " · melhor " + mmss(s.best) + " · último " + mmss(s.last) + (s.lastAvg ? " (média " + s.lastAvg + ", máx. " + s.lastMax + " km/h)" : "") + " · " + s.n + "×" : " · ainda sem tempo") +
         '</small></span></div><button class="bike-done seg-del" data-i="' + i + '" aria-label="Apagar">🗑</button></div>';
     }).join("");
     box.querySelectorAll(".seg-del").forEach(function (b) {
@@ -179,7 +194,7 @@
   }
 
   RC.segments = {
-    pick: pick, addCourse: addCourse, newCourse: newCourse, _build: function () { return build; }, onPosition: onPosition, render: render, list: function () { return segs.slice(); }, mmss: mmss,
+    pick: pick, addCourse: addCourse, newCourse: newCourse, _build: function () { return build; }, _pinRun: function () { return pinRun; }, onPosition: onPosition, render: render, list: function () { return segs.slice(); }, mmss: mmss,
     // tempos feitos entre t0 e t1 (ms): para o resumo da chegada e o diário
     results: function (t0, t1) { return results.filter(function (r) { return r.t0 >= t0 && r.at <= (t1 || Infinity); }); },
     _active: function () { return active; },
