@@ -73,7 +73,7 @@ body.routing .turn-box { display: flex; }
 .status-pod.three { gap: 12px; overflow: hidden; justify-content: space-between; }
 .status-pod.three .route-metric .n { white-space: nowrap; font-size: 36px; }
 .status-pod.three[style*="--pod-fs"] .route-metric .n { font-size: var(--pod-fs) !important; }
-@media (orientation: portrait) and (max-width: 380px) { .status-pod.three .route-metric .n { font-size: 31px; } .speed-pod .val { font-size: 46px; } }
+@media (orientation: portrait) and (max-width: 380px) { .speed-pod .val { font-size: 46px; } }
 body.offline .status-pod::after { content: "sem rede"; margin-left: 8px; font-size: 12px; font-weight: 700; color: var(--warn); }
 .plan-btn { order: 2; position: static; width: 56px; height: 56px; border-radius: 18px; background: var(--accent-dim); color: var(--accent); }
 .plan-btn svg { width: 26px; height: 26px; }
@@ -192,6 +192,40 @@ body.routing:not(.halted) #btn-plan-trip, body.routing:not(.halted) #btn-setting
 .hud-bottom { cursor: pointer; }
 .curve-box { display: none; }
 
+/* a unidade vai na etiqueta ("RESTAM km"): o número fica com o espaço todo */
+.status-pod.three .route-metric .tu { display: none; }
+.status-pod.three .route-metric .u { white-space: nowrap; }
+.status-pod.three .lu { font-size: 14px; letter-spacing: 0; color: var(--text); }
+.pod-flags { width: max-content; }
+.grade-badge { font-size: 20px; white-space: nowrap; }
+
+/* ==========================================================================
+   Ao alto, com rota: só o bloco lilás em cima (viragem, destino e ✕ lá dentro) e números maiores
+   ========================================================================== */
+@media (orientation: portrait) {
+  body.routing .topbar { display: grid; padding-bottom: 0; background: none; border-radius: 0; box-shadow: none; }
+  body.routing .turn-box, body.routing .search-chip { grid-area: 1 / 1; min-width: 0; }
+  body.routing .turn-box { min-height: 118px; padding: 10px 88px 36px 12px; box-shadow: 0 8px 24px var(--shadow); }
+  /* por cima do bloco: destino na linha de baixo, ✕ à direita */
+  body.routing .search-chip { position: relative; align-self: stretch; align-items: flex-end; min-height: 0; padding: 0 88px 10px 16px;
+    background: none; color: var(--on-accent); }
+  body.routing .search-chip::before { display: none; }
+  body.routing .search-chip #search-label { font-size: 18px; font-weight: 700; line-height: 1.25; }
+  body.routing .search-chip.has-route:not(.view-back) #search-label::before { content: "🏁 "; font-size: .85em; }
+  body.routing .search-chip .chip-x { position: absolute; right: 12px; top: 50%; width: 64px; height: 64px; margin-top: -32px; font-size: 28px; }
+
+  .status-pod.three .route-metric .n { font-size: 54px; }
+  .status-pod.three { gap: 12px; padding-left: 10px; }
+  .status-pod.three .route-metric .u { font-size: 10.5px; letter-spacing: 0; }
+  .status-pod.three .lu { font-size: 13px; }
+  /* parado (com o ☰ ao lado): só a unidade por baixo do número */
+  body.halted .route-metric .u:has(.lu) .lw { display: none; }
+  .lean-gauge { width: 108px; padding: 8px 8px 6px; }
+  .lean-gauge .deg { font-size: 44px; }
+  .lean-gauge svg { width: 80px; height: 44px; }
+}
+@media (orientation: portrait) and (max-width: 380px) { .route-metric .u:has(.lu) .lw { display: none; } }
+
 /* ==========================================================================
    Deitado (no guiador): coluna de instrumentos à esquerda, mapa à direita
    ========================================================================== */
@@ -233,8 +267,16 @@ body.routing:not(.halted) #btn-plan-trip, body.routing:not(.halted) #btn-setting
   .speed-pod:not(:has(.limit-sign.show)) .pod-flags { right: 0; }
   .status-pod { padding: 10px 2px 0; border-left: 0; border-top: 1px solid var(--line); }
   .status-pod.three { gap: 6px; }
-  .status-pod.three .route-metric .n { font-size: 29px; }
-  .route-metric .u { font-size: 10px; }
+  .status-pod.three .route-metric .n { font-size: 42px; }
+  .route-metric .u { font-size: 10px; letter-spacing: 0; }
+  /* coluna estreita: só a unidade ("km", "min") por baixo do número */
+  .route-metric .u:has(.lu) .lw { display: none; }
+  .status-pod.three .lu { font-size: 14px; }
+  /* declive e REC ao lado da velocidade: com o sinal do limite ao pé, o "km/h" sai para caberem */
+  .pod-flags { top: 0; gap: 2px; }
+  .rec-dot, .live-dot, .avg-badge { padding: 1px 7px; }
+  .grade-badge { font-size: 19px; line-height: 1.2; padding: 1px 7px; }
+  .speed-pod:has(.limit-sign.show):has(.grade-badge.show) .unit { display: none; }
 
   .recenter { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); width: 104px; height: 96px; border-radius: 28px; }
   .recenter svg { width: 40px; height: 40px; }
@@ -243,9 +285,9 @@ body.routing:not(.halted) #btn-plan-trip, body.routing:not(.halted) #btn-setting
   .compass svg { width: 26px; height: 26px; }
 
   .lean-gauge, .lean-perm { left: calc(var(--side) + 10px); top: max(10px, env(safe-area-inset-top)); }
-  .lean-gauge { width: 66px; padding: 5px 4px 2px; border-radius: 14px; }
-  .lean-gauge .deg { font-size: 19px; }
-  .lean-gauge svg { width: 50px; height: 26px; }
+  .lean-gauge { width: 84px; padding: 5px 4px 3px; border-radius: 14px; }
+  .lean-gauge .deg { font-size: 36px; }
+  .lean-gauge svg { width: 60px; height: 32px; }
   .wx-chip { right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); padding: 5px 10px; font-size: 15px; border-radius: 14px; }
   .wx-chip b { font-size: 17px; }
   .road-sign { top: max(10px, env(safe-area-inset-top)); left: calc(var(--side) + (100vw - var(--side)) / 2); max-width: calc(100vw - var(--side) - 190px); }
@@ -288,6 +330,10 @@ body.routing:not(.halted) #btn-plan-trip, body.routing:not(.halted) #btn-setting
   #curve-grade { position: absolute; left: 2px; top: 0; font-size: 46px; line-height: 1; -webkit-text-stroke: 1.5px #000; paint-order: stroke fill; }
   #curve-grade:empty { display: none; }
 }
+
+@media (orientation: landscape) and (max-height: 560px) and (max-width: 799px) { .speed-pod .val { font-size: 50px; } .grade-badge { font-size: 14px; } .speed-pod:has(.grade-badge.show) .unit { display: none; } }
+/* ecrã comprido: coluna mais larga, para os três números crescerem (o mapa fica com mais de 70%) */
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 800px) { :root { --side: calc(238px + env(safe-area-inset-left)); } }
 
 /* acessibilidade: foco visível no teclado/comando e menos movimento para quem o pede no telemóvel */
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

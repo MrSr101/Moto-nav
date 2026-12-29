@@ -70,7 +70,7 @@ O resumo está no CLAUDE.md. Aqui fica o pormenor de cada regra, com os nomes da
 - Autonomia: km andados com a app fechada contam sozinhos, com "Não contar" para anular.
 - Voltas: setas pequenas de sentido (`RC.directionArrows`) e sem repetir estrada (`revisit` × distância < 300 m, fora os 150 m à porta; senão as que repetem menos; com < 2 voltas pede mais direções).
 - No ecrã a navegar: três números grandes RESTAM · FALTAM · CHEGADA (hora, em cor de destaque), unidades pequenas,
-  horas compactas ("5h35"); se não couberem ao lado da velocidade a letra encolhe (`fitPod`, nunca < 22 px).
+  horas compactas ("5h35"); a unidade vai na etiqueta ("RESTAM km") para o número ser maior (~50 px ao alto, ~40 px deitado); se não couberem ao lado da velocidade a letra encolhe (`fitPod`, nunca < 22 px).
 - Listas de Viagens e Voltas divididas por dias ("Hoje", "Ontem", "Terça-feira, 8 de dezembro", com os km do dia).
 - A app nunca recarrega a meio de uma viagem (versão nova espera pelo fim da rota). O `sw.js` abre a app com os
   ficheiros guardados da versão atual (rápido com rede fraca) e guarda a versão nova em fundo quando o sw.js muda.
@@ -85,9 +85,9 @@ sem concelho, ≤ 16 letras); a placa de cima com número da estrada mostra SÓ 
 Os favoritos são uma "pasta" no menu Viagem (`fav-sheet`, como as voltas gravadas). "Mapa sem rede" e "Abrir GPX" estão nas Definições. Na pesquisa, favoritos e categorias são duas linhas que deslizam para o lado (os resultados cabem por cima do teclado). Nas Definições não há textos de explicação (ocupam espaço): quando é preciso, um (?) ao lado da opção mostra uma frase curta. As Definições são secções, pela ordem que o David pediu (Mapa, Curvas, Na viagem, Assistente de voz, Importar, Sem rede, Segurança, Depósito, App e cópias, Ligações), que começam todas fechadas; as opções de um toque ficam numa linha fina (nome à esquerda, botões à direita), porque não se mexe nelas com luvas.
 O telemóvel vai no guiador de uma CFMoto 450MT (ao lado do painel, um pouco longe): o mapa ocupa quase tudo.
 Aspeto "painel" (dez. 2026, `css/look.css`; o aspeto antigo está no ramo `aspeto-antigo`): barras fixas e opacas em vez
-de cartões a flutuar. Em pé: barra de cima (pesquisa, ou com rota o bloco lilás da próxima viragem `#turn-box` + destino
-e ✕) e painel em baixo (velocidade à esquerda, três números, ☰ à direita). Deitado (`orientation: landscape` e altura
-≤ 560 px): coluna de instrumentos à esquerda (`--side`, 206 px + recorte da câmara) com viragem, destino, desenho da próxima curva
+de cartões a flutuar. Em pé: barra de cima (pesquisa, ou com rota o bloco lilás da próxima viragem `#turn-box` com o destino
+e o ✕ lá dentro, sem faixa por baixo) e painel em baixo (velocidade à esquerda, três números, ☰ à direita). Deitado (`orientation: landscape` e altura
+≤ 560 px): coluna de instrumentos à esquerda (`--side`, 238 px (206 px em ecrãs com menos de 800 px) + recorte da câmara) com viragem, destino, desenho da próxima curva
 (`#curve-box`: forma da estrada com a cor da gravidade, virada para onde vais), velocidade e números; o `#map` começa
 a seguir a ela. Cancelar (✕) largo (108×56) e centrar grande (104×96) para as luvas. Sem botão de tema (está nas Definições). Definições: em pé redondo encostado à direita (bússola à esquerda dele), deitado ao lado do ☰.
 Com rota, ☰ e Definições só aparecem parado há ≥ 5 s (`body.halted`, main.js); a andar, tocar no painel dos números

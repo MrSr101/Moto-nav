@@ -472,6 +472,13 @@
   }
 
   // "2,2 km" → número grande, unidade pequena (os três números cabem numa linha, mesmo com o telemóvel em pé)
+  // a unidade do fim leva "tu" e repete-se na etiqueta (.lu): o CSS mostra só a da etiqueta ("RESTAM km"),
+  // para o número poder ser maior
+  function metric(t, label, cls) {
+    var u = (/\d\s*([a-zµ]+)$/i.exec(t) || [])[1];
+    return '<div class="route-metric' + (cls || "") + '"><div class="n hud-num">' + (u ? units(t).replace(/<small>([^<]*)<\/small>$/, '<small class="tu">$1</small>') : units(t)) +
+      '</div><div class="u"><span class="lw">' + label + "</span>" + (u ? ' <b class="lu">' + u + "</b>" : "") + "</div></div>";
+  }
   function units(t) { return RC.escHtml(t).replace(/\s*([a-zµ]+)/gi, "<small>$1</small>"); }
   // "5h 35min" → "5h35" (cabe melhor); abaixo de 1 hora fica "35 min"
   function shortDur(sec) {
@@ -499,17 +506,19 @@
     var pod = RC.$("status-pod");
     pod.classList.add("three");
     var html =
-      '<div class="route-metric"><div class="n hud-num">' + units(RC.fmtDist(remain)) + '</div><div class="u">RESTAM</div></div>' +
+      metric(RC.fmtDist(remain), "RESTAM") +
       '<div class="route-divider"></div>' +
-      '<div class="route-metric"><div class="n hud-num">' + units(shortDur(remainDur)) + '</div><div class="u">FALTAM</div></div>' +
+      metric(shortDur(remainDur), "FALTAM") +
       '<div class="route-divider"></div>' +
-      '<div class="route-metric eta"><div class="n hud-num">' + hhmm + '</div><div class="u">CHEGADA</div></div>';
+      metric(hhmm, "CHEGADA", " eta");
+    // parado aparece o ☰ ao lado (menos espaço): conta como mudança de tamanho
+    var halted = document.body.classList.contains("halted");
     // bateria: só mexe no ecrã quando os números mudam, e só volta a medir se o tamanho do texto mudou
     // (medir obriga o navegador a recalcular a página: era 60% do trabalho de cada posição do GPS)
-    if (html === pod._html) return;
+    if (html === pod._html && halted === pod._halted) return;
     var shape = html.replace(/\d/g, "0");
     pod._html = html; pod.innerHTML = html;
-    if (shape !== pod._shape || pod._w !== window.innerWidth) { pod._shape = shape; pod._w = window.innerWidth; fitPod(pod); }
+    if (shape !== pod._shape || pod._w !== window.innerWidth || pod._halted !== halted) { pod._halted = halted; pod._shape = shape; pod._w = window.innerWidth; fitPod(pod); }
     else if (pod._fs) pod.style.setProperty("--pod-fs", pod._fs);
   }
 
