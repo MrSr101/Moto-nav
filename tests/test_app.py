@@ -470,7 +470,8 @@ with sync_playwright() as pw:
     loop = Path().straight(800); loop.h = 90; loop.straight(800); loop.h = 180; loop.straight(800); loop.h = 270; loop.straight(800)
     check("percurso circular não é cortado", page.evaluate("(c) => RC.findSpikes(c).length", [ll(x, y) for x, y in loop.pts]) == 0)
     lean = page.evaluate("RC.leanFromRate(20, 20)")
-    check("fórmula da inclinação (72 km/h, 20°/s ≈ 45°)", 44 < lean < 47, lean)
+    check("fórmula da inclinação (72 km/h, 20°/s ≈ 35°: tg θ = v·ω/g)", 34 < lean < 37, lean)
+    check("inclinação nunca passa de ~50° (rotação absurda = vibração)", page.evaluate("RC.leanFromRate(30, 120)") < 51)
     check("inclinação parado = 0", page.evaluate("RC.leanFromRate(1, 50)") == 0)
 
     # ---------- várias opções de rota ----------
@@ -658,7 +659,7 @@ with sync_playwright() as pw:
         e.rotationRate = {alpha: 14.14, beta: 0, gamma: 14.14};       // 20°/s à volta do eixo "para cima"
         window.dispatchEvent(e); if (++i > 120) { clearInterval(t); res(); } }, 16); })""")
     deg = int(page.locator("#lean-deg").inner_text().rstrip("°"))
-    check("inclinómetro: telemóvel em qualquer posição, 72 km/h a 20°/s ≈ 45°", 40 <= deg <= 48, deg)
+    check("inclinómetro: telemóvel em qualquer posição, 72 km/h a 20°/s ≈ 35°", 31 <= deg <= 38, deg)
     page.screenshot(path=os.path.join(OUT, "inclinacao.png"))
 
     # ---------- percurso circular de terra ----------
@@ -981,13 +982,14 @@ with sync_playwright() as pw:
     check("conta: juntar a três (novo dos dois lados fica, apagado num lado sai, mudado aqui ganha, definições deste aparelho não vão; depósito e código do LOCK Down vão)",
           m["favs"] == ["aA2", "dD", "eE"] and m["s"] == {"theme": "light", "x": 2, "ldCode": "ld1:conta"} and m["fuel"] == {"L0": 7, "km": 3}, m)
     page.evaluate("""() => { window.__gist = null; window.__ghAuth = []; window.__fetch1 = window.fetch; window.__reloads = 0;
-      RC.conta._reload = () => { __reloads++; };
+      RC.conta._reload = () => { __reloads++; }; RC.conta._wait = 30; RC.state.lastArrival = 0; window.__stale = null;
       window.fetch = (u, o) => { u = String(u); if (u.indexOf('https://api.github.com/gists') !== 0) return __fetch1(u, o);
         o = o || {}; __ghAuth.push(o.headers && o.headers.Authorization);
         const files = () => ({ 'rota-curva.txt': { content: __gist, truncated: false } });
         if (o.method === 'POST') { __gist = JSON.parse(o.body).files['rota-curva.txt'].content; return Promise.resolve(new Response(JSON.stringify({ id: 'abcdef0123456789abcdef', files: files() }))); }
-        if (o.method === 'PATCH') { __gist = JSON.parse(o.body).files['rota-curva.txt'].content; return Promise.resolve(new Response('{}')); }
-        return Promise.resolve(new Response(JSON.stringify({ id: 'abcdef0123456789abcdef', files: files() }))); }; }""")
+        if (o.method === 'PATCH') { __gist = JSON.parse(o.body).files['rota-curva.txt'].content; return Promise.resolve(new Response(JSON.stringify({ updated_at: new Date().toISOString() }))); }
+        if (__stale) return Promise.resolve(new Response(JSON.stringify({ id: 'abcdef0123456789abcdef', updated_at: '2020-01-01T00:00:00Z', files: { 'rota-curva.txt': { content: __stale, truncated: false } } })));
+        return Promise.resolve(new Response(JSON.stringify({ id: 'abcdef0123456789abcdef', updated_at: new Date().toISOString(), files: files() }))); }; }""")
     page.evaluate("RC.favorites.add('Casa do teste', [38.7, -9.1])")
     ok = page.evaluate("RC.conta.create('ghp_' + 'x'.repeat(36))")
     st = page.evaluate("""async () => { const c = RC.conta.parse(localStorage.getItem('motonav_conta').replace(/"/g, ''));
@@ -1003,12 +1005,25 @@ with sync_playwright() as pw:
       doc.trips.push({ id: 'tOutro', start: 1, end: 2, km: 5, moving: 600, pts: [] });
       doc.favs.push({ id: 'fOutro', name: 'Do tablet', lat: 39, lon: -8 });
       __gist = await RC.conta.seal(c, doc); }""")
-    r = page.evaluate("""async () => { await RC.conta.sync(); const t = await RC.db.get('trips', 'tOutro');
+    r = page.evaluate("""async () => { await RC.conta.sync(); await new Promise(r => setTimeout(r, 200)); const t = await RC.db.get('trips', 'tOutro');
       return { trip: !!t, fav: RC.load('motonav_favorites_v1', []).some(f => f.name === 'Do tablet'), reloads: __reloads }; }""")
     check("conta: dados de outro aparelho chegam (viagem e favorito) e a app recarrega para os mostrar", r == {"trip": True, "fav": True, "reloads": 1}, r)
     r = page.evaluate("""async () => { await RC.db.del('trips', 'tOutro'); await RC.conta.sync(); const c = RC.conta.parse(RC.load('motonav_conta', ''));
       const doc = await RC.conta.open(c, __gist); return { gone: !doc.trips.some(t => t.id === 'tOutro'), reloads: __reloads }; }""")
     check("conta: apagar aqui apaga na conta (e não recarrega sem precisar)", r == {"gone": True, "reloads": 1}, r)
+    # chegada com o LOCK Down por cima: a app sai e volta logo; o GitHub (ou o navegador) dá a cópia de há 1 min
+    r = page.evaluate("""async () => { const old = __gist; await RC.db.set('trips', 'nChegada', { id: 'nChegada', kind: 'nav', start: Date.now() - 3600e3, end: Date.now(), km: 30, moving: 3000, pts: [] });
+      await RC.conta.sync(); __stale = old; const v = await RC.conta.sync(); __stale = null;
+      const c = RC.conta.parse(RC.load('motonav_conta', '')); const doc = await RC.conta.open(c, __gist);
+      return { here: !!(await RC.db.get('trips', 'nChegada')), there: doc.trips.some(t => t.id === 'nChegada'), v: v }; }""")
+    check("conta: cópia velha do Gist (cache do GitHub) não apaga a viagem acabada de gravar", r == {"here": True, "there": True, "v": False}, r)
+    r = page.evaluate("""async () => { const c = RC.conta.parse(RC.load('motonav_conta', '')); const doc = await RC.conta.open(c, __gist);
+      doc.favs.push({ id: 'fOutro2', name: 'Do PC', lat: 39.5, lon: -8 }); __gist = await RC.conta.seal(c, doc);
+      const n0 = __reloads; document.getElementById('arrival-sheet').classList.add('open');
+      await RC.conta.sync(); await new Promise(r => setTimeout(r, 300)); const during = __reloads - n0;
+      document.getElementById('arrival-sheet').classList.remove('open'); RC.state.lastArrival = 0;
+      await new Promise(r => setTimeout(r, 300)); return { during: during, after: __reloads - n0 }; }""")
+    check("conta: com o resumo da chegada aberto não recarrega (só depois de o fechares)", r == {"during": 0, "after": 1}, r)
     m = page.evaluate("""() => { const base = { keys: { favs: ['a', 'b', 'c', 'd'] } };
       const f = (id, n, lat) => ({ id: id, name: n, lat: lat, lon: -9 });
       const mine = { settings: {}, trips: [], favs: [f('x1', 'Casa', 38.70001), f('x2', 'Casa', 38.70002)] };
@@ -2433,8 +2448,11 @@ with sync_playwright() as pw:
     p2.evaluate("RC.speak('Olá', {urgent: true}); RC.download('a.gpx', '<gpx/>', 'application/gpx+xml'); navigator.share({title: 'T', text: 'x', url: 'https://u'})")
     p2.evaluate("RC.androidApp._tick()")
     p2.evaluate("RC.settings.leanOn = true; document.querySelector('#lean-seg [data-v=on]').click()"); p2.wait_for_timeout(200)
-    p2.evaluate("RC.state.lastSpeedKmh = 54; new Promise(r => { let i = 0; const t = setInterval(() => { RC.lean.native(0, 0, 9.81, 20, 0, 0); if (++i > 40) { clearInterval(t); r(); } }, 50); })"); p2.wait_for_timeout(300)
+    p2.evaluate("RC.state.lastSpeedKmh = 54; new Promise(r => { let i = 0; const t = setInterval(() => { RC.lean.native(0, 0, 9.81, 30, 0, 0); if (++i > 40) { clearInterval(t); r(); } }, 50); })"); p2.wait_for_timeout(300)
     check("app Android: inclinómetro com os sensores da app (o WebView não dá o giroscópio)", p2.evaluate("Math.abs(RC.lean.value()) > 20") and ["motion", True] in p2.evaluate("__calls"), p2.evaluate("RC.lean.value()"))
+    p2.evaluate("new Promise(r => { let i = 0; const t = setInterval(() => { RC.lean.native(0, 0, 9.81, 250, 0, 0); if (++i > 6) { clearInterval(t); r(); } }, 50); })")
+    sp = p2.evaluate("[RC.lean.value(), RC.lean.now()]")
+    check("inclinómetro: um pico de 0,3 s (vibração, guiador) não conta como ângulo máximo", abs(sp[0]) < 42 and abs(sp[1]) <= 51, sp)
     calls = p2.evaluate("__calls")
     kinds = [c[0] for c in calls]
     check("app Android: voz do Android, ficheiros em Transferências, partilha e notificação fixa ao andar",

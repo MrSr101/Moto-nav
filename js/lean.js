@@ -1,5 +1,6 @@
 /* lean.js — inclinómetro.
-   Física de uma mota em curva: o ângulo de inclinação θ cumpre  sen θ = v · ω / g
+   Física de uma mota em curva: o ângulo de inclinação θ cumpre  tg θ = v · ω / g  (aceleração lateral ÷ g;
+   antes usava sen θ, que exagerava: 35° a sério davam 45°, e o limite chegava a 64°)
    (v = velocidade do GPS, g = 9,81, ω = rapidez de rotação medida pelo giroscópio à volta do eixo
    "para cima" da mota, que é a direção da gravidade aparente). Assim:
    - não precisa de calibração nem de saber como o telemóvel está montado;
@@ -15,7 +16,9 @@
   var gx = 0, gy = 0, gz = 0, gInit = false;  // gravidade aparente filtrada (eixos do telemóvel)
   var wLP = 0, bias = 0, lastT = 0;           // rotação filtrada (graus/s) e desvio do sensor
   var lean = 0, maxL = 0, maxR = 0, lastDraw = 0;
-  var gpsPrev = null;
+  var gpsPrev = null, hist = [];             // últimos ~1,2 s de valores, para o máximo "a sério"
+  // pneus de estrada não passam de ~1,2 g de aceleração lateral → ~50°; acima disso é vibração ou o guiador a virar
+  var MAX_RATIO = 1.2;
   var IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 
   function draw(deg) {
@@ -31,17 +34,35 @@
     needle.setAttribute("stroke", a > 45 ? "var(--danger)" : a > 28 ? "var(--warn)" : "var(--accent)");
   }
   // positivo = inclinado para a direita
+  /* Valor que se aguentou ~1 s (o menor no último segundo, se for sempre para o mesmo lado). É este que conta para
+     os máximos (diário, resumo, "As minhas curvas"): um pico de vibração ou um toque no guiador não fica gravado. */
+  function held() {
+    var now = performance.now();
+    while (hist.length && now - hist[0].t > 1200) hist.shift();
+    if (!hist.length || now - hist[0].t < 800) return 0;
+    var mn = Infinity, sign = Math.sign(hist[0].v);
+    for (var i = 0; i < hist.length; i++) {
+      if (Math.sign(hist[i].v) !== sign) return 0;
+      mn = Math.min(mn, Math.abs(hist[i].v));
+    }
+    return sign * mn;
+  }
+  function record() {
+    hist.push({ t: performance.now(), v: lean });
+    var h = held();
+    if (h > maxR) maxR = h;
+    if (-h > maxL) maxL = -h;
+  }
   function setLean(target, dt) {
     var k = 1 - Math.exp(-dt / 0.25);
     lean += (target - lean) * k;
-    if (lean > maxR) maxR = lean;
-    if (-lean > maxL) maxL = -lean;
+    record();
     draw(lean);
   }
   RC.leanFromRate = function (speedMs, rateDegS) {
     if (speedMs < 3) return 0; // < ~10 km/h
     var s = speedMs * RC.toRad(rateDegS) / G;
-    return RC.toDeg(Math.asin(Math.max(-0.9, Math.min(0.9, s)))); // máx. ~64°
+    return RC.toDeg(Math.atan(Math.max(-MAX_RATIO, Math.min(MAX_RATIO, s)))); // máx. ~50°
   };
 
   var A = window.RCAndroid, useNative = !!(A && A.motion);
@@ -59,7 +80,7 @@
     var norm = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1;
     // rotação à volta do eixo "para cima" (no iPhone a gravidade vem com o sinal ao contrário)
     var w = (r.beta * gx + r.gamma * gy + r.alpha * gz) / norm * (IOS ? -1 : 1);
-    wLP += (w - wLP) * (1 - Math.exp(-dt / 0.3));
+    wLP += (w - wLP) * (1 - Math.exp(-dt / 0.5)); // 0,5 s: tira o abanar do guiador (o telemóvel vai preso nele)
     var v = (RC.state.lastSpeedKmh || 0) / 3.6;
     if (v < 1) bias += (wLP - bias) * (1 - Math.exp(-dt / 3)); // parado: aprende o desvio do sensor
     // virar à esquerda = rotação positiva (sentido anti-horário visto de cima) = inclinar à esquerda
@@ -76,10 +97,8 @@
       if (dt > 0.3 && dt < 5) {
         var rate = RC.angleDiff(gpsPrev.h, heading) / dt; // positivo = à direita
         var v = speedKmh / 3.6;
-        var target = v < 3 ? 0 : RC.toDeg(Math.atan(v * RC.toRad(rate) / G));
-        lean = Math.max(-64, Math.min(64, target));
-        if (lean > maxR) maxR = lean;
-        if (-lean > maxL) maxL = -lean;
+        lean = RC.leanFromRate(v, rate); // mesma fórmula e limite (positivo = à direita)
+        record();
         lastDraw = 0; draw(lean);
       }
     }
@@ -88,7 +107,7 @@
 
   function start() {
     if (running) return;
-    running = true; gotGyro = false; gInit = false; lastT = 0;
+    running = true; gotGyro = false; gInit = false; lastT = 0; hist = [];
     window.addEventListener("devicemotion", onMotion, true);
     if (useNative) A.motion(true);
     RC.$("lean-gauge").classList.add("show");
@@ -123,7 +142,8 @@
     native: function (ax, ay, az, alpha, beta, gamma) {
       if (running) onMotion({ type: "native", accelerationIncludingGravity: { x: ax, y: ay, z: az }, rotationRate: { alpha: alpha, beta: beta, gamma: gamma } });
     },
-    value: function () { return running ? lean : null; }, // positivo = direita
+    value: function () { return running ? held() : null; }, // positivo = direita; só o que se aguentou ~1 s
+    now: function () { return running ? lean : null; },
     init: function () {
       RC.$("btn-lean-enable").addEventListener("click", function () {
         DeviceMotionEvent.requestPermission().then(function (st) {

@@ -55,7 +55,9 @@
 
   /* ---------- GitHub ---------- */
   function gh(c, method, url, body) {
-    return fetch(url, { method: method, headers: { Authorization: "Bearer " + c.token, Accept: "application/vnd.github+json" }, body: body ? JSON.stringify(body) : undefined })
+    // cache "no-store": o GitHub responde com max-age=60 e o navegador dava a versão de há 1 min — a viagem que
+    // acabava de subir parecia "apagada noutro aparelho" e era apagada aqui (perdiam-se viagens ao chegar)
+    return fetch(url, { method: method, cache: "no-store", headers: { Authorization: "Bearer " + c.token, Accept: "application/vnd.github+json" }, body: body ? JSON.stringify(body) : undefined })
       .then(function (r) {
         if (r.status === 401 || r.status === 403) throw new Error("token");
         if (r.status === 404) throw new Error("gist");
@@ -67,7 +69,9 @@
     return gh(c, "GET", API + "/" + c.gist).then(function (g) {
       var f = g.files && g.files[FILE];
       if (!f) return null;
-      var txt = f.truncated ? fetch(f.raw_url).then(function (r) { return r.text(); }) : Promise.resolve(f.content);
+      // mais antigo do que o que este aparelho já subiu: é uma cópia velha, não serve para apagar nada
+      if (info().pushed && g.updated_at && Date.parse(g.updated_at) < info().pushed) throw new Error("velha");
+      var txt = f.truncated ? fetch(f.raw_url, { cache: "no-store" }).then(function (r) { return r.text(); }) : Promise.resolve(f.content);
       return txt.then(function (t) { return t && t.trim() ? open(c, t) : null; });
     });
   }
@@ -100,7 +104,8 @@
     }).catch(function () { return false; });
   }
   function push(c, doc) {
-    return seal(c, doc).then(function (t) { var files = {}; files[FILE] = { content: t }; return gh(c, "PATCH", API + "/" + c.gist, { files: files }); });
+    return seal(c, doc).then(function (t) { var files = {}; files[FILE] = { content: t }; return gh(c, "PATCH", API + "/" + c.gist, { files: files }); })
+      .then(function (g) { if (g && g.updated_at) info({ pushed: Date.parse(g.updated_at) }); return g; });
   }
 
   /* ---------- dados deste aparelho ---------- */
@@ -185,9 +190,24 @@
     return Promise.all(jobs).then(function () { return changed; });
   }
 
-  // mostrar os dados novos: recarrega a app, mas nunca a meio de uma viagem
-  function refresh() {
-    if (RC.nav && RC.nav.active && RC.nav.active()) { setTimeout(refresh, 60e3); return; }
+  /* mostrar os dados novos: recarrega a app, mas só quando não estás a fazer nada — nunca a meio de uma viagem,
+     a gravar uma volta, com um painel aberto (o resumo da chegada!), escondida (LOCK Down por cima) ou logo a
+     seguir a chegar. Antes recarregava ao sair para o LOCK Down e o resumo da viagem desaparecia. */
+  var quietSince = 0;
+  function idle() {
+    if (document.hidden || (RC.nav && RC.nav.active && RC.nav.active())) return false;
+    if (RC.trips && RC.trips.current && RC.trips.current()) return false;
+    if (document.querySelector(".sheet.open, .dlg.open")) return false;
+    return Date.now() - (RC.state.lastArrival || 0) > 10 * 60e3;
+  }
+  var waiting = 0;
+  function refresh(again) {
+    if (!again && waiting) return; // já há um à espera
+    waiting = 1;
+    var w = RC.conta._wait;
+    if (!idle()) { quietSince = 0; setTimeout(refresh, w, 1); return; }
+    if (!quietSince) { quietSince = Date.now(); setTimeout(refresh, w, 1); return; } // 30 s seguidos sem mexer
+    quietSince = 0; waiting = 0;
     try { sessionStorage.setItem("motonav_conta_msg", "1"); } catch (e) { /* nada */ }
     RC.conta._reload();
   }
@@ -212,9 +232,10 @@
         return changed;
       });
     }).catch(function (e) {
+      if (e && e.message === "velha") { info({ state: "ok" }); return "velha"; } // o GitHub ainda não tem a última: tenta já a seguir
       info({ state: "erro", err: e && e.message === "token" ? "token" : e && e.message === "gist" ? "gist" : "rede" });
       return false;
-    }).then(function (v) { busy = null; status(); later(15 * 60e3); return v; });
+    }).then(function (v) { busy = null; status(); later(v === "velha" ? 20e3 : 15 * 60e3); return v === true; });
     return busy;
   }
   function later(ms) { clearTimeout(timer); if (cur()) timer = setTimeout(sync, ms); }
@@ -292,7 +313,7 @@
   RC.conta = {
     parse: parse, merge: merge, seal: seal, open: open, sync: sync, create: create, join: join, leave: leave, status: status,
     linked: function () { return !!cur(); },
-    _reload: function () { location.reload(); },
+    _reload: function () { location.reload(); }, _wait: 30e3,
     init: function () {
       RC.$("btn-conta-new").addEventListener("click", askToken);
       RC.$("btn-conta-qr").addEventListener("click", function () {

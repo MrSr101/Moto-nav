@@ -14,6 +14,9 @@
     var t = cur; cur = null; lastPt = null;
     RC.$("rec-dot").classList.remove("show");
     RC.db.del("kv", "currentTrip").catch(function () {});
+    keep(t);
+  }
+  function keep(t) {
     if (!t || t.km < 1) return;
     RC.db.set("trips", t.id, t).then(function () { toLockDown(t); RC.toast("⏺ Volta gravada: " + t.km.toFixed(1).replace(".", ",") + " km", 3500); }).catch(function () {});
   }
@@ -34,6 +37,13 @@
     if (m < 1) return;
     var o = { id: t.id, inicio: t.start, fim: t.end, minutos: m };
     if (t.km >= 1) o.km = +t.km.toFixed(2); // as viagens "sem a app" não têm km
+    ldSend(o, 0);
+  }
+  /* o LOCK Down pode abrir os avisos dele por cima ao receber a viagem: com o resumo da chegada aberto espera
+     que o feches (no máximo 15 min), para os números da viagem não desaparecerem */
+  function ldSend(o, n) {
+    var sh = document.getElementById("arrival-sheet");
+    if (sh && sh.classList.contains("open") && n < 45) { setTimeout(function () { ldSend(o, n + 1); }, 20000); return; }
     RC.ldlink.send(o); // neste telemóvel: ligação local; noutro: pelo relé cifrado (ldlink.js)
   }
 
@@ -46,7 +56,7 @@
       RC.$("rec-dot").classList.add("show");
       if (RC.navBackground) RC.navBackground.askNotify(); // pergunta uma vez se pode deixar a notificação de voltar
     }
-    if (kmh >= 3) lastMove = now;
+    if (kmh >= 6) lastMove = now; // parado o GPS ainda "anda" 2-4 km/h: isso não pode impedir a volta de fechar
     if (now - lastMove > 10 * 60000) { finish(); return; } // 10 min parado: volta terminada
     if (acc > 40) return;
     var lean = RC.lean.value();
@@ -353,9 +363,13 @@
       // volta que ficou a meio (app fechada): continua se foi há pouco, senão guarda-a
       RC.db.get("kv", "currentTrip").then(function (t) {
         if (!t) return;
+        // o GPS pode já ter começado outra volta enquanto isto lia: essa fica, a antiga guarda-se à parte
+        if (cur) { if (t.id !== cur.id) keep(t); return; }
         if (Date.now() - t.end < 10 * 60000) { cur = t; lastMove = t.end; RC.$("rec-dot").classList.add("show"); }
         else { cur = t; finish(); }
       }).catch(function () {});
+      // parado sem posições novas (o GPS não manda nada se não te mexes): fecha a volta na mesma ao fim de 10 min
+      setInterval(function () { if (cur && Date.now() - lastMove > 10 * 60000) finish(); }, 60000);
       window.addEventListener("pagehide", persist);
       document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") persist(); });
     }

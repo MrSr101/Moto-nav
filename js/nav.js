@@ -637,6 +637,7 @@
   /* ---------- Chegada: como correu a viagem ---------- */
   // partial: terminaste a viagem antes de chegar (✕ longe do destino), mas já tinhas andado ≥ 1 km
   function arrived(partial) {
+    RC.state.lastArrival = Date.now(); // a conta não recarrega a app logo a seguir (o resumo ficava sem nada)
     if (RC.diag) RC.diag.ev(partial ? "terminada" : "chegada", Math.round(R.lastAlong || 0));
     if (RC.trips) RC.trips.tag(R.target.label);
     if (!ride) { RC.speak("Chegaste ao destino."); RC.toast("🏁 Chegaste"); return; }

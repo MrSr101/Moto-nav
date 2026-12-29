@@ -42,6 +42,7 @@ public class Andou extends BroadcastReceiver {
       long t = System.currentTimeMillis() - (SystemClock.elapsedRealtimeNanos() - e.getElapsedRealTimeNanos()) / 1000000L;
       if (e.getTransitionType() == ActivityTransition.ACTIVITY_TRANSITION_ENTER) {
         p.edit().putLong("start", t).apply();
+        MainActivity.acordarGps(); // app aberta em segundo plano: o GPS volta a gravar a volta
       } else {
         long st = p.getLong("start", 0);
         p.edit().remove("start").apply();

@@ -194,6 +194,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        vivo = new java.lang.ref.WeakReference<>(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // o telemóvel vai no guiador
         ui.postDelayed(netWatch, 5000);
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF171A1D));
@@ -333,6 +334,7 @@ public class MainActivity extends Activity {
             lm.removeUpdates(gps);
             if (gpsSlow) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000, 10, gps, Looper.getMainLooper());
             else lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, gps, Looper.getMainLooper());
+            gpsOn = true;
             netOn(System.currentTimeMillis() - lastGpsFix > 4000);
             sendLast();
         } catch (Exception e) { /* GPS desligado: tenta outra vez ao voltar à app */ }
@@ -423,7 +425,22 @@ public class MainActivity extends Activity {
         if (!riding) ui.postDelayed(gpsOff, 180000);
         ui.postDelayed(hiddenTick, 2000);
     }
-    final Runnable gpsOff = () -> { if (!visible && !riding) { lm.removeUpdates(gps); netOn(false); } };
+    final Runnable gpsOff = () -> { if (!visible && !riding) { lm.removeUpdates(gps); netOn(false); gpsOn = false; } };
+    boolean gpsOn = false;
+    /* "Andaste sem a app?" (Andou.java) avisa que começaste a andar num veículo: com a app escondida e o GPS
+       desligado (parado há mais de 3 min), liga-o outra vez para a volta ficar gravada sozinha (antes só ficava
+       a pergunta "andaste sem a app?" e a volta perdia-se). Se não andares, desliga-se outra vez daqui a 10 min. */
+    static java.lang.ref.WeakReference<MainActivity> vivo = new java.lang.ref.WeakReference<>(null);
+    static void acordarGps() {
+        MainActivity a = vivo.get();
+        if (a == null) return;
+        a.ui.post(() -> {
+            if (a.visible || a.gpsOn || a.isFinishing()) return;
+            a.startGps();
+            a.ui.removeCallbacks(a.gpsOff);
+            a.ui.postDelayed(a.gpsOff, 600000);
+        });
+    }
     /* com a app escondida o navegador quase para os relógios da página: é a app que lhe pede, de 2 em 2 s, para
        atualizar a notificação e o atalho por cima (js/android.js) */
     final Runnable hiddenTick = new Runnable() {
@@ -434,6 +451,7 @@ public class MainActivity extends Activity {
         }
     };
     @Override protected void onDestroy() {
+        if (vivo.get() == this) vivo.clear();
         lm.removeUpdates(gps); netOn(false); ui.removeCallbacks(netWatch); ui.removeCallbacks(hiddenTick); ui.removeCallbacks(gpsOff);
         if (tts != null) tts.shutdown();
         if (listening) voiceDone(); // não deixa o Cardo preso
