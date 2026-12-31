@@ -2126,7 +2126,8 @@ with sync_playwright() as pw:
     s1 = page.evaluate("RC.segments.list()[0]")
     check("⭐ troço cronometrado ao passar e dito por voz", s1["n"] == 1 and s1["best"] is not None and any(t.startswith("Troço Serra") for t in sp), [s1["n"], sp])
     page.evaluate("(pts) => pts.forEach(p => RC.segments.onPosition(p, 50, 180))", [ll(20000, y) for y in range(1600, 149, -15)])
-    check("⭐ troço no sentido contrário não conta", page.evaluate("RC.segments.list()[0].n") == 1)
+    s1 = page.evaluate("RC.segments.list()[0]")
+    check("⭐ troço no sentido contrário conta à parte, como volta", s1["n"] == 1 and s1["rev"]["n"] == 1 and s1["rev"]["best"] is not None, s1)
     # ⏱ rota pré-definida (a volta toda): do início ao fim, guarda tempo, média e máxima para o fim da viagem
     t0 = page.evaluate("Date.now()")
     page.evaluate("(pts) => RC.segments.addCourse(pts, 'Volta da Serra')", [ll(21000, y) for y in range(0, 2001, 20)])
@@ -2147,6 +2148,31 @@ with sync_playwright() as pw:
     rr = page.evaluate("(t0) => RC.segments.results(t0).filter(r => r.name === 'Subida da Serra')", t0)
     cs = page.evaluate("RC.segments.list().filter(s => s.kind === 'pins').map(s => s.name)")
     check("⏱ 2 alfinetes: conta do 🟢 ao 🏁 por qualquer caminho (sem rota), com média, máxima e km", cs == ["Subida da Serra"] and len(rr) == 1 and rr[0]["max"] == 91 and 1.9 < rr[0]["km"] < 2.3 and not page.evaluate("RC.nav.active()") and hidden, [cs, rr, hidden])
+    # o caminho de volta: tempo próprio, a começar no 🏁 e a acabar no 🟢; parado no início o relógio não anda
+    v = page.evaluate("""async (pts) => { const N = Date.now; let t = N(), on = pts.length - 1; Date.now = () => t; const L0 = RC.lean.value; RC.lean.value = () => -31;
+      for (let i = 0; i < 5; i++) { RC.segments.onPosition(pts[on - 2], 0, null); t += 60000; }
+      for (let k = on - 2; k >= 0; k--) { RC.segments.onPosition(pts[k], 54, null); t += 1000; }
+      Date.now = N; RC.lean.value = L0;
+      const s = RC.segments.list().find(s => s.kind === 'pins'), r = RC.segments.results(0).filter(r => r.id === s.id); return { n: s.n, rev: s.rev, last: r[r.length - 1], len: r.length, path: s.path.length }; }""", path)
+    check("⏱ caminho de volta: tempo à parte, sem contar o tempo parado no início, com ângulo", v["n"] == 1 and v["rev"]["n"] == 1 and v["len"] == 2 and v["last"]["dir"] == "r" and v["last"]["leanL"] == 31 and 120 < v["last"]["secs"] < 160 and v["last"]["name"] == "Subida da Serra · volta" and v["path"] > 20, v)
+    # histórico: tocar no percurso na lista
+    page.evaluate("""() => { const s = RC.segments.list().find(s => s.kind === 'pins'), R = RC.load('motonav_segments_res', []), t = Date.now();
+      [181, 172, 176, 160].forEach((x, i) => R.push({ id: s.id, name: s.name, at: t - (9 - i) * 864e5, t0: t - (9 - i) * 864e5 - x * 1000, secs: x, avg: 50 + i * 3, max: 80 + i * 4, leanL: 28 + i, leanR: 30 + i * 2, km: 2.1 }));
+      RC.save('motonav_segments_res', R); RC.segments.reload(); }""")
+    page.evaluate("RC.ui.open('trips-sheet'); RC.trips.renderList()"); page.wait_for_timeout(300)
+    page.locator(".seg-open", has_text="Subida da Serra").click(); page.wait_for_timeout(400)
+    h = page.evaluate("[document.getElementById('seg-sheet').classList.contains('open'), document.getElementById('seg-dir').innerText, document.querySelectorAll('.seg-pass').length, document.querySelectorAll('#seg-chart circle').length]")
+    check("⏱ tocar no percurso abre o histórico com a evolução", h[0] and "Ida · 5×" in h[1] and "Volta · 1×" in h[1] and h[2] == 5 and h[3] == 5, h)
+    page.click("#seg-metric [data-m=lean]")
+    rd1 = page.inner_text("#seg-chart .seg-read b"); page.click("#seg-dir [data-r='1']"); vt = page.inner_text("#seg-list")
+    check("⏱ histórico: ângulo e caminho de volta à parte", rd1 == "36°" and "31° esq" in vt and page.locator(".seg-pass").count() == 1, (rd1, vt))
+    page.screenshot(path=os.path.join(OUT, "percurso_hist.png"))
+    page.click("#btn-seg-map"); page.wait_for_timeout(700)
+    mv = page.evaluate("[document.getElementById('seg-sheet').classList.contains('open'), document.querySelectorAll('.course-tip').length, document.getElementById('search-label').textContent]")
+    page.screenshot(path=os.path.join(OUT, "percurso_mapa.png"))
+    page.click("#search-chip"); page.wait_for_timeout(300)
+    check("⏱ Ver no mapa mostra só esse percurso e ‹ Voltar volta ao histórico", mv[0] is False and mv[1] == 1 and "Subida" in mv[2] and visible_open(page, "#seg-sheet") and page.locator(".course-tip").count() == 0, mv)
+    page.evaluate("RC.ui.closeAll()")
     page.evaluate("RC.settings.layerCourses = false")
     nl = page.evaluate("document.getElementById('btn-layer-courses').click(), document.querySelectorAll('.course-tip').length")
     check("⏱ camada mostra os alfinetes com o nome", nl >= 1, nl)

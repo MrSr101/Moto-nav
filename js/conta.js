@@ -15,7 +15,7 @@
   var S = RC.settings, API = "https://api.github.com/gists", FILE = "rota-curva.txt";
   var CODE = "motonav_conta", BASE = "motonav_conta_base", INFO = "motonav_conta_info";
   var OBJS = { fuel: "motonav_fuel_v1" }; // depósito: litros, km desde que atestaste
-  var LISTS = { favs: "motonav_favorites_v1", radars: "motonav_radars_v1", routes: "motonav_myroutes_v1", segs: "motonav_segments_v1" };
+  var LISTS = { favs: "motonav_favorites_v1", radars: "motonav_radars_v1", routes: "motonav_myroutes_v1", segs: "motonav_segments_v1", segres: "motonav_segments_res" };
   var RE = /rc1:([0-9a-f]{20,64}):([A-Za-z0-9_]{20,255}):([A-Za-z0-9_-]{43})/;
   var busy = null, timer = null;
 
@@ -112,6 +112,7 @@
   function idOf(x) { return x && x.id ? String(x.id) : JSON.stringify(x); }
   // favoritos e radares: o mesmo sítio (~10 m) é o mesmo, mesmo com ids diferentes (passados por link ou cópia)
   function keyOf(n) {
+    if (n === "segres") return function (x) { return x.id + "|" + x.at; }; // uma passagem num percurso cronometrado
     return n === "favs" || n === "radars" ? function (x) { return x && isFinite(x.lat) && isFinite(x.lon) ? (+x.lat).toFixed(4) + "," + (+x.lon).toFixed(4) : idOf(x); } : idOf;
   }
   function local() {
@@ -145,7 +146,7 @@
   function merge(base, mine, theirs) {
     if (!theirs) return mine;
     var out = { v: 1, settings: {} }, bs = base.settings || {};
-    Object.keys(LISTS).concat(["trips"]).forEach(function (n) { out[n] = mergeList(base.keys && base.keys[n], mine[n] || [], theirs[n], keyOf(n)); });
+    Object.keys(LISTS).concat(["trips"]).forEach(function (n) { out[n] = mergeList(theirs[n] && base.keys && base.keys[n], mine[n] || [], theirs[n], keyOf(n)); }); // sem a lista na conta (app mais antiga) nada foi apagado
     out.settings = mergeObj(bs, mine.settings, theirs.settings, own);
     Object.keys(OBJS).forEach(function (n) { out[n] = mergeObj((base.objs || {})[n] || {}, mine[n] || {}, theirs[n], function () { return false; }); });
     return out;
@@ -183,6 +184,7 @@
       Object.keys(S).forEach(function (k) { if (!own(k) && !(k in doc.settings)) delete S[k]; });
       Object.assign(S, doc.settings); RC.saveSettings(); changed = true;
     }
+    if (changed && RC.segments && RC.segments.reload) RC.segments.reload();
     var had = {}; mine.trips.forEach(function (t) { had[t.id] = t; });
     var keep = {};
     doc.trips.forEach(function (t) { keep[t.id] = 1; if (!had[t.id] || !same(had[t.id], t)) { jobs.push(RC.db.set("trips", t.id, t)); changed = true; } });
@@ -217,7 +219,7 @@
     if (!c || !navigator.onLine) return Promise.resolve(false);
     if (busy) return busy;
     // a meio de uma viagem não mexe em nada (as funções guardam a sua cópia na memória): fica para depois
-    if (RC.nav && RC.nav.active && RC.nav.active()) { later(60e3); return Promise.resolve(false); }
+    if (RC.nav && RC.nav.active && RC.nav.active() || RC.trips && RC.trips.current && RC.trips.current()) { later(60e3); return Promise.resolve(false); }
     info({ state: "sync" }); status();
     busy = Promise.all([pull(c), local()]).then(function (r) {
       return recover(c, r[1]).then(function () { return r; });

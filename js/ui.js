@@ -13,6 +13,7 @@
     "route-choices-sheet": "route-choices-scrim",
     "weather-sheet": "weather-sheet-scrim",
     "tripd-sheet": "tripd-sheet-scrim",
+    "seg-sheet": "seg-sheet-scrim",
     "navs-sheet": "navs-sheet-scrim",
     "trip-sheet": "trip-sheet-scrim",
     "trips-sheet": "trips-sheet-scrim",

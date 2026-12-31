@@ -392,6 +392,20 @@ html[data-theme="light"] .set-sec .seg, html[data-theme="light"] .set-sec .selec
 .replay { position: fixed; inset: 0; z-index: 95; background: #0B1215; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 12px 12px calc(16px + env(safe-area-inset-bottom)); }
 .replay canvas { max-width: 100%; max-height: calc(100vh - 110px); aspect-ratio: 1080 / 1350; width: auto; height: auto; flex: 0 1 auto; }
 .replay-btns { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-.leaflet-tooltip.course-tip { background: #16242A; color: #F2F5F4; border: 0; font: 600 13px Barlow, sans-serif; padding: 2px 6px; box-shadow: none; }
+.leaflet-tooltip.course-tip { background: #16242A; color: #F2F5F4; border: 0; font: 700 16px Barlow, sans-serif; padding: 5px 10px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.45); }
+.course-tip b { margin-left: 4px; color: #B9A8FF; }
+.course-pin { font-size: 26px; line-height: 30px; }
+/* histórico de um percurso cronometrado */
+.seg-open { font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+#seg-dir { margin-bottom: 12px; } #seg-metric { margin: 12px 0 8px; } #seg-metric button { min-height: 44px; }
+.seg-chart svg { display: block; width: 100%; height: auto; border-radius: 14px; background: var(--surface-2); touch-action: pan-y; }
+.seg-chart .v { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.seg-chart .g { stroke: var(--line); stroke-width: 1; } .seg-chart .c { stroke: var(--muted); stroke-width: 1; opacity: .5; }
+.seg-chart circle { fill: var(--accent); stroke: var(--surface-2); stroke-width: 2; }
+.seg-chart text { font: 600 12px Barlow, sans-serif; fill: var(--muted); }
+.seg-read { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 6px; } .seg-read b { font-size: 30px; line-height: 1; } .seg-read span { color: var(--muted); font-size: 14px; font-weight: 600; }
+#seg-list { margin: 10px 0 14px; }
+.seg-pass { display: flex; align-items: center; gap: 14px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.seg-pass > b { flex: none; min-width: 62px; font-size: 26px; } .seg-pass span { font-size: 15px; font-weight: 600; } .seg-pass small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
 .leaflet-tooltip.course-tip::before { display: none; }
 .course-btns { margin-top: 10px; } .course-btns:empty { display: none; }
