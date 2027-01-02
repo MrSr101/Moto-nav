@@ -1840,6 +1840,27 @@ with sync_playwright() as pw:
     answer(page, "37.5"); page.wait_for_timeout(500)
     saved = page.evaluate("RC.db.all('trips').then(l => l.filter(t => t.kind === 'auto').map(t => [Math.round(t.moving / 60), t.km, t.n]))")
     check("andaste sem a app: junta as viagens numa só pergunta e guarda os km de todas", "2 viagens" in qtxt and "1 h 22 min" in qtxt and saved == [[82, 37.5, 2]] and page.evaluate("window.__ridesDone") == 1, (qtxt, saved))
+    # app fechada: o Android gravou o GPS; ao abrir guarda a volta e cronometra o percurso com as horas da gravação
+    page.evaluate("""([a, b]) => { RC.save('motonav_segments_v1', RC.load('motonav_segments_v1', []).concat([{ id: 'casa', kind: 'pins', name: 'Curvas de casa', pts: [a, b], len: 2000, best: null, last: null, n: 0 }])); RC.segments.reload();
+      const line = (t0) => { let s = ''; for (let i = 0; i <= 150; i++) s += (t0 + i * 1000) + ',' + (a[0] + (b[0] - a[0]) * (i - 10) / 100) + ',' + a[1] + ',72.0,5\\n'; return s; };
+      const t0 = Date.now() - 20 * 864e5; window.__t0 = t0; window.__done = []; window.__trk = [{ id: t0 + '_c', moto: false, pts: line(t0) }, { id: (t0 + 36e5) + '_m', moto: true, pts: line(t0 + 36e5) }, { id: (t0 + 72e5) + '_c', moto: false, pts: '' }];
+      window.RCAndroid = { tracks: () => JSON.stringify(window.__trk), trackDone: (id) => { window.__done.push(id); } };
+      RC.state.lastSpeedKmh = 0; RC.trips.askClosed(); }""", [ll(9000, 0), ll(9000, 2000)])
+    page.wait_for_timeout(500)
+    qtxt = page.inner_text(".dlg.open") if page.is_visible(".dlg.open") else ""
+    page.click(".dlg.open .dlg-ok"); page.wait_for_timeout(600)
+    got = page.evaluate("RC.segments.results(0).filter(r => r.id === 'casa').map(r => [r.secs, r.avg, r.at < window.__t0 + 864e5])")
+    nt = page.evaluate("RC.db.all('trips').then(l => l.filter(t => t.closed).map(t => +t.km.toFixed(1)))")
+    check("app fechada: uma pergunta, guarda as voltas e cronometra o percurso", "1 volta" in qtxt and "Foi de mota?" in qtxt and len(got) == 2 and all(95 <= g[0] <= 104 and 68 <= g[1] <= 76 and g[2] for g in got) and nt == [3.0, 3.0] and page.evaluate("window.__done.length") == 3, (qtxt, got, nt))
+    page.evaluate("""() => { window.__done = []; RC.trips.askClosed(); }""")
+    page.wait_for_timeout(500)
+    check("app fechada: a mesma gravação não conta duas vezes", not page.is_visible(".dlg.open") and page.evaluate("RC.segments.results(0).filter(r => r.id === 'casa').length") == 2)
+    page.evaluate("""() => { const d = JSON.parse(JSON.stringify(window.__trk.slice(0, 1))), t = Date.now() - 15 * 864e5; d[0].pts = d[0].pts.split('\\n').map(l => l && (+l.split(',')[0] - window.__t0 + t) + l.slice(l.indexOf(','))).join('\\n');
+      window.__done = []; window.__trk = d; RC.trips.askClosed(); }""")
+    page.wait_for_timeout(500); page.click(".dlg.open .dlg-cancel"); page.wait_for_timeout(400)
+    check("app fechada: 'Não' deita fora a gravação", page.evaluate("[window.__done.length, RC.segments.results(0).filter(r => r.id === 'casa').length]") == [1, 2])
+    page.evaluate("RC.db.all('trips').then(l => Promise.all(l.filter(t => t.closed).map(t => RC.db.del('trips', t.id))))")
+    page.evaluate("RC.save('motonav_segments_v1', RC.load('motonav_segments_v1', []).filter(s => s.id !== 'casa')); RC.save('motonav_segments_res', RC.load('motonav_segments_res', []).filter(s => s.id !== 'casa')); RC.segments.reload()")
     page.evaluate("delete window.RCAndroid")
     page.evaluate("RC.ui.closeAll()")
     open_menu(page); page.wait_for_timeout(300)

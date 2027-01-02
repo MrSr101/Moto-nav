@@ -280,7 +280,10 @@ public class RideService extends Service {
         return START_NOT_STICKY;
     }
     // tiraste a app dos recentes: fecha tudo
-    @Override public void onTaskRemoved(Intent root) { stopSelf(); super.onTaskRemoved(root); }
+    @Override public void onTaskRemoved(Intent root) {
+        if (riding) Gravar.comecar(this, false); // a meio de uma volta: continua a gravar sem a app
+        stopSelf(); super.onTaskRemoved(root);
+    }
     @Override public void onDestroy() {
         ui.removeCallbacksAndMessages(null);
         appVisible = true; updateBubble(); appVisible = MainActivity.visible; me = null;

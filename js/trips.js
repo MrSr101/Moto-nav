@@ -315,6 +315,74 @@
      somado e esses km (sem GPS não há trajeto). Cancelar → não volta a perguntar por estas. Troços que coincidem
      com voltas já gravadas não contam; só os dos últimos 7 dias. */
   function hm(sec) { var m = Math.round(sec / 60), h = Math.floor(m / 60); return h ? h + " h" + (m % 60 ? " " + (m % 60) + " min" : "") : m + " min"; }
+  /* voltas gravadas pela app Android com a app FECHADA (Gravar.java): pergunta UMA vez por todas se foram de mota (as
+     que começaram com o intercomunicador ligado nem pergunta), guarda-as como as outras e cronometra os percursos ⏱ */
+  var NO = "motonav_naomota"; // até quando as viagens com a app fechada já tiveram "Não"
+  function trackTrip(pts) {
+    var t = newTrip(pts[0][2]), last = null;
+    t.closed = true;
+    pts.forEach(function (p) {
+      t.vmax = Math.max(t.vmax, p[3]); t.end = p[2];
+      if (last) {
+        var d = RC.fastDist(last, p), dt = (p[2] - last[2]) / 1000;
+        if (d > 800) { last = p; return; }
+        if (d < 20 && dt < 10) return;
+        t.km += d / 1000;
+        if (p[3] >= 3 && dt < 120) t.moving += dt;
+      }
+      last = p;
+      t.pts.push([p[0], p[1], Math.round(p[2] / 1000), Math.round(p[3]), null]);
+    });
+    return t;
+  }
+  function takeTracks() {
+    var A = window.RCAndroid, list;
+    if (!A || !A.tracks) return Promise.resolve();
+    try { list = JSON.parse(A.tracks() || "[]"); } catch (e) { return Promise.resolve(); }
+    if (!list.length) return Promise.resolve();
+    function done(r) { try { A.trackDone(r.id, r.s, r.e); } catch (e) { /* app antiga */ } }
+    return RC.db.all("trips").then(function (trips) {
+      var mine = cur ? trips.concat([cur]) : trips;
+      list = list.map(function (r) {
+        var P = r.pts.split("\n").map(function (l) { var v = l.split(",").map(Number); return [v[1], v[2], v[0], v[3], v[4]]; })
+          .filter(function (p) { return p[4] <= 40 && isFinite(p[0]) && isFinite(p[1]) && p[2] > 0; });
+        r.s = P.length ? P[0][2] : 0; r.e = P.length ? P[P.length - 1][2] : 0;
+        // o que a app já gravou aberta não conta duas vezes
+        r.P = P.filter(function (p) { return !mine.some(function (t) { return t.kind !== "auto" && p[2] >= t.start && p[2] <= (t === cur ? Infinity : t.end || t.start); }); });
+        r.t = r.P.length > 1 ? trackTrip(r.P) : null;
+        return r;
+      }).filter(function (r) { if (r.t && r.t.km >= 1) return true; done(r); return false; });
+      if (!list.length) return;
+      var ask = list.filter(function (r) { return !r.moto; }), km = ask.reduce(function (a, r) { return a + r.t.km; }, 0);
+      function saveAll(L) {
+        if (!L.length) return;
+        return Promise.all(L.map(function (r) {
+          return RC.db.set("trips", r.t.id, r.t).then(function () { r.got = RC.segments.replay(r.P); done(r); toLockDown(r.t); });
+        })).then(function () {
+          var got = [].concat.apply([], L.map(function (r) { return r.got; })), tk = L.reduce(function (a, r) { return a + r.t.km; }, 0);
+          RC.toast("⏺ " + (L.length === 1 ? "Volta guardada: " : L.length + " voltas guardadas: ") + tk.toFixed(1).replace(".", ",") + " km" +
+            got.slice(-4).map(function (o) { return " · ⏱ " + o.name + " " + RC.segments.mmss(o.secs) + (o.best ? " 🏆" : ""); }).join(""), 9000);
+        });
+      }
+      if (!ask.length) return saveAll(list);
+      return RC.confirm("Andaste com a app fechada: " + (ask.length === 1 ? "1 volta" : ask.length + " voltas") + ", " + km.toFixed(1).replace(".", ",") + " km (" +
+        ask.slice(0, 3).map(function (r) { return when(r); }).join(", ") + (ask.length > 3 ? "…" : "") + "). Foi de mota?", { ok: "Sim", cancel: "Não" }).then(function (ok) {
+        if (ok) return saveAll(list);
+        ask.forEach(done);
+        RC.save(NO, Math.max.apply(null, ask.map(function (r) { return r.e; })));
+        return saveAll(list.filter(function (r) { return r.moto; }));
+      });
+    }).catch(function () {});
+  }
+  function when(r) {
+    var d = new Date(r.s), day = d.toDateString() === new Date().toDateString() ? "hoje" : d.toLocaleDateString("pt-PT", { day: "numeric", month: "short" });
+    return day + " " + hhmm(r.s) + "–" + hhmm(r.e);
+  }
+  // ao abrir: nunca a andar nem a meio de uma rota (tenta outra vez um minuto depois)
+  function askClosed() {
+    if (RC.nav.active() || (RC.state.lastSpeedKmh || 0) > 6) { setTimeout(askClosed, 60000); return Promise.resolve(); }
+    return takeTracks().then(askRides);
+  }
   function askRides() {
     var A = window.RCAndroid;
     if (!A || !A.rides) return Promise.resolve();
@@ -325,15 +393,11 @@
     function done() { try { A.ridesDone(last); } catch (e) { /* app antiga */ } }
     return RC.db.all("trips").then(function (trips) {
       var todo = list.filter(function (r) {
-        return r.e > r.s && Date.now() - r.e < 7 * 864e5 &&
+        return r.e > r.s && r.s > RC.load(NO, 0) && Date.now() - r.e < 7 * 864e5 &&
           !trips.some(function (t) { return t.start < r.e && (t.end || t.start) > r.s; }); // a app já gravou
       }).sort(function (a, b) { return a.s - b.s; });
       if (!todo.length) { done(); return; }
       var secs = todo.reduce(function (a, r) { return a + (r.e - r.s) / 1000; }, 0);
-      function when(r) {
-        var d = new Date(r.s), day = d.toDateString() === new Date().toDateString() ? "hoje" : d.toLocaleDateString("pt-PT", { day: "numeric", month: "short" });
-        return day + " " + hhmm(r.s) + "–" + hhmm(r.e);
-      }
       var title = "Andaste de mota com a app fechada? " + (todo.length === 1 ? "1 viagem" : todo.length + " viagens") + " (" +
         todo.slice(0, 4).map(when).join(", ") + (todo.length > 4 ? "…" : "") + "), " + hm(secs) + " no total. Quantos km fizeste ao todo?";
       return RC.prompt(title, "", { type: "number", placeholder: "km (podes deixar vazio)", ok: "Guardar" }).then(function (v) {
@@ -351,7 +415,7 @@
   }
 
   RC.trips = {
-    onPosition: onPosition, askRides: askRides, renderList: renderList, renderNavs: renderNavs, detail: detail,
+    onPosition: onPosition, askRides: askRides, askClosed: askClosed, renderList: renderList, renderNavs: renderNavs, detail: detail,
     saveNav: function (t) { if (t.km >= 1 || t.done) return RC.db.set("trips", t.id, t).then(function () { toLockDown(t); }).catch(function () {}); }, toLockDown: toLockDown, ldPoints: ldPoints, importGPX: importGPX, exportRoute: exportRoute, toGPX: toGPX, parseGPX: parseGPX,
     clearView: function () { if (viewLayer) { RC.map.removeLayer(viewLayer); viewLayer = null; } },
     current: function () { return cur; },
@@ -359,7 +423,7 @@
     showLine: function (pts, title, from) { showTrip({ pts: pts, start: Date.now(), title: title }, from); },
     _finish: function () { finish(); },
     init: function () {
-      setTimeout(askRides, 6000); // "andaste sem a app?" — depois de a app abrir e o GPS assentar
+      setTimeout(askClosed, 6000); // "andaste sem a app?" — depois de a app abrir e o GPS assentar
       // volta que ficou a meio (app fechada): continua se foi há pouco, senão guarda-a
       RC.db.get("kv", "currentTrip").then(function (t) {
         if (!t) return;

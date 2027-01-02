@@ -16,6 +16,7 @@
   var RES = "motonav_segments_res", results = RC.load(RES, []), RES_MAX = 1500;
 
   function save() { RC.save(KEY, segs); }
+  var quiet = null; // a refazer uma volta gravada com a app fechada (replay): sem voz; junta aqui os tempos
   function mmss(s) { s = Math.round(s); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
   function sayTime(s) { s = Math.round(s); var m = Math.floor(s / 60), r = s % 60; return (m ? m + (m === 1 ? " minuto" : " minutos") + (r ? " e " : "") : "") + (r || !m ? r + " segundos" : ""); }
 
@@ -131,7 +132,7 @@
   function feed(r, latlng, kmh) {
     r.m += RC.fastDist(r.last, latlng); r.last = latlng;
     if (kmh > r.vmax) r.vmax = kmh;
-    var ln = RC.lean && RC.lean.value ? RC.lean.value() : null;
+    var ln = !quiet && RC.lean && RC.lean.value ? RC.lean.value() : null;
     if (ln !== null && kmh > 15) { r.leanR = Math.max(r.leanR, ln); r.leanL = Math.max(r.leanL, -ln); }
     // por onde passaste (para desenhar no mapa): no máximo 200 pontos, mais espaçados nos percursos longos
     if (RC.fastDist(r.path[r.path.length - 1], latlng) >= r.step) r.path.push(latlng);
@@ -149,6 +150,7 @@
     if (r.leanL || r.leanR) { o.leanL = Math.round(r.leanL); o.leanR = Math.round(r.leanR); }
     results.push(o);
     if (results.length > RES_MAX) results.shift();
+    if (quiet) { quiet.push(o); return; }
     RC.save(RES, results); save();
     RC.speak((s.route || s.kind === "pins" ? "" : "Troço ") + s.name + (r.rev ? ", volta" : "") + ": " + sayTime(t) + ", média " + avg + "." + (prev && t < prev ? " Melhor tempo!" : prev ? " O melhor é " + sayTime(prev) + "." : ""));
     RC.toast("⏱ " + o.name + " · " + mmss(t) + " · média " + avg + " km/h · máx. " + vmax + " km/h", 7000);
@@ -183,8 +185,8 @@
   /* ---------- cronometrar ----------
      Vários ao mesmo tempo (um troço dentro de uma rota conta para os dois), cada um nos dois sentidos. */
   var runs = {};
-  function onPosition(latlng, kmh, heading) {
-    var now = Date.now();
+  function onPosition(latlng, kmh, heading, at) {
+    var now = at || Date.now();
     pinsOnPosition(latlng, kmh, now);
     segs.forEach(function (s) {
       if (s.kind === "pins") return;
@@ -211,6 +213,26 @@
         runs[k] = newRun(s, rev, latlng, kmh, now);
       });
     });
+  }
+
+  /* volta gravada com a app fechada (trips.js): passa os pontos [lat, lon, ms, km/h] pelo mesmo cronómetro, com as horas
+     em que lá passaste, sem mexer no que estiver a contar agora. Devolve os tempos feitos */
+  function replay(pts) {
+    var keep = [runs, pinRun], prev = null, head = null, got = [];
+    runs = {}; pinRun = {}; quiet = got;
+    try {
+      pts.forEach(function (p) {
+        var ll = [p[0], p[1]];
+        if (!prev) prev = ll;
+        else if (RC.fastDist(prev, ll) > 8) { head = RC.bearingOf(prev, ll); prev = ll; }
+        onPosition(ll, p[3], head, p[2]);
+      });
+    } finally { runs = keep[0]; pinRun = keep[1]; quiet = null; }
+    if (got.length) {
+      results.sort(function (a, b) { return a.at - b.at; });
+      RC.save(RES, results); save(); render(); if (layer) showLayer(true);
+    }
+    return got;
   }
 
   /* ---------- camada ⏱ Percursos (Camadas): os troços e percursos cronometrados no mapa ---------- */
@@ -347,7 +369,7 @@
   }
 
   RC.segments = {
-    pick: pick, addCourse: addCourse, paintSheet: paintSheet, building: function () { return !!build; }, _build: function () { return build; }, _pinRun: function () { return pinRun; }, onPosition: onPosition, render: render, list: function () { return segs.slice(); }, mmss: mmss,
+    pick: pick, addCourse: addCourse, paintSheet: paintSheet, building: function () { return !!build; }, _build: function () { return build; }, _pinRun: function () { return pinRun; }, onPosition: onPosition, replay: replay, render: render, list: function () { return segs.slice(); }, mmss: mmss,
     // tempos feitos entre t0 e t1 (ms): para o resumo da chegada e o diário
     results: function (t0, t1) { return results.filter(function (r) { return r.t0 >= t0 && r.at <= (t1 || Infinity); }); },
     history: history,

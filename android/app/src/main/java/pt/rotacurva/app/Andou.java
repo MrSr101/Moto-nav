@@ -42,10 +42,12 @@ public class Andou extends BroadcastReceiver {
       long t = System.currentTimeMillis() - (SystemClock.elapsedRealtimeNanos() - e.getElapsedRealTimeNanos()) / 1000000L;
       if (e.getTransitionType() == ActivityTransition.ACTIVITY_TRANSITION_ENTER) {
         p.edit().putLong("start", t).apply();
-        MainActivity.acordarGps(); // app aberta em segundo plano: o GPS volta a gravar a volta
+        if (MainActivity.vivo.get() == null) Gravar.comecar(c, false); // app fechada: grava o GPS num ficheiro
+        else MainActivity.acordarGps(); // app aberta em segundo plano: o GPS volta a gravar a volta
       } else {
         long st = p.getLong("start", 0);
         p.edit().remove("start").apply();
+        Gravar.saiu();
         if (st <= 0 || t - st < 5 * 60000L) continue;
         try {
           JSONArray a = new JSONArray(p.getString("list", "[]"));
@@ -72,6 +74,15 @@ public class Andou extends BroadcastReceiver {
   }
 
   static String pendentes(Context c) { return prefs(c).getString("list", "[]"); }
+
+  // a volta foi gravada (Gravar.java): tira da lista o que coincide com ela (o aviso do Android chega uns minutos depois)
+  static void tirar(Context c, long s, long e) {
+    try {
+      JSONArray a = new JSONArray(prefs(c).getString("list", "[]")), b = new JSONArray();
+      for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); if (o.getLong("s") > e || o.getLong("e") < s) b.put(o); }
+      prefs(c).edit().putString("list", b.toString()).apply();
+    } catch (Exception x) { /* nada */ }
+  }
 
   // já perguntado: tira da lista tudo o que acabou até "ate"
   static void feito(Context c, long ate) {

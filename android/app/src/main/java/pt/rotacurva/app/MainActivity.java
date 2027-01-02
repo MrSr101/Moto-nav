@@ -63,7 +63,7 @@ import java.util.Locale;
    A ponte com a página chama-se RCAndroid (ver js/android.js). */
 public class MainActivity extends Activity {
     static final String HOME = "https://mrsr101.github.io/Moto-nav/index.html";
-    static final int REQ_PERM = 1, REQ_FILE = 2, REQ_MIC = 3, REQ_CAM = 4;
+    static final int REQ_PERM = 1, REQ_FILE = 2, REQ_MIC = 3, REQ_CAM = 4, REQ_BG = 5, REQ_BT = 6;
 
     WebView web;
     static boolean visible = false;
@@ -320,11 +320,25 @@ public class MainActivity extends Activity {
             if (r != null) { if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE}); else r.deny(); }
             return;
         }
+        if (code == REQ_BG) {
+            // recusado duas vezes o Android já não mostra nada: abre a página da app nas Definições do telemóvel
+            if (!Gravar.autorizado(this) && System.currentTimeMillis() - bgAt < 700)
+                try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { /* nada */ }
+            java.util.ArrayList<String> w = new java.util.ArrayList<>();
+            if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) w.add(Manifest.permission.BLUETOOTH_CONNECT);
+            if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) w.add(Manifest.permission.ACTIVITY_RECOGNITION);
+            if (Gravar.autorizado(this) && !w.isEmpty()) requestPermissions(w.toArray(new String[0]), REQ_BT);
+            js("window.RC&&RC.androidApp&&RC.androidApp.recPaint&&RC.androidApp.recPaint()");
+            return;
+        }
+        if (code == REQ_BT) { Andou.ligar(this); return; }
         if (code == REQ_MIC) { if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen(); return; }
         startGps();
         watchCalls();
         Andou.ligar(this);
     }
+
+    long bgAt = 0;
 
     /* ---------- GPS ---------- */
     @SuppressLint("MissingPermission")
@@ -798,6 +812,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String rides() { return Andou.pendentes(MainActivity.this); }
         @JavascriptInterface public void ridesDone(double ate) { Andou.feito(MainActivity.this, (long) ate); }
         // LOCK Down: viagens de mota dão pontos lá (LockDown.java)
+        // gravar com a app fechada (Gravar.java): "on", "off" ou "perm" (ligado mas falta "Permitir sempre")
+        @JavascriptInterface public String recState() { return !Gravar.ligado(MainActivity.this) ? "off" : Gravar.autorizado(MainActivity.this) ? "on" : "perm"; }
+        @JavascriptInterface public void recOn(boolean on) {
+            getSharedPreferences("gravar", MODE_PRIVATE).edit().putBoolean("on", on).apply();
+            if (on) ui.post(() -> {
+                bgAt = System.currentTimeMillis();
+                // abre "Localização › Permitir sempre"; depois pede os dispositivos próximos (nome do intercomunicador)
+                if (Build.VERSION.SDK_INT >= 29) requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, REQ_BG);
+            });
+        }
+        @JavascriptInterface public String tracks() { return Gravar.todas(MainActivity.this); }
+        @JavascriptInterface public void trackDone(String id, double s, double e) { Gravar.feita(MainActivity.this, id, (long) s, (long) e); }
         @JavascriptInterface public void lockdown(String json) { LockDown.enviar(MainActivity.this, json); }
         @JavascriptInterface public String lockdownState() { return LockDown.estado(MainActivity.this); }
         @JavascriptInterface public String lockdownSleep() { return LockDown.sono(MainActivity.this); }

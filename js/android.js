@@ -155,6 +155,25 @@
     else RC.toast("Autoriza \"instalar apps desta origem\" e toca outra vez em Atualizar.", 6000);
   }
 
+  /* gravar com a app fechada (app 3.5+, Gravar.java): liga/desliga nas Definições; pergunta uma vez, parado */
+  function recPaint() {
+    var s = A.recState ? A.recState() : "";
+    // "perm": ligado mas falta "Permitir sempre" → nenhum fica marcado; tocar em Sim pede outra vez
+    RC.$("rec-seg").querySelectorAll("button").forEach(function (b) { b.classList.toggle("active", b.dataset.v === s); });
+  }
+  function recSet(on) {
+    S.recAsked = true; RC.saveSettings();
+    if (on && A.recState() === "off") RC.toast("Na Localização escolhe \"Permitir sempre\".", 6000);
+    A.recOn(on); recPaint();
+  }
+  function recAsk() {
+    if (S.recAsked || A.recState() !== "off") return;
+    if (RC.nav.active() || (RC.state.lastSpeedKmh || 0) > 6 || document.visibilityState !== "visible" ||
+      document.querySelector("#ask-bar.show, .dlg.open, .sheet.open")) { setTimeout(recAsk, 30000); return; }
+    RC.ask("⏱ Gravar a volta e cronometrar os percursos mesmo com a app fechada?", [
+      ["Sim", function () { recSet(true); }], ["Não", function () { recSet(false); }]], 30000);
+  }
+
   var lastCheck = 0;
   function checkUpdate(manual) {
     lastCheck = Date.now();
@@ -167,7 +186,7 @@
   }
 
   RC.androidApp = {
-    check: checkUpdate,
+    check: checkUpdate, recPaint: recPaint,
     updated: function (what) {
       if (what === "assinatura") RC.toast("Esta versão tem outra assinatura: guarda uma cópia de segurança, desinstala e instala pelo link.", 8000);
       else RC.toast("Não consegui atualizar. Tenta mais tarde.", 4000);
@@ -193,6 +212,12 @@
         bu.addEventListener("click", function () { checkUpdate(true); });
         RC.$("btn-phone").addEventListener("click", function () { if (A.askPhone) A.askPhone(); });
         document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") { paint(); if (Date.now() - lastCheck > 6 * 3600e3) checkUpdate(false); } });
+      }
+      if (A.recOn) {
+        RC.$("rec-row").style.display = ""; recPaint();
+        RC.$("rec-seg").addEventListener("click", function (e) { var b = e.target.closest("button"); if (b) recSet(b.dataset.v === "on"); });
+        document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") recPaint(); });
+        setTimeout(recAsk, 25000);
       }
       // versão nova da app (a casca Android; o resto atualiza-se sozinho): ao abrir, ao voltar à app e de 6 em 6 h
       setTimeout(function () { checkUpdate(false); }, 15000);
