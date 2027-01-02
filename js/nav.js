@@ -341,9 +341,10 @@
     var away = hiddenAt ? Date.now() - hiddenAt : 0;
     hiddenAt = 0;
     if (!R) return;
-    // de volta ao mapa: segue-te outra vez e, se estiveste fora um bocado, diz por onde vais
-    RC.follow.on = true;
-    if (RC.state.lastLatLng) RC.followLatLng(RC.state.lastLatLng);
+    // de volta ao mapa ao fim de um bocado: segue-te outra vez e diz por onde vais (uma saída rápida não mexe no que
+    // estavas a ver)
+    if (away > 30000) RC.follow.on = true;
+    if (RC.follow.on && RC.state.lastLatLng) RC.followLatLng(RC.state.lastLatLng);
     if (away > 10000) {
       var n = R.next;
       if (n && n.ahead < 3000) RC.speak("Continuamos. Daqui a " + RC.sayDist(Math.max(20, Math.round(n.ahead / 50) * 50)) + ", " + n.tn.say.charAt(0).toLowerCase() + n.tn.say.slice(1) + ".", { urgent: true });
@@ -378,7 +379,7 @@
     if (RC.grade) RC.grade.setRoute(null);
     setChip("Para onde vamos?", "");
     resetStatus();
-    RC.recenter();
+    RC.settleView();
   }
 
   /* ---------- Posição na rota ----------

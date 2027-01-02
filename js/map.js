@@ -156,10 +156,29 @@
     suppressTimer = setTimeout(function () { suppress = 0; }, 700);
   }
   RC.programmatic = programmatic;
-  map.on("dragstart zoomstart", function () { if (suppress <= 0) RC.follow.on = false; });
+  // mexeste no mapa: fica onde o puseste até tocares no botão de centrar (o GPS não o puxa de volta)
+  function stopResume() { clearTimeout(RC.follow.resumeTimer); RC.follow.resumeTimer = null; }
+  function userMoved() { stopResume(); RC.follow.on = false; }
+  // arrastar é sempre teu. O zoom e a rotação também são feitos pela app, que a andar mexe no mapa a cada segundo:
+  // a roda do rato, dois dedos ou dois toques contam logo, mesmo a meio de um movimento da app
+  map.on("dragstart", userMoved);
+  map.on("zoomstart", function () { if (suppress <= 0) userMoved(); });
+  // (arrastar durante uma animação de zoom da app: o Leaflet ignora-o e toma-o por um toque, que abria o destino)
+  (function (el) {
+    var down = null, moved = false;
+    el.addEventListener("pointerdown", function (e) { down = [e.clientX, e.clientY]; moved = false; }, true);
+    el.addEventListener("pointermove", function (e) {
+      if (down && !moved && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 12) { moved = true; userMoved(); }
+    }, true);
+    ["pointerup", "pointercancel"].forEach(function (n) { window.addEventListener(n, function () { down = null; if (moved) setTimeout(function () { moved = false; }, 400); }, true); });
+    el.addEventListener("click", function (e) { if (moved) { moved = false; e.stopPropagation(); } }, true);
+    el.addEventListener("wheel", userMoved, { capture: true, passive: true });
+    el.addEventListener("dblclick", userMoved, true);
+    el.addEventListener("touchstart", function (e) { if (e.touches.length > 1) userMoved(); }, { capture: true, passive: true });
+  })(map.getContainer());
   // rodar com dois dedos: deixa de seguir (o botão de centrar volta a seguir e a rodar sozinho)
   map.on("rotate", function () {
-    if (suppress <= 0) RC.follow.on = false;
+    if (suppress <= 0) userMoved();
     var b = RC.mapCanRotate ? map.getBearing() : 0, n = RC.$("compass-needle");
     if (n) n.style.transform = "rotate(" + (-b) + "deg)"; // a agulha aponta sempre para norte
     RC.updateMarkerHeading();
@@ -182,8 +201,8 @@
     programmatic(function () { map.fitBounds(bounds, opts || { padding: [60, 60] }); });
   };
   RC.resumeFollowSoon = function (ms) {
-    clearTimeout(RC.follow.resumeTimer);
-    RC.follow.resumeTimer = setTimeout(function () { RC.follow.on = true; }, ms || 3000);
+    stopResume();
+    RC.follow.resumeTimer = setTimeout(function () { RC.follow.resumeTimer = null; RC.follow.on = true; }, ms || 3000);
   };
   /* Rotação: sem viagem, norte sempre para cima; em viagem, o mapa sempre virado para a frente.
      A bússola, em viagem, põe o norte para cima até lhe tocares outra vez ou a viagem acabar. */
@@ -195,6 +214,7 @@
     RC.setMapBearing(RC.headingUp() && h !== null ? h : 0); RC.updateMarkerHeading();
   };
   RC.recenter = function () {
+    stopResume();
     RC.follow.on = true;
     if (RC.trips) RC.trips.clearView();
     if (RC.ui && RC.ui.exitView) RC.ui.exitView(false); // estavas a ver uma volta no mapa: acabou
@@ -202,6 +222,26 @@
     RC.setMapBearing(RC.headingUp() && h !== null ? h : 0);
     if (marker) RC.followLatLng(marker.getLatLng(), Math.max(map.getZoom(), 16));
   };
+  /* antes de mostrar outra coisa no mapa (uma volta, um percurso…): guarda o sítio que estavas a ver (null = estavas a
+     seguir a tua posição); no fim RC.backToView(isso) volta lá */
+  RC.holdView = function () { return RC.follow.on ? null : { c: map.getCenter(), z: map.getZoom() }; };
+  RC.backToView = function (h) {
+    if (!h) { RC.recenter(); return; }
+    programmatic(function () { map.setView(h.c, h.z, { animate: false }); });
+  };
+  // fim da viagem: norte para cima; só volta à tua posição se a estavas a seguir (ou a app ia voltar a ela)
+  RC.settleView = function () { if (RC.follow.on || RC.follow.resumeTimer) RC.recenter(); else { RC.setMapBearing(0); RC.updateMarkerHeading(); } };
+  // a página recarregou sozinha (versão ou dados novos): abre no sítio que estavas a ver
+  try {
+    var old = JSON.parse(sessionStorage.getItem("motonav_view") || "null");
+    sessionStorage.removeItem("motonav_view");
+    if (old && Date.now() - old.t < 30000) { programmatic(function () { map.setView(old.c, old.z, { animate: false }); }); RC.follow.on = false; }
+  } catch (e) { /* nada */ }
+  window.addEventListener("pagehide", function () {
+    if (RC.follow.on || (RC.nav && RC.nav.active())) return;
+    var c = map.getCenter();
+    try { sessionStorage.setItem("motonav_view", JSON.stringify({ c: [c.lat, c.lng], z: map.getZoom(), t: Date.now() })); } catch (e) { /* nada */ }
+  });
   // a seta aponta para o rumo real em qualquer rotação do mapa (ecrã = rumo + rotação do mapa)
   RC.updateMarkerHeading = function () {
     var h = RC.state.lastGoodHeading;

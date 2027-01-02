@@ -93,6 +93,7 @@ a seguir a ela. Cancelar (✕) largo (108×56) e centrar grande (104×96) para a
 Com rota, ☰ e Definições só aparecem parado há ≥ 5 s (`body.halted`, main.js); a andar, tocar no painel dos números
 (ou no desenho da curva) abre o menu. Inclinómetro, tempo e placa da estrada por cima do mapa;
 painéis como painel à esquerda. O botão de centrar só aparece quando deixas de seguir (`body.following`).
+Se mexeste no mapa, ele fica onde o puseste até tocares em centrar: nem o GPS, nem fechar uma volta/percurso, nem acabar a rota o puxam de volta.
 Testes "deitado": os comandos tapam < 12% do mapa e o mapa fica com ≥ 70% da largura.
 Menu Viagem: grelha de 4 (ícone em cima, nome por baixo); Casa e Trabalho/Escola lado a lado.
 

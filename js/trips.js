@@ -136,10 +136,10 @@
     if (viewLayer) RC.map.removeLayer(viewLayer);
     var line = t.pts.map(function (p) { return [p[0], p[1]]; });
     viewLayer = L.polyline(line, { color: "#A78BFA", weight: 5, opacity: 0.9 }).addTo(RC.map);
-    var lay = viewLayer;
+    var lay = viewLayer, before = RC.holdView();
     RC.ui.viewOnMap(from || "trips-sheet", from === "arrival-sheet" ? "resumo" : from === "tripd-sheet" ? "volta" : "voltas", function () {
       if (viewLayer === lay) { RC.map.removeLayer(lay); viewLayer = null; }
-      RC.recenter();
+      RC.backToView(before);
     });
     RC.fitTemporarily(viewLayer.getBounds());
   }

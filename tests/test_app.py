@@ -698,6 +698,25 @@ with sync_playwright() as pw:
     check("botão de centrar grande (≥ 70 px)", box("#btn-recenter")["width"] >= 70, box("#btn-recenter"))
     page.click("#btn-recenter"); page.wait_for_timeout(200)
     check("centrar volta a seguir", page.evaluate("RC.follow.on") is True)
+    # arrastar a meio de um movimento da app (o GPS mexe no mapa a cada segundo): fica onde o puseste
+    vs = page.viewport_size; cx, cy = vs["width"] / 2, vs["height"] / 2
+    fix = "([la, lo]) => RC.onPosition({coords: {latitude: la, longitude: lo, accuracy: 5, speed: 15, heading: 0}})"
+    page.evaluate(fix, ll(0, 20))
+    page.mouse.move(cx, cy); page.mouse.down(); page.mouse.move(cx - 60, cy - 50, steps=2); page.mouse.up(); page.wait_for_timeout(200)
+    check("arrastar durante o zoom da app não abre o destino", page.evaluate("[RC.follow.on, document.querySelectorAll('.sheet.open').length]") == [False, 0])
+    page.evaluate("RC.recenter()"); page.wait_for_timeout(350); page.evaluate(fix, ll(0, 30))
+    page.mouse.move(cx, cy); page.mouse.down(); page.mouse.move(cx - 60, cy - 50, steps=4); page.mouse.up(); page.wait_for_timeout(500)
+    off = page.evaluate("RC.follow.on"); c0 = page.evaluate("[RC.map.getCenter().lat, RC.map.getCenter().lng]")
+    page.evaluate(fix, ll(0, 60)); page.wait_for_timeout(500)
+    c1 = page.evaluate("[RC.map.getCenter().lat, RC.map.getCenter().lng]")
+    check("mexeste no mapa: o GPS não o puxa de volta", off is False and max(abs(c0[0] - c1[0]), abs(c0[1] - c1[1])) < 1e-6, [off, c0, c1])
+    page.evaluate("RC.recenter()"); page.evaluate(fix, ll(0, 80)); page.mouse.wheel(0, 200); page.wait_for_timeout(500)
+    check("zoom com a roda a meio de um movimento da app também deixa de seguir", page.evaluate("RC.follow.on") is False)
+    r = page.evaluate("""() => { RC.follow.on = false; RC.map.setView([38.9, -9.0], 12, { animate: false }); const h = RC.holdView();
+      RC.fitTemporarily(L.latLngBounds([[39.5, -8], [39.6, -8.1]])); RC.backToView(h); const c = RC.map.getCenter();
+      const ok = Math.abs(c.lat - 38.9) < 0.001 && RC.map.getZoom() === 12 && !RC.follow.on; RC.recenter(); return ok && RC.follow.on; }""")
+    check("ver uma volta e voltar: o mapa fica no sítio que estavas a ver", r)
+    page.evaluate(fix, ll(0, 0)); page.wait_for_timeout(300)
     check("botão de cancelar grande (≥ 58 px)", box("#chip-x")["width"] >= 58, box("#chip-x"))
     fs = page.evaluate("parseFloat(getComputedStyle(document.querySelector('.route-metric .n')).fontSize)")
     check("km e tempo restantes em letra grande", fs >= 34, fs)

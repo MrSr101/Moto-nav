@@ -289,8 +289,8 @@
   }
   // só este percurso, no mapa todo ("‹ Voltar" volta ao histórico)
   function showOne(s) {
-    var g = L.layerGroup(), gone = false;
-    RC.ui.viewOnMap("seg-sheet", s.name, function () { gone = true; RC.map.removeLayer(g); if (RC.settings.layerCourses) showLayer(true); RC.recenter(); });
+    var g = L.layerGroup(), gone = false, before = RC.holdView();
+    RC.ui.viewOnMap("seg-sheet", s.name, function () { gone = true; RC.map.removeLayer(g); if (RC.settings.layerCourses) showLayer(true); RC.backToView(before); });
     if (layer) { RC.map.removeLayer(layer); layer = null; }
     fillPaths().then(function () { if (!gone) { g.addTo(RC.map); RC.fitTemporarily(draw(s, g), { padding: [60, 90] }); } });
   }

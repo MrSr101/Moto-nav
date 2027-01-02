@@ -80,9 +80,10 @@
       if (first || viewer.follow) { RC.follow.on = false; RC.programmatic(function () { RC.map.setView(ll, Math.max(RC.map.getZoom(), 13)); }); first = false; }
       age();
     }
+    var before = RC.holdView();
     viewer = { es: es, trail: trail, tick: tick, follow: true, stop: function () {
       es.close(); clearInterval(tick); RC.map.removeLayer(trail); if (mk) RC.map.removeLayer(mk);
-      bar.classList.remove("show"); viewer = null; RC.recenter();
+      bar.classList.remove("show"); viewer = null; RC.backToView(before);
     } };
     bar.querySelector("button").onclick = function () { viewer.stop(); };
     RC.map.on("dragstart", function () { if (viewer) viewer.follow = false; });
